@@ -24,6 +24,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
 import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
+import app.androidrik.rikkahub.ui.components.ui.AppButton
+import app.androidrik.rikkahub.ui.components.ui.CardGroup
+import app.androidrik.rikkahub.ui.components.ui.SettingScopeBadge
+import app.androidrik.rikkahub.ui.components.ui.SettingScopeKind
+import app.androidrik.rikkahub.ui.components.ui.settingAdvancedGroup
+import app.androidrik.rikkahub.ui.pages.setting.search.buildFoldHint
 import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.runtime.Composable
@@ -31,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -119,107 +126,240 @@ internal fun AssistantFileMemoryContent(
         }
     }
 
+    var fileActiveFold by rememberSaveable(assistant.id) { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 12.dp)) {
         item(key = "settings") {
-            FileMemorySwitch(stringResource(R.string.assistant_page_memory), assistant.enableMemory) { checked ->
-                vm.updateMemorySettings { it.copy(enableMemory = checked) }
-            }
-            FileMemorySwitch(stringResource(R.string.assistant_page_global_memory), assistant.useGlobalMemory) { checked ->
-                vm.updateMemorySettings { it.copy(useGlobalMemory = checked) }
-            }
-            FileMemorySwitch(stringResource(R.string.assistant_page_memory_create_approval), assistant.memoryCreateApproval) { checked ->
-                vm.updateMemorySettings { it.copy(memoryCreateApproval = checked) }
-            }
-            FileMemorySwitch(stringResource(R.string.assistant_page_memory_modify_approval), assistant.memoryModifyApproval) { checked ->
-                vm.updateMemorySettings { it.copy(memoryModifyApproval = checked) }
-            }
-            if (assistant.enableMemory) {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.memory_trigger_page_title)) },
-                    supportingContent = { Text(stringResource(triggerModeTitle)) },
-                    modifier = Modifier.clickable { navController.navigate(Screen.SettingMemory) },
-                )
-            }
-            FileMemorySwitch(
-                label = stringResource(R.string.assistant_page_memory_consolidation),
-                checked = assistant.fileMemoryConsolidationSince > 0,
-                enabled = assistant.enabled && assistant.enableMemory,
-                description = stringResource(R.string.assistant_page_memory_file_idle_desc),
-            ) { checked ->
-                vm.updateMemorySettings {
-                    it.copy(fileMemoryConsolidationSince = if (checked) System.currentTimeMillis() else 0)
+            val enabledChip = stringResource(R.string.setting_preferences_chip_enabled)
+            val disabledChip = stringResource(R.string.setting_preferences_chip_disabled)
+            val autoTitle = stringResource(R.string.assistant_memory_auto_consolidation_title)
+            val autoHint = buildFoldHint(
+                listOf(
+                    stringResource(R.string.assistant_page_memory_consolidation) + ": " +
+                        (if (assistant.fileMemoryConsolidationSince > 0L) enabledChip else disabledChip),
+                ),
+                fallback = autoTitle,
+            )
+            val refTitle = stringResource(R.string.assistant_memory_reference_reminder_title)
+            val refHint = buildFoldHint(
+                listOf(
+                    stringResource(R.string.assistant_page_recent_chats) + ": " +
+                        (if (assistant.enableRecentChatsReference) enabledChip else disabledChip),
+                    stringResource(R.string.assistant_page_time_reminder) + ": " +
+                        (if (assistant.enableTimeReminder) enabledChip else disabledChip),
+                ),
+                fallback = refTitle,
+            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(horizontal = 16.dp),
+            ) {
+                CardGroup {
+                    item(
+                        anchorId = "assistant.memory.enable",
+                        headlineContent = { Text(stringResource(R.string.assistant_page_memory)) },
+                        supportingContent = { Text(stringResource(R.string.assistant_page_memory_desc)) },
+                        trailingContent = {
+                            Switch(
+                                checked = assistant.enableMemory,
+                                onCheckedChange = { checked -> vm.updateMemorySettings { it.copy(enableMemory = checked) } },
+                            )
+                        },
+                    )
+                    item(
+                        anchorId = "assistant.memory.use_global",
+                        headlineContent = { Text(stringResource(R.string.assistant_page_global_memory)) },
+                        supportingContent = {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(stringResource(R.string.assistant_page_global_memory_desc))
+                                Text(
+                                    text = stringResource(
+                                        if (assistant.useGlobalMemory) R.string.assistant_memory_global_hint
+                                        else R.string.assistant_memory_isolated_hint
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = assistant.useGlobalMemory,
+                                onCheckedChange = { checked -> vm.updateMemorySettings { it.copy(useGlobalMemory = checked) } },
+                            )
+                        },
+                    )
+                    item(
+                        anchorId = "assistant.memory.create_approval",
+                        headlineContent = { Text(stringResource(R.string.assistant_page_memory_create_approval)) },
+                        supportingContent = {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(stringResource(R.string.assistant_page_memory_create_approval_desc))
+                                SettingScopeBadge(kind = SettingScopeKind.ASSISTANT)
+                            }
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = assistant.memoryCreateApproval,
+                                onCheckedChange = { checked -> vm.updateMemorySettings { it.copy(memoryCreateApproval = checked) } },
+                            )
+                        },
+                    )
+                    item(
+                        anchorId = "assistant.memory.modify_approval",
+                        headlineContent = { Text(stringResource(R.string.assistant_page_memory_modify_approval)) },
+                        supportingContent = {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(stringResource(R.string.assistant_page_memory_modify_approval_desc))
+                                SettingScopeBadge(kind = SettingScopeKind.ASSISTANT)
+                            }
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = assistant.memoryModifyApproval,
+                                onCheckedChange = { checked -> vm.updateMemorySettings { it.copy(memoryModifyApproval = checked) } },
+                            )
+                        },
+                    )
                 }
-            }
-            if (assistant.enableMemory && assistant.fileMemoryConsolidationSince > 0L) {
-                val allHistory = assistant.fileMemoryConsolidationSince == MEMORY_CONSOLIDATION_ALL_HISTORY
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.assistant_page_memory_consolidation_range)) },
-                    supportingContent = {
-                        Column {
-                            Text(stringResource(R.string.assistant_page_memory_file_range_desc))
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(
-                                    selected = !allHistory,
-                                    onClick = {
-                                        if (allHistory) vm.updateMemorySettings {
-                                            it.copy(fileMemoryConsolidationSince = System.currentTimeMillis())
+
+                CardGroup {
+                    settingAdvancedGroup(
+                        title = autoTitle,
+                        hint = autoHint,
+                        foldId = "assistant.memory.auto_consolidation",
+                        expanded = fileActiveFold == "assistant.memory.auto_consolidation",
+                        onToggle = { open -> fileActiveFold = if (open) "assistant.memory.auto_consolidation" else null },
+                    ) {
+                        item(
+                            anchorId = "assistant.memory.file_consolidation",
+                            headlineContent = { Text(stringResource(R.string.assistant_page_memory_consolidation)) },
+                            supportingContent = { Text(stringResource(R.string.assistant_page_memory_file_idle_desc)) },
+                            trailingContent = {
+                                Switch(
+                                    checked = assistant.fileMemoryConsolidationSince > 0L,
+                                    enabled = assistant.enabled && assistant.enableMemory,
+                                    onCheckedChange = { checked ->
+                                        vm.updateMemorySettings {
+                                            it.copy(fileMemoryConsolidationSince = if (checked) System.currentTimeMillis() else 0L)
                                         }
                                     },
-                                    label = { Text(stringResource(R.string.assistant_page_memory_consolidation_range_new)) },
                                 )
-                                FilterChip(
-                                    selected = allHistory,
-                                    onClick = {
-                                        if (!allHistory) vm.updateMemorySettings {
-                                            it.copy(fileMemoryConsolidationSince = MEMORY_CONSOLIDATION_ALL_HISTORY)
+                            },
+                        )
+                        if (assistant.enableMemory && assistant.fileMemoryConsolidationSince > 0L) {
+                            val allHistory = assistant.fileMemoryConsolidationSince == MEMORY_CONSOLIDATION_ALL_HISTORY
+                            item(
+                                headlineContent = { Text(stringResource(R.string.assistant_page_memory_consolidation_range)) },
+                                supportingContent = {
+                                    Column {
+                                        Text(stringResource(R.string.assistant_page_memory_file_range_desc))
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            FilterChip(
+                                                selected = !allHistory,
+                                                onClick = {
+                                                    if (allHistory) vm.updateMemorySettings {
+                                                        it.copy(fileMemoryConsolidationSince = System.currentTimeMillis())
+                                                    }
+                                                },
+                                                label = { Text(stringResource(R.string.assistant_page_memory_consolidation_range_new)) },
+                                            )
+                                            FilterChip(
+                                                selected = allHistory,
+                                                onClick = {
+                                                    if (!allHistory) vm.updateMemorySettings {
+                                                        it.copy(fileMemoryConsolidationSince = MEMORY_CONSOLIDATION_ALL_HISTORY)
+                                                    }
+                                                },
+                                                label = { Text(stringResource(R.string.assistant_page_memory_consolidation_range_all)) },
+                                            )
                                         }
-                                    },
-                                    label = { Text(stringResource(R.string.assistant_page_memory_consolidation_range_all)) },
+                                    }
+                                },
+                            )
+                        }
+                        formItem {
+                            FileMemoryReviewStatus(
+                                status = status,
+                                enabled = assistant.enabled && assistant.enableMemory,
+                                libraryId = libraryId,
+                                vm = vm,
+                            )
+                        }
+                        if (assistant.enableMemory) {
+                            item(
+                                onClick = { navController.navigate(Screen.SettingMemory) },
+                                headlineContent = { Text(stringResource(R.string.memory_trigger_page_title)) },
+                                supportingContent = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(stringResource(R.string.memory_trigger_global_scope, stringResource(triggerModeTitle)))
+                                        SettingScopeBadge(kind = SettingScopeKind.GLOBAL)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    settingAdvancedGroup(
+                        title = refTitle,
+                        hint = refHint,
+                        foldId = "assistant.memory.reference_reminder",
+                        expanded = fileActiveFold == "assistant.memory.reference_reminder",
+                        onToggle = { open -> fileActiveFold = if (open) "assistant.memory.reference_reminder" else null },
+                    ) {
+                        item(
+                            anchorId = "assistant.memory.recent_chats",
+                            headlineContent = { Text(stringResource(R.string.assistant_page_recent_chats)) },
+                            supportingContent = { Text(stringResource(R.string.assistant_page_recent_chats_desc)) },
+                            trailingContent = {
+                                Switch(
+                                    checked = assistant.enableRecentChatsReference,
+                                    onCheckedChange = { checked -> vm.updateMemorySettings { it.copy(enableRecentChatsReference = checked) } },
                                 )
+                            },
+                        )
+                        item(
+                            anchorId = "assistant.memory.time_reminder",
+                            headlineContent = { Text(stringResource(R.string.assistant_page_time_reminder)) },
+                            supportingContent = { Text(stringResource(R.string.assistant_page_time_reminder_desc)) },
+                            trailingContent = {
+                                Switch(
+                                    checked = assistant.enableTimeReminder,
+                                    onCheckedChange = { checked -> vm.updateMemorySettings { it.copy(enableTimeReminder = checked) } },
+                                )
+                            },
+                        )
+                        if (assistant.enableTimeReminder) {
+                            item(
+                                anchorId = "assistant.memory.time_reminder_interval",
+                                onClick = { showTimeInterval = true },
+                                headlineContent = { Text(stringResource(R.string.assistant_page_time_reminder_interval)) },
+                                supportingContent = { Text(stringResource(R.string.assistant_page_time_reminder_interval_desc)) },
+                                trailingContent = {
+                                    Text(stringResource(R.string.assistant_page_time_reminder_interval_value, assistant.timeReminderIntervalMinutes))
+                                },
+                            )
+                        }
+                    }
+                }
+
+                CardGroup(title = { Text(stringResource(R.string.assistant_memory_actions_group_title)) }) {
+                    if (assistant.enableMemory) {
+                        formItem(
+                            headlineContent = { Text(stringResource(R.string.assistant_page_memory_freeze)) },
+                            supportingContent = { Text(stringResource(R.string.assistant_page_memory_freeze_desc)) },
+                        ) {
+                            AppButton(
+                                onClick = {
+                                    scope.launch {
+                                        val count = vm.freezeMemoryAnchors()
+                                        toaster.show(resources.getString(R.string.assistant_page_memory_freeze_done, count))
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(stringResource(R.string.assistant_page_memory_freeze_action))
                             }
                         }
-                    },
-                )
-            }
-            FileMemoryReviewStatus(
-                status = status,
-                enabled = assistant.enabled && assistant.enableMemory,
-                libraryId = libraryId,
-                vm = vm,
-            )
-            if (assistant.enableMemory) {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.assistant_page_memory_freeze)) },
-                    supportingContent = { Text(stringResource(R.string.assistant_page_memory_freeze_desc)) },
-                    trailingContent = {
-                        TextButton(onClick = {
-                            scope.launch {
-                                val count = vm.freezeMemoryAnchors()
-                                toaster.show(resources.getString(R.string.assistant_page_memory_freeze_done, count))
-                            }
-                        }) { Text(stringResource(R.string.assistant_page_memory_freeze_action)) }
-                    },
-                )
-            }
-            FileMemorySwitch(
-                stringResource(R.string.assistant_page_recent_chats),
-                assistant.enableRecentChatsReference,
-                description = stringResource(R.string.assistant_page_recent_chats_desc),
-            ) { checked -> vm.updateMemorySettings { it.copy(enableRecentChatsReference = checked) } }
-            FileMemorySwitch(
-                stringResource(R.string.assistant_page_time_reminder),
-                assistant.enableTimeReminder,
-                description = stringResource(R.string.assistant_page_time_reminder_desc),
-            ) { checked -> vm.updateMemorySettings { it.copy(enableTimeReminder = checked) } }
-            if (assistant.enableTimeReminder) {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.assistant_page_time_reminder_interval)) },
-                    supportingContent = { Text(stringResource(R.string.assistant_page_time_reminder_interval_desc)) },
-                    trailingContent = {
-                        Text(stringResource(R.string.assistant_page_time_reminder_interval_value, assistant.timeReminderIntervalMinutes))
-                    },
-                    modifier = Modifier.clickable { showTimeInterval = true },
-                )
+                    }
+                }
             }
         }
         item(key = "new-file") {
@@ -323,11 +463,23 @@ internal fun Exception.memoryFileErrorRes(): Int = when ((this as? MemoryFileExc
 
 @Composable
 private fun FileMemorySwitch(
-    label: String, checked: Boolean, enabled: Boolean = true, description: String? = null, onChange: (Boolean) -> Unit,
+    label: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    description: String? = null,
+    scopeHint: String? = null,
+    onChange: (Boolean) -> Unit,
 ) {
     ListItem(
         headlineContent = { Text(label) },
-        supportingContent = description?.let { { Text(it) } },
+        supportingContent = if (description != null || scopeHint != null) {
+            {
+                Column {
+                    description?.let { Text(it) }
+                    scopeHint?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+                }
+            }
+        } else null,
         trailingContent = { Switch(checked = checked, onCheckedChange = onChange, enabled = enabled) },
     )
 }

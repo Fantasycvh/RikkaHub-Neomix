@@ -93,6 +93,8 @@ internal data class AssistantDetailSummaries(
     val memoryEnabled: Boolean,
     val memoryUseGlobal: Boolean,
     val memoryMode: MemoryMode,
+    val enabledLocalToolCount: Int = 0,
+    val imageGenApproval: Boolean = false,
 )
 
 internal fun resolveAssistantDetailSummaries(
@@ -126,6 +128,8 @@ internal fun resolveAssistantDetailSummaries(
         memoryEnabled = assistant.enableMemory,
         memoryUseGlobal = assistant.useGlobalMemory,
         memoryMode = assistant.memoryMode,
+        enabledLocalToolCount = assistant.localTools.size,
+        imageGenApproval = assistant.imageGenApproval,
     )
 }
 
@@ -212,19 +216,30 @@ fun AssistantDetailPage(id: String) {
                 )
             }
 
-            item(key = "group_identity") {
+            item(key = "group_persona_gen") {
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.assistant_detail_group_identity)) },
+                    title = { Text(stringResource(R.string.assistant_detail_group_persona_gen)) },
                 ) {
                     item(
                         onClick = { navController.navigate(Screen.AssistantBasic(id)) },
                         leadingContent = { AssistantDetailIcon(HugeIcons.Settings03, AssistantIconTone.PRIMARY) },
-                        supportingContent = { Text(stringResource(R.string.assistant_detail_basic_desc)) },
-                        headlineContent = { Text(stringResource(R.string.assistant_page_tab_basic)) },
+                        headlineContent = { Text(stringResource(R.string.assistant_detail_entry_basic_title)) },
+                        supportingContent = {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(stringResource(R.string.assistant_detail_basic_desc))
+                                if (summaries.workspaceName != null) {
+                                    Text(
+                                        text = stringResource(R.string.assistant_detail_workspace_inline, summaries.workspaceName),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        },
                         trailingValue = {
                             CardGroupValueChip(
-                                text = summaries.customModelName?.let(::compactModelChipLabel)
+                                summaries.customModelName?.let(::compactModelChipLabel)
                                     ?: stringResource(R.string.assistant_detail_summary_follow_global),
                                 emphasized = summaries.customModelName != null,
                             )
@@ -233,14 +248,14 @@ fun AssistantDetailPage(id: String) {
                     item(
                         onClick = { navController.navigate(Screen.AssistantPrompt(id)) },
                         leadingContent = { AssistantDetailIcon(HugeIcons.Message02, AssistantIconTone.SECONDARY) },
+                        headlineContent = { Text(stringResource(R.string.assistant_detail_entry_prompt_title)) },
                         supportingContent = { Text(stringResource(R.string.assistant_detail_prompt_desc)) },
-                        headlineContent = { Text(stringResource(R.string.assistant_page_tab_prompt)) },
                         trailingValue = {
                             CardGroupValueChip(
-                                text = if (summaries.promptLength > 0) {
+                                if (summaries.promptLength > 0) {
                                     stringResource(R.string.assistant_detail_summary_prompt_chars, summaries.promptLength)
                                 } else {
-                                    stringResource(R.string.setting_page_summary_none)
+                                    stringResource(R.string.assistant_detail_summary_prompt_chars, 0)
                                 },
                                 emphasized = summaries.promptLength > 0,
                             )
@@ -249,15 +264,11 @@ fun AssistantDetailPage(id: String) {
                     item(
                         onClick = { navController.navigate(Screen.AssistantRequest(id)) },
                         leadingContent = { AssistantDetailIcon(HugeIcons.Code, AssistantIconTone.TERTIARY) },
-                        supportingContent = { Text(stringResource(R.string.assistant_detail_request_desc)) },
                         headlineContent = { Text(stringResource(R.string.assistant_page_tab_request)) },
+                        supportingContent = { Text(stringResource(R.string.assistant_detail_request_desc)) },
                         trailingValue = {
                             CardGroupValueChip(
-                                text = if (summaries.requestOverrideCount > 0) {
-                                    stringResource(R.string.setting_page_summary_count, summaries.requestOverrideCount)
-                                } else {
-                                    stringResource(R.string.setting_page_summary_none)
-                                },
+                                stringResource(R.string.setting_page_summary_count, summaries.requestOverrideCount),
                                 emphasized = summaries.requestOverrideCount > 0,
                             )
                         },
@@ -265,71 +276,53 @@ fun AssistantDetailPage(id: String) {
                 }
             }
 
-            item(key = "group_capabilities") {
+            item(key = "group_memory_context") {
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.assistant_detail_group_capabilities)) },
+                    title = { Text(stringResource(R.string.assistant_detail_group_memory_context)) },
                 ) {
                     item(
-                        onClick = { navController.navigate(Screen.AssistantMcp(id)) },
-                        leadingContent = { AssistantDetailIcon(HugeIcons.Wrench01, AssistantIconTone.PRIMARY) },
-                        supportingContent = { Text(stringResource(R.string.assistant_detail_mcp_desc)) },
-                        headlineContent = { Text(stringResource(R.string.assistant_page_tab_mcp)) },
+                        onClick = { navController.navigate(Screen.AssistantMemory(id)) },
+                        leadingContent = { AssistantDetailIcon(HugeIcons.Brain02, AssistantIconTone.TERTIARY) },
+                        headlineContent = { Text(stringResource(R.string.assistant_page_tab_memory)) },
+                        supportingContent = { Text(stringResource(R.string.assistant_detail_memory_desc)) },
                         trailingValue = {
                             CardGroupValueChip(
-                                text = if (summaries.boundMcpCount > 0) {
-                                    stringResource(R.string.setting_page_summary_enabled_count, summaries.boundMcpCount)
+                                if (summaries.memoryEnabled) {
+                                    stringResource(
+                                        if (summaries.memoryUseGlobal) {
+                                            R.string.assistant_detail_summary_memory_global
+                                        } else {
+                                            R.string.assistant_detail_summary_memory_isolated
+                                        }
+                                    )
                                 } else {
-                                    stringResource(R.string.setting_page_summary_none)
+                                    stringResource(R.string.setting_preferences_chip_disabled)
                                 },
-                                emphasized = summaries.boundMcpCount > 0,
+                                emphasized = summaries.memoryEnabled,
                             )
                         },
                     )
                     item(
-                        onClick = { navController.navigate(Screen.AssistantLocalTool(id)) },
-                        leadingContent = { AssistantDetailIcon(HugeIcons.BookOpen01, AssistantIconTone.SECONDARY) },
-                        supportingContent = { Text(stringResource(R.string.assistant_detail_local_tools_desc)) },
-                        headlineContent = { Text(stringResource(R.string.assistant_page_tab_local_tools)) },
+                        onClick = { navController.navigate(Screen.AssistantInjections(id)) },
+                        leadingContent = { AssistantDetailIcon(HugeIcons.Puzzle, AssistantIconTone.SECONDARY) },
+                        headlineContent = { Text(stringResource(R.string.assistant_detail_entry_injections_title)) },
+                        supportingContent = { Text(stringResource(R.string.assistant_detail_extensions_desc)) },
                         trailingValue = {
                             CardGroupValueChip(
-                                text = summaries.workspaceName
-                                    ?: if (summaries.localToolCount > 0) {
-                                        stringResource(R.string.setting_page_summary_count, summaries.localToolCount)
-                                    } else {
-                                        stringResource(R.string.setting_page_summary_none)
-                                    },
-                                emphasized = summaries.workspaceName != null || summaries.localToolCount > 0,
-                            )
-                        },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.AssistantImage(id)) },
-                        leadingContent = { AssistantDetailIcon(HugeIcons.Image02, AssistantIconTone.TERTIARY) },
-                        supportingContent = { Text(stringResource(R.string.assistant_detail_image_desc)) },
-                        headlineContent = { Text(stringResource(R.string.assistant_page_tab_image)) },
-                        trailingValue = {
-                            CardGroupValueChip(
-                                text = stringResource(
-                                    R.string.assistant_detail_summary_image_limits,
-                                    summaries.imageMaxPerCall,
-                                    summaries.imageTimeoutSeconds,
-                                ),
+                                stringResource(R.string.assistant_detail_summary_injections_count, summaries.extensionBindingCount),
+                                emphasized = summaries.extensionBindingCount > 0,
                             )
                         },
                     )
                     item(
                         onClick = { navController.navigate(Screen.AssistantKnowledgeBase(id)) },
                         leadingContent = { AssistantDetailIcon(HugeIcons.Book02, AssistantIconTone.PRIMARY) },
-                        supportingContent = { Text(stringResource(R.string.assistant_detail_kb_desc)) },
                         headlineContent = { Text(stringResource(R.string.assistant_page_tab_knowledge_base)) },
+                        supportingContent = { Text(stringResource(R.string.assistant_detail_kb_desc)) },
                         trailingValue = {
                             CardGroupValueChip(
-                                text = if (summaries.knowledgeBaseCount > 0) {
-                                    stringResource(R.string.setting_page_summary_count, summaries.knowledgeBaseCount)
-                                } else {
-                                    stringResource(R.string.setting_page_summary_none)
-                                },
+                                stringResource(R.string.assistant_detail_summary_kb_count, summaries.knowledgeBaseCount),
                                 emphasized = summaries.knowledgeBaseCount > 0,
                             )
                         },
@@ -337,56 +330,58 @@ fun AssistantDetailPage(id: String) {
                 }
             }
 
-            item(key = "group_advanced") {
-                var advancedExpanded by rememberSaveable { mutableStateOf(false) }
-                val advancedTitle = stringResource(R.string.assistant_detail_group_advanced)
+            item(key = "group_tools_perm") {
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
+                    title = { Text(stringResource(R.string.assistant_detail_group_tools_perm)) },
                 ) {
-                    advancedGroup(
-                        title = advancedTitle,
-                        expanded = advancedExpanded,
-                        onToggle = { advancedExpanded = it },
-                    ) {
-                        item(
-                            onClick = { navController.navigate(Screen.AssistantInjections(id)) },
-                            leadingContent = { AssistantDetailIcon(HugeIcons.Puzzle, AssistantIconTone.SECONDARY) },
-                            supportingContent = { Text(stringResource(R.string.assistant_detail_extensions_desc)) },
-                            headlineContent = { Text(stringResource(R.string.assistant_page_tab_extensions)) },
-                            trailingValue = {
-                                CardGroupValueChip(
-                                    text = if (summaries.extensionBindingCount > 0) {
-                                        stringResource(R.string.setting_page_summary_count, summaries.extensionBindingCount)
-                                    } else {
-                                        stringResource(R.string.setting_page_summary_none)
-                                    },
-                                    emphasized = summaries.extensionBindingCount > 0,
-                                )
-                            },
+                    item(
+                        onClick = { navController.navigate(Screen.AssistantLocalTool(id)) },
+                        leadingContent = { AssistantDetailIcon(HugeIcons.BookOpen01, AssistantIconTone.SECONDARY) },
+                        headlineContent = { Text(stringResource(R.string.assistant_detail_entry_local_tool_title)) },
+                        supportingContent = { Text(stringResource(R.string.assistant_detail_local_tools_desc)) },
+                        trailingValue = {
+                            CardGroupValueChip(
+                                stringResource(R.string.assistant_detail_summary_local_tools_on, summaries.enabledLocalToolCount),
+                                emphasized = summaries.enabledLocalToolCount > 0,
                             )
-                        item(
-                            onClick = { navController.navigate(Screen.AssistantMemory(id)) },
-                            leadingContent = { AssistantDetailIcon(HugeIcons.Brain02, AssistantIconTone.TERTIARY) },
-                            supportingContent = { Text(stringResource(R.string.assistant_detail_memory_desc)) },
-                            headlineContent = { Text(stringResource(R.string.assistant_page_tab_memory)) },
-                            trailingValue = {
-                                CardGroupValueChip(
-                                    text = if (summaries.memoryEnabled) {
-                                        stringResource(
-                                            if (summaries.memoryUseGlobal) {
-                                                R.string.assistant_detail_summary_memory_global
-                                            } else {
-                                                R.string.assistant_detail_summary_memory_isolated
-                                            }
-                                        )
-                                    } else {
-                                        stringResource(R.string.setting_page_summary_none)
-                                    },
-                                    emphasized = summaries.memoryEnabled,
-                                )
-                            },
+                        },
+                    )
+                    item(
+                        onClick = { navController.navigate(Screen.AssistantMcp(id)) },
+                        leadingContent = { AssistantDetailIcon(HugeIcons.Wrench01, AssistantIconTone.PRIMARY) },
+                        headlineContent = { Text(stringResource(R.string.assistant_page_tab_mcp)) },
+                        supportingContent = { Text(stringResource(R.string.assistant_detail_mcp_desc)) },
+                        trailingValue = {
+                            CardGroupValueChip(
+                                stringResource(R.string.assistant_detail_summary_mcp_selected, summaries.boundMcpCount),
+                                emphasized = summaries.boundMcpCount > 0,
                             )
-                    }
+                        },
+                    )
+                    item(
+                        onClick = { navController.navigate(Screen.AssistantImage(id)) },
+                        leadingContent = { AssistantDetailIcon(HugeIcons.Image02, AssistantIconTone.TERTIARY) },
+                        headlineContent = { Text(stringResource(R.string.assistant_detail_entry_image_title)) },
+                        supportingContent = { Text(stringResource(R.string.assistant_detail_image_desc)) },
+                        trailingValue = {
+                            CardGroupValueChip(
+                                if (summaries.imageGenApproval) {
+                                    stringResource(
+                                        R.string.assistant_detail_summary_image_needs_approval,
+                                        summaries.imageMaxPerCall,
+                                    )
+                                } else {
+                                    stringResource(
+                                        R.string.assistant_detail_summary_image_limits,
+                                        summaries.imageMaxPerCall,
+                                        summaries.imageTimeoutSeconds,
+                                    )
+                                },
+                                emphasized = summaries.imageGenApproval,
+                            )
+                        },
+                    )
                 }
             }
 

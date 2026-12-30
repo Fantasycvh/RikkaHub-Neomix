@@ -34,6 +34,8 @@ import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.utils.plus
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.theme.CustomColors
+import app.androidrik.rikkahub.ui.components.ui.SettingScopeBadge
+import app.androidrik.rikkahub.ui.components.ui.SettingScopeKind
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
 import app.androidrik.rikkahub.ui.context.LocalSettings
@@ -93,6 +95,25 @@ fun AssistantKnowledgeBasePage(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SettingScopeBadge(kind = SettingScopeKind.ASSISTANT)
+                            Text(
+                                text = stringResource(R.string.assistant_default_binding_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        Text(
+                            text = stringResource(
+                                R.string.assistant_selected_of_total,
+                                uiState.enabledIds.size,
+                                uiState.knowledgeBases.size,
+                            ),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Text(
                             text = stringResource(R.string.assistant_kb_hint),
                             style = MaterialTheme.typography.bodyMedium,

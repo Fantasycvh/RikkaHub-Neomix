@@ -68,6 +68,11 @@ import app.androidrik.rikkahub.phoneuse.isPhoneUseCheckedInSystem
 import app.androidrik.rikkahub.service.ChatService
 import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
+import app.androidrik.rikkahub.ui.components.ui.settingAdvancedGroup
+import app.androidrik.rikkahub.ui.components.ui.SettingScopeBadge
+import app.androidrik.rikkahub.ui.components.ui.SettingScopeKind
+import app.androidrik.rikkahub.ui.pages.setting.search.buildFoldHint
+import androidx.compose.runtime.saveable.rememberSaveable
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionInfo
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionManager
 import app.androidrik.rikkahub.ui.components.ui.permission.rememberPermissionState
@@ -168,184 +173,159 @@ internal fun AssistantLocalToolContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            // imePadding 在 verticalScroll 之前（视口侧）：键盘弹起先收缩视口，
-            // 内容不再随 IME insets 逐帧改高度（否则"滚动到光标"每帧改落点 ⇒ 整页抖动）。
+            // imePadding 在 verticalScroll 之前（视口侧）：键盘弹起先收缩视口。
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp)
             .padding(innerPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        var activeFold by rememberSaveable(assistant.id) { mutableStateOf<String?>(null) }
+
+        val phoneUseEnabled = assistant.localTools.contains(LocalToolOption.PhoneUse)
+        val expressionTools = listOf(
+            LocalToolOption.Tts,
+            LocalToolOption.JavascriptEngine,
+            LocalToolOption.ChartDisplay,
+            LocalToolOption.ScreenTime,
+        )
+        val planTools = listOf(LocalToolOption.TodoPlan, LocalToolOption.Goal)
+        val taskApprovalsOn = listOf(
+            assistant.taskCreateApproval,
+            assistant.taskModifyApproval,
+            assistant.taskDeleteApproval,
+        ).count { it }
+
+        val expressionTitle = stringResource(R.string.assistant_tools_fold_expression)
+        val expressionHint = stringResource(
+            R.string.assistant_fold_hint_on_ratio,
+            expressionTools.count { it in assistant.localTools },
+            expressionTools.size,
+        )
+        val planTitle = stringResource(R.string.assistant_tools_fold_plan_goal)
+        val planHint = stringResource(
+            R.string.assistant_fold_hint_on_ratio,
+            planTools.count { it in assistant.localTools },
+            planTools.size,
+        )
+        val taskFoldTitle = stringResource(R.string.assistant_tools_fold_task_manage)
+        val taskFoldHint = if (assistant.taskManageEnabled) {
+            stringResource(R.string.assistant_task_manage_hint_enabled, taskApprovalsOn)
+        } else {
+            stringResource(R.string.setting_page_summary_none)
+        }
+        val phoneAssistantTitle = stringResource(R.string.assistant_tools_fold_phone_assistant)
+        val phoneAssistantHint = stringResource(
+            R.string.assistant_fold_hint_on_ratio,
+            (if (phoneUseEnabled) 1 else 0) + (if (phoneUseEnabled && assistant.phoneUseApproval) 1 else 0),
+            2,
+        )
+        val phoneDeviceTitle = stringResource(R.string.assistant_tools_fold_phone_device)
+        val phoneDeviceHint = buildFoldHint(
+            tokens = listOf(
+                stringResource(settings.displaySetting.phoneUseTargetMode.labelRes()),
+                stringResource(R.string.assistant_page_local_tools_phone_use_blocked_apps_count, phoneUseBlockedPackages.size),
+            ),
+            fallback = phoneDeviceTitle,
+        )
+
+        Text(
+            text = stringResource(R.string.assistant_local_tool_scope_intro),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+
+        // 未折叠主区：4 个最直观的轻工具（时间信息、日历、剪贴板、询问用户）
         CardGroup {
             item(
-                headlineContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_javascript_engine_title))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_javascript_engine_desc))
-                },
-                trailingContent = {
-                    Switch(
-                        checked = assistant.localTools.contains(LocalToolOption.JavascriptEngine),
-                        onCheckedChange = { toggleLocalTool(LocalToolOption.JavascriptEngine, it) }
-                    )
-                }
-            )
-            item(
-                headlineContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_time_info_title))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_time_info_desc))
-                },
+                anchorId = "assistant.tool.time_info",
+                headlineContent = { Text(stringResource(R.string.assistant_page_local_tools_time_info_title)) },
+                supportingContent = { Text(stringResource(R.string.assistant_page_local_tools_time_info_desc)) },
                 trailingContent = {
                     Switch(
                         checked = assistant.localTools.contains(LocalToolOption.TimeInfo),
-                        onCheckedChange = { toggleLocalTool(LocalToolOption.TimeInfo, it) }
+                        onCheckedChange = { toggleLocalTool(LocalToolOption.TimeInfo, it) },
                     )
-                }
+                },
             )
             item(
-                headlineContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_clipboard_title))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_clipboard_desc))
-                },
-                trailingContent = {
-                    Switch(
-                        checked = assistant.localTools.contains(LocalToolOption.Clipboard),
-                        onCheckedChange = { toggleLocalTool(LocalToolOption.Clipboard, it) }
-                    )
-                }
-            )
-            item(
-                headlineContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_tts_title))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_tts_desc))
-                },
-                trailingContent = {
-                    Switch(
-                        checked = assistant.localTools.contains(LocalToolOption.Tts),
-                        onCheckedChange = { toggleLocalTool(LocalToolOption.Tts, it) }
-                    )
-                }
-            )
-            item(
-                headlineContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_ask_user_title))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_ask_user_desc))
-                },
-                trailingContent = {
-                    Switch(
-                        checked = assistant.localTools.contains(LocalToolOption.AskUser),
-                        onCheckedChange = { toggleLocalTool(LocalToolOption.AskUser, it) }
-                    )
-                }
-            )
-            item(
-                headlineContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_screen_time_title))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_screen_time_desc))
-                },
-                trailingContent = {
-                    Switch(
-                        checked = assistant.localTools.contains(LocalToolOption.ScreenTime),
-                        onCheckedChange = { toggleLocalTool(LocalToolOption.ScreenTime, it) }
-                    )
-                }
-            )
-            item(
-                headlineContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_calendar_title))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_calendar_desc))
-                },
+                anchorId = "assistant.tool.calendar",
+                headlineContent = { Text(stringResource(R.string.assistant_page_local_tools_calendar_title)) },
+                supportingContent = { Text(stringResource(R.string.assistant_page_local_tools_calendar_desc)) },
                 trailingContent = {
                     Switch(
                         checked = assistant.localTools.contains(LocalToolOption.Calendar),
-                        onCheckedChange = { toggleLocalTool(LocalToolOption.Calendar, it) }
+                        onCheckedChange = { toggleLocalTool(LocalToolOption.Calendar, it) },
                     )
-                }
+                },
             )
             item(
-                headlineContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_chart_display_title))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_chart_display_desc))
-                },
+                anchorId = "assistant.tool.clipboard",
+                headlineContent = { Text(stringResource(R.string.assistant_page_local_tools_clipboard_title)) },
+                supportingContent = { Text(stringResource(R.string.assistant_page_local_tools_clipboard_desc)) },
                 trailingContent = {
                     Switch(
-                        checked = assistant.localTools.contains(LocalToolOption.ChartDisplay),
-                        onCheckedChange = { toggleLocalTool(LocalToolOption.ChartDisplay, it) }
+                        checked = assistant.localTools.contains(LocalToolOption.Clipboard),
+                        onCheckedChange = { toggleLocalTool(LocalToolOption.Clipboard, it) },
                     )
-                }
+                },
             )
             item(
-                headlineContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_todo_plan_title))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_todo_plan_desc))
-                },
+                anchorId = "assistant.tool.ask_user",
+                headlineContent = { Text(stringResource(R.string.assistant_page_local_tools_ask_user_title)) },
+                supportingContent = { Text(stringResource(R.string.assistant_page_local_tools_ask_user_desc)) },
                 trailingContent = {
                     Switch(
-                        checked = assistant.localTools.contains(LocalToolOption.TodoPlan),
-                        onCheckedChange = { toggleLocalTool(LocalToolOption.TodoPlan, it) }
+                        checked = assistant.localTools.contains(LocalToolOption.AskUser),
+                        onCheckedChange = { toggleLocalTool(LocalToolOption.AskUser, it) },
                     )
-                }
-            )
-            item(
-                headlineContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_goal_title))
                 },
-                supportingContent = {
-                    Text(stringResource(R.string.assistant_page_local_tools_goal_desc))
-                },
-                trailingContent = {
-                    Switch(
-                        checked = assistant.localTools.contains(LocalToolOption.Goal),
-                        onCheckedChange = { toggleLocalTool(LocalToolOption.Goal, it) }
-                    )
-                }
             )
-            // 只有 Android 11+ 才有；低版本打开过（比如导入备份）也不会装配
-            if (PhoneUseManager.isSupported) {
-                val phoneUseEnabled = assistant.localTools.contains(LocalToolOption.PhoneUse)
-                item(
-                    headlineContent = {
-                        Text(stringResource(R.string.assistant_page_local_tools_phone_use_title))
-                    },
-                    supportingContent = {
-                        Column {
-                            Text(stringResource(R.string.assistant_page_local_tools_phone_use_desc))
-                            Text(
-                                text = stringResource(R.string.assistant_page_local_tools_phone_use_interactive_only),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            // 开了工具但服务没开时模型调用会直接报错，在这里说明原因
-                            if (phoneUseEnabled && !phoneUseServiceOn) {
+        }
+
+        // 助手级同级折叠（单开手风琴）
+        CardGroup {
+            localToolAssistantFoldItems(
+                assistant = assistant,
+                phoneUseEnabled = phoneUseEnabled,
+                phoneUseServiceOn = phoneUseServiceOn,
+                phoneUseServiceStopped = phoneUseServiceStopped,
+                activeFold = activeFold,
+                onActiveFoldChange = { activeFold = it },
+                expressionTitle = expressionTitle,
+                expressionHint = expressionHint,
+                planTitle = planTitle,
+                planHint = planHint,
+                taskFoldTitle = taskFoldTitle,
+                taskFoldHint = taskFoldHint,
+                phoneAssistantTitle = phoneAssistantTitle,
+                phoneAssistantHint = phoneAssistantHint,
+                onToggleLocalTool = ::toggleLocalTool,
+                onUpdate = onUpdate,
+            )
+        }
+
+        // 独立作用域分组：设备级手机操控设置（所有助手共用，写 DisplaySetting，不受 phoneUseEnabled 限制）
+        if (PhoneUseManager.isSupported) {
+            CardGroup {
+                settingAdvancedGroup(
+                    title = phoneDeviceTitle,
+                    hint = phoneDeviceHint,
+                    foldId = "assistant.tools.phone_use_device",
+                    expanded = activeFold == "assistant.tools.phone_use_device",
+                    onToggle = { open -> activeFold = if (open) "assistant.tools.phone_use_device" else null },
+                ) {
+                    item(
+                        anchorId = "assistant.tool.device_phone_target_mode",
+                        headlineContent = { Text(stringResource(R.string.assistant_page_local_tools_phone_use_target_title)) },
+                        supportingContent = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SettingScopeBadge(kind = SettingScopeKind.GLOBAL)
                                 Text(
-                                    text = stringResource(
-                                        if (phoneUseServiceStopped) {
-                                            R.string.assistant_page_local_tools_phone_use_service_stopped
-                                        } else {
-                                            R.string.assistant_page_local_tools_phone_use_service_off
-                                        }
-                                    ),
-                                    color = MaterialTheme.colorScheme.error,
+                                    text = stringResource(R.string.assistant_device_phone_scope_hint),
+                                    style = MaterialTheme.typography.bodySmall,
                                 )
-                            }
-                            if (phoneUseEnabled) {
                                 PhoneUseTargetModeSelector(
                                     mode = settings.displaySetting.phoneUseTargetMode,
                                     displayRunning = PhoneUseVirtualDisplays.current
@@ -363,37 +343,19 @@ internal fun AssistantLocalToolContent(
                                     },
                                 )
                             }
-                            if (phoneUseEnabled) PhoneUseExperimentSetting()
-                        }
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = phoneUseEnabled,
-                            onCheckedChange = { toggleLocalTool(LocalToolOption.PhoneUse, it) }
-                        )
-                    }
-                )
-                if (phoneUseEnabled) {
-                    item(
-                        headlineContent = {
-                            Text(stringResource(R.string.assistant_page_local_tools_phone_use_approval_title))
                         },
-                        supportingContent = {
-                            Text(stringResource(R.string.assistant_page_local_tools_phone_use_approval_desc))
-                        },
-                        trailingContent = {
-                            Switch(
-                                checked = assistant.phoneUseApproval,
-                                onCheckedChange = { onUpdate(assistant.copy(phoneUseApproval = it)) }
-                            )
-                        }
                     )
+                    formItem {
+                        PhoneUseExperimentSetting()
+                    }
                     item(
-                        headlineContent = {
-                            Text(stringResource(R.string.assistant_page_local_tools_phone_use_intent_title))
-                        },
+                        anchorId = "assistant.tool.device_phone_intent",
+                        headlineContent = { Text(stringResource(R.string.assistant_page_local_tools_phone_use_intent_title)) },
                         supportingContent = {
-                            Text(stringResource(R.string.assistant_page_local_tools_phone_use_intent_desc))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(stringResource(R.string.assistant_page_local_tools_phone_use_intent_desc))
+                                SettingScopeBadge(kind = SettingScopeKind.GLOBAL)
+                            }
                         },
                         trailingContent = {
                             Switch(
@@ -410,15 +372,17 @@ internal fun AssistantLocalToolContent(
                                     }
                                 },
                             )
-                        }
+                        },
                     )
                     item(
+                        anchorId = "assistant.tool.device_phone_blocked_apps",
                         onClick = { showPhoneUseBlockedApps = true },
-                        headlineContent = {
-                            Text(stringResource(R.string.assistant_page_local_tools_phone_use_blocked_apps_title))
-                        },
+                        headlineContent = { Text(stringResource(R.string.assistant_page_local_tools_phone_use_blocked_apps_title)) },
                         supportingContent = {
-                            Text(stringResource(R.string.assistant_page_local_tools_phone_use_blocked_apps_desc))
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(stringResource(R.string.assistant_page_local_tools_phone_use_blocked_apps_desc))
+                                SettingScopeBadge(kind = SettingScopeKind.GLOBAL)
+                            }
                         },
                         trailingContent = {
                             Text(
@@ -428,75 +392,10 @@ internal fun AssistantLocalToolContent(
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        }
+                        },
                     )
                 }
             }
-        }
-
-        // AI 管理任务（Yuihub 形态，design-proactive-task-management.md §三.2）：
-        // 能力层总开关（工具面挂载）+ 动作层审批分档（默认全开）。
-        // 审批开关在能力关闭时置灰——挂载都没有，审批无从谈起。
-        CardGroup {
-            item(
-                headlineContent = {
-                    Text(stringResource(R.string.assistant_page_task_manage_title))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.assistant_page_task_manage_desc))
-                },
-                trailingContent = {
-                    Switch(
-                        checked = assistant.taskManageEnabled,
-                        onCheckedChange = { onUpdate(assistant.copy(taskManageEnabled = it)) }
-                    )
-                }
-            )
-            item(
-                headlineContent = {
-                    Text(stringResource(R.string.assistant_page_task_manage_create_approval))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.assistant_page_task_manage_create_approval_desc))
-                },
-                trailingContent = {
-                    Switch(
-                        checked = assistant.taskCreateApproval,
-                        onCheckedChange = { onUpdate(assistant.copy(taskCreateApproval = it)) },
-                        enabled = assistant.taskManageEnabled,
-                    )
-                }
-            )
-            item(
-                headlineContent = {
-                    Text(stringResource(R.string.assistant_page_task_manage_modify_approval))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.assistant_page_task_manage_modify_approval_desc))
-                },
-                trailingContent = {
-                    Switch(
-                        checked = assistant.taskModifyApproval,
-                        onCheckedChange = { onUpdate(assistant.copy(taskModifyApproval = it)) },
-                        enabled = assistant.taskManageEnabled,
-                    )
-                }
-            )
-            item(
-                headlineContent = {
-                    Text(stringResource(R.string.assistant_page_task_manage_delete_approval))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.assistant_page_task_manage_delete_approval_desc))
-                },
-                trailingContent = {
-                    Switch(
-                        checked = assistant.taskDeleteApproval,
-                        onCheckedChange = { onUpdate(assistant.copy(taskDeleteApproval = it)) },
-                        enabled = assistant.taskManageEnabled,
-                    )
-                }
-            )
         }
     }
 

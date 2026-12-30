@@ -104,6 +104,7 @@ import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.pages.setting.titleRes
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 import app.androidrik.rikkahub.ui.hooks.EditStateContent
 import app.androidrik.rikkahub.ui.hooks.useEditState
 import app.androidrik.rikkahub.ui.theme.CustomColors
@@ -209,9 +210,11 @@ fun AssistantMemoryPage(id: String, initialMemoryId: String? = null, expectedSto
         containerColor = CustomColors.topBarColors.containerColor,
     ) { innerPadding ->
       Column(Modifier.fillMaxSize().padding(innerPadding)) {
-        MemoryModeSelector(assistant.memoryMode) { mode ->
-            showRecovery = false
-            vm.updateMemorySettings { it.copy(memoryMode = mode) }
+        Column(modifier = Modifier.settingAnchor("assistant.memory.mode")) {
+            MemoryModeSelector(assistant.memoryMode) { mode ->
+                showRecovery = false
+                vm.updateMemorySettings { it.copy(memoryMode = mode) }
+            }
         }
         if (assistant.memoryMode == MemoryMode.FILES) {
             key(storeId) {
@@ -375,6 +378,7 @@ internal fun AssistantMemoryContent(
     var pendingIds by remember(assistant.memoryId()) { mutableStateOf<List<String>?>(null) }
     var dragging by remember(assistant.memoryId()) { mutableStateOf(false) }
     val sourceIds = sourceOrder.map { it.id }
+    var memoryActiveFold by rememberSaveable(assistant.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(sourceIds, kindFilter) {
         if (!dragging) pendingIds = null
     }
@@ -446,6 +450,8 @@ internal fun AssistantMemoryContent(
             detailProposalState = detailProposalState,
             selectedProposalsState = selectedProposalsState,
             confirmProposalsState = confirmProposalsState,
+            activeFold = memoryActiveFold,
+            onActiveFoldChange = { memoryActiveFold = it },
         )
         items(visibleMemories, key = { it.id }) { memory ->
             ReorderableItem(state = reorderState, key = memory.id) {

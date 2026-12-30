@@ -118,107 +118,47 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Upload
 
+/**
+ * SPEC IA-RoundA §3.2：角色卡槽位排序与开关的内联编辑器（外层已是 `settingAdvancedGroup` 折叠，不再内嵌二级折叠）。
+ * 「用这些字段重新生成系统提示词」动作由调用方放在折叠底部独立动作区。
+ */
 @Composable
-internal fun CardPartsCard(
+internal fun CardSlotsReorderableEditor(
     assistant: Assistant,
     onUpdate: (Assistant) -> Unit,
     onCardSlotTextChange: (CardSlot, String) -> Unit,
-    onRebuildPrompt: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
-    val diverged = assistant.cardPartsDivergeFromSystemPrompt()
-
-    Card(
-        modifier = modifier,
-        colors = CustomColors.cardColorsOnSurfaceContainer,
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = stringResource(R.string.assistant_page_card_parts),
-                    style = MaterialTheme.typography.titleSmallEmphasized,
-                )
-                Icon(
-                    imageVector = if (expanded) HugeIcons.ArrowUp01 else HugeIcons.ArrowDown01,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Text(
-                text = stringResource(R.string.assistant_page_card_parts_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            // 漂移提示：字段改了但 systemPrompt 还没重建 —— 不提示的话用户会以为改了没生效
-            if (diverged) {
-                Text(
-                    text = stringResource(R.string.assistant_page_card_parts_diverged),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-            }
-
-            AnimatedVisibility(visible = expanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // 槽位视图：顺序 + 开关 + 内容，对齐 ST 的 prompt_order 槽位概念。
-                    // 用 ReorderableColumn（与本页正则区同款）——该组件已解决嵌套滚动问题。
-                    ReorderableColumn(
-                        list = assistant.effectiveCardSlotOrder,
-                        onSettle = { fromIndex, toIndex ->
-                            onUpdate(assistant.moveCardSlot(fromIndex, toIndex))
-                        },
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) { index, slot, isDragging ->
-                        key(slot) {
-                            ReorderableItem(modifier = Modifier.fillMaxWidth()) {
-                                CardSlotRow(
-                                    slot = slot,
-                                    index = index,
-                                    assistant = assistant,
-                                    onUpdate = onUpdate,
-                                    onCardSlotTextChange = onCardSlotTextChange,
-                                    modifier = Modifier.scale(if (isDragging) 0.95f else 1f),
-                                    dragHandleModifier = Modifier
-                                        .size(40.dp)
-                                        .longPressDraggableHandle(
-                                            enabled = assistant.effectiveCardSlotOrder.size > 1,
-                                            onDragStarted = {
-                                                haptic.performHapticFeedback(
-                                                    HapticFeedbackType.GestureThresholdActivate
-                                                )
-                                            },
-                                            onDragStopped = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
-                                            }
-                                        ),
-                                )
+    ReorderableColumn(
+        list = assistant.effectiveCardSlotOrder,
+        onSettle = { fromIndex, toIndex ->
+            onUpdate(assistant.moveCardSlot(fromIndex, toIndex))
+        },
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.fillMaxWidth(),
+    ) { index, slot, isDragging ->
+        key(slot) {
+            ReorderableItem(modifier = Modifier.fillMaxWidth()) {
+                CardSlotRow(
+                    slot = slot,
+                    index = index,
+                    assistant = assistant,
+                    onUpdate = onUpdate,
+                    onCardSlotTextChange = onCardSlotTextChange,
+                    modifier = Modifier.scale(if (isDragging) 0.95f else 1f),
+                    dragHandleModifier = Modifier
+                        .size(40.dp)
+                        .longPressDraggableHandle(
+                            enabled = assistant.effectiveCardSlotOrder.size > 1,
+                            onDragStarted = {
+                                haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                            },
+                            onDragStopped = {
+                                haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
                             }
-                        }
-                    }
-
-                    // 零件 → 发送文本的单向重建：零件是源，systemPrompt 是产物。
-                    // 用户手改 systemPrompt 后想要「回到卡片原文」时用。
-                    Button(
-                        onClick = onRebuildPrompt,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(HugeIcons.Refresh03, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.size(8.dp))
-                        Text(stringResource(R.string.assistant_page_rebuild_prompt))
-                    }
-                }
+                        ),
+                )
             }
         }
     }

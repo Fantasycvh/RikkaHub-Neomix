@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
+import app.androidrik.rikkahub.ui.components.ui.CardGroupValueChip
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import app.androidrik.rikkahub.ui.components.ui.AppButton as Button
 import androidx.compose.material3.Icon
@@ -48,7 +51,10 @@ fun CustomHeaders(headers: List<CustomHeader>, onUpdate: (List<CustomHeader>) ->
         modifier = Modifier.padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(stringResource(R.string.assistant_page_custom_headers))
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.assistant_page_custom_headers), modifier = Modifier.weight(1f))
+            CardGroupValueChip(stringResource(R.string.setting_page_summary_count, headers.size))
+        }
         Spacer(Modifier.height(8.dp))
 
         headers.forEachIndexed { index, header ->
@@ -137,7 +143,10 @@ fun CustomBodies(customBodies: List<CustomBody>, onUpdate: (List<CustomBody>) ->
         modifier = Modifier.padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(stringResource(R.string.assistant_page_custom_bodies))
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.assistant_page_custom_bodies), modifier = Modifier.weight(1f))
+            CardGroupValueChip(stringResource(R.string.setting_page_summary_count, customBodies.size))
+        }
         Spacer(Modifier.height(8.dp))
 
         customBodies.forEachIndexed { index, body ->

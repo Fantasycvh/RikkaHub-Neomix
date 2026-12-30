@@ -296,10 +296,15 @@ class SettingsRoundACharacterizationTest {
                 readSource("app/androidrik/rikkahub/ui/pages/assistant/detail/AssistantLocalToolSections.kt"),
         )
         assertTrue(localToolPage.contains("onUpdate(assistant.copy(localTools = newLocalTools))"))
-        assertTrue(localToolPage.contains("settingsStore.update { current -> current.copy( displaySetting = current.displaySetting.copy( phoneUseTargetMode = target, ) ) }"))
-        assertTrue(localToolPage.contains("phoneUseIntentEnabled = enabled,"))
-        // B0 现状钉死：设备级 PhoneUse 设置当前被 `if (phoneUseEnabled)` 包住；B4-4A（F 提交）才解开该可见条件
-        assertTrue("Expected pre-4A visibility guard `if (phoneUseEnabled)` around PhoneUseExperimentSetting; update in 4A F commit", localToolPage.contains("if (phoneUseEnabled) PhoneUseExperimentSetting()"))
+        assertTrue(
+            Regex("""settingsStore\.update\s*\{\s*current\s*->\s*current\.copy\(\s*displaySetting\s*=\s*current\.displaySetting\.copy\(\s*phoneUseTargetMode\s*=\s*target\s*,?\s*\)\s*\)\s*\}""").containsMatchIn(localToolPage)
+        )
+        assertTrue(
+            Regex("""displaySetting\s*=\s*current\.displaySetting\.copy\(\s*phoneUseIntentEnabled\s*=\s*enabled\s*,?""").containsMatchIn(localToolPage)
+        )
+        // SPEC §3.2（B4-4A）：设备级共享 PhoneUse 设置移入 assistant.tools.phone_use_device 独立折叠，移出 phoneUseEnabled 条件
+        assertFalse("Device PhoneUseExperimentSetting must not be gated by assistant phoneUseEnabled", localToolPage.contains("if (phoneUseEnabled) PhoneUseExperimentSetting()"))
+        assertTrue(localToolPage.contains("foldId = \"assistant.tools.phone_use_device\""))
     }
 
     @Test

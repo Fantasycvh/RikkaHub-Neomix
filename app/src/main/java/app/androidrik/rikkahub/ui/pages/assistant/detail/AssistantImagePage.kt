@@ -23,6 +23,11 @@ import app.androidrik.rikkahub.data.image.resolveImageGenerationModel
 import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.PersistedIntSetting
+import app.androidrik.rikkahub.ui.components.ui.SettingScopeBadge
+import app.androidrik.rikkahub.ui.components.ui.SettingScopeKind
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.MaterialTheme
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
@@ -82,26 +87,40 @@ fun AssistantImagePage(id: String) {
                 .padding(innerPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            CardGroup(title = { Text(stringResource(R.string.assistant_image_tool_limits_title)) }) {
-                formItem {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.assistant_image_tool_limits_desc))
-                        val limits = assistant.imageToolSettings
-                        PersistedIntSetting(stringResource(R.string.assistant_image_max_images_per_call), limits.maxImagesPerCall, 1..4, assistant.id,
-                            onCommit = { value -> vm.updateImageToolSettings { it.copy(maxImagesPerCall = value) } })
-                        PersistedIntSetting(stringResource(R.string.assistant_image_max_generations_per_turn), limits.maxGenerationsPerTurn, 1..20, assistant.id,
-                            onCommit = { value -> vm.updateImageToolSettings { it.copy(maxGenerationsPerTurn = value) } })
-                        PersistedIntSetting(stringResource(R.string.assistant_image_max_attempts_per_turn), limits.maxAttemptsPerTurn, 1..60, assistant.id,
-                            onCommit = { value -> vm.updateImageToolSettings { it.copy(maxAttemptsPerTurn = value) } },
-                            description = stringResource(R.string.assistant_image_max_attempts_desc, limits.effectiveMaxAttempts))
-                        PersistedIntSetting(stringResource(R.string.assistant_image_timeout_seconds), limits.timeoutSeconds, 15..600, assistant.id,
-                            onCommit = { value -> vm.updateImageToolSettings { it.copy(timeoutSeconds = value) } },
-                            description = stringResource(R.string.assistant_image_timeout_desc))
-                    }
-                }
-            }
-            CardGroup {
+            CardGroup(title = { Text(stringResource(R.string.assistant_image_model_group_title)) }) {
                 item(
+                    anchorId = "assistant.image.model_readonly",
+                    headlineContent = {
+                        Text(stringResource(R.string.assistant_page_image_model_title))
+                    },
+                    supportingContent = {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = imageModel?.let {
+                                    stringResource(R.string.assistant_page_image_model_configured, it.name)
+                                } ?: stringResource(R.string.assistant_page_image_model_missing),
+                            )
+                            Text(
+                                text = stringResource(R.string.assistant_image_model_global_note),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    },
+                    trailingContent = {
+                        SettingScopeBadge(kind = SettingScopeKind.GLOBAL)
+                    },
+                )
+            }
+            CardGroup(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.assistant_image_limits_group_title))
+                        SettingScopeBadge(kind = SettingScopeKind.ASSISTANT)
+                    }
+                },
+            ) {
+                item(
+                    anchorId = "assistant.image.approval",
                     headlineContent = {
                         Text(stringResource(R.string.assistant_page_image_gen_approval))
                     },
@@ -115,20 +134,24 @@ fun AssistantImagePage(id: String) {
                         )
                     }
                 )
-                item(
-                    headlineContent = {
-                        Text(stringResource(R.string.assistant_page_image_model_title))
-                    },
-                    supportingContent = {
-                        Text(
-                            text = imageModel?.let {
-                                stringResource(R.string.assistant_page_image_model_configured, it.name)
-                            } ?: stringResource(R.string.assistant_page_image_model_missing),
-                        )
-                    },
-                    // 只读信息项：生图模型是**全局**设置（设置 → 生图），不在助手维度上选，
-                    // 所以这里不给开关，只如实显示工具当前会拿哪个模型。
-                )
+                formItem(anchorId = "assistant.image.max_images_per_call") {
+                    PersistedIntSetting(stringResource(R.string.assistant_image_max_images_per_call), assistant.imageToolSettings.maxImagesPerCall, 1..4, assistant.id,
+                        onCommit = { value -> vm.updateImageToolSettings { it.copy(maxImagesPerCall = value) } })
+                }
+                formItem(anchorId = "assistant.image.max_generations_per_turn") {
+                    PersistedIntSetting(stringResource(R.string.assistant_image_max_generations_per_turn), assistant.imageToolSettings.maxGenerationsPerTurn, 1..20, assistant.id,
+                        onCommit = { value -> vm.updateImageToolSettings { it.copy(maxGenerationsPerTurn = value) } })
+                }
+                formItem(anchorId = "assistant.image.max_attempts_per_turn") {
+                    PersistedIntSetting(stringResource(R.string.assistant_image_max_attempts_per_turn), assistant.imageToolSettings.maxAttemptsPerTurn, 1..60, assistant.id,
+                        onCommit = { value -> vm.updateImageToolSettings { it.copy(maxAttemptsPerTurn = value) } },
+                        description = stringResource(R.string.assistant_image_max_attempts_desc, assistant.imageToolSettings.effectiveMaxAttempts))
+                }
+                formItem(anchorId = "assistant.image.timeout_seconds") {
+                    PersistedIntSetting(stringResource(R.string.assistant_image_timeout_seconds), assistant.imageToolSettings.timeoutSeconds, 15..600, assistant.id,
+                        onCommit = { value -> vm.updateImageToolSettings { it.copy(timeoutSeconds = value) } },
+                        description = stringResource(R.string.assistant_image_timeout_desc))
+                }
             }
         }
     }

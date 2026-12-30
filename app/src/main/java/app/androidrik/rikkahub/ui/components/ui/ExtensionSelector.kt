@@ -1,12 +1,16 @@
 package app.androidrik.rikkahub.ui.components.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Tab
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import app.androidrik.rikkahub.R
@@ -40,8 +45,13 @@ import app.androidrik.rikkahub.ui.components.ai.SkillsContent
 import app.androidrik.rikkahub.ui.components.ai.WorldbookPickerContent
 import org.koin.compose.koinInject
 
+/** 只读展示作用域提示：供助手模板绑定页等共享调用方声明当前编辑作用域。 */
+enum class ExtensionScopeContext {
+    ASSISTANT_TEMPLATE,
+}
+
 @Composable
-fun ExtensionSelector(
+internal fun ExtensionSelector(
     modifier: Modifier = Modifier,
     assistant: Assistant,
     settings: Settings,
@@ -53,6 +63,8 @@ fun ExtensionSelector(
     onNavigateToSkills: () -> Unit = {},
     onNavigateToWorldbooks: () -> Unit = onNavigateToPrompts,
     navigation: ExtensionPickerNavigation = remember { ExtensionPickerNavigation() },
+    scopeContext: ExtensionScopeContext? = null,
+    scopeBanner: (@Composable (ExtensionTab) -> Unit)? = null,
 ) {
     val skillManager: SkillManager = koinInject()
     var skills by remember { mutableStateOf<List<SkillMetadata>>(emptyList()) }
@@ -104,6 +116,27 @@ fun ExtensionSelector(
                     onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
                     text = { Text(stringResource(tab.labelRes)) },
                 )
+            }
+        }
+
+        val currentTab = tabs.getOrElse(pagerState.currentPage) { tabs.first() }
+        when {
+            scopeBanner != null -> {
+                scopeBanner(currentTab)
+            }
+            scopeContext == ExtensionScopeContext.ASSISTANT_TEMPLATE -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SettingScopeBadge(kind = SettingScopeKind.ASSISTANT)
+                    Text(
+                        text = stringResource(R.string.extension_scope_assistant_template_banner),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 

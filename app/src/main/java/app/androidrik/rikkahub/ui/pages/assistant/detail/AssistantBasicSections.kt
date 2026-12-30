@@ -68,6 +68,13 @@ import org.koin.core.parameter.parametersOf
 import kotlin.math.roundToInt
 import app.androidrik.rikkahub.data.model.Tag as DataTag
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.androidrik.rikkahub.ui.components.ui.CardGroup
+import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
+import app.androidrik.rikkahub.ui.components.ui.settingAdvancedGroup
+import app.androidrik.rikkahub.ui.pages.setting.search.buildFoldHint
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
+
 @Composable
 internal fun AssistantBasicContent(
     innerPadding: PaddingValues,
@@ -78,13 +85,76 @@ internal fun AssistantBasicContent(
     onUpdate: (Assistant) -> Unit,
     vm: AssistantDetailVM
 ) {
+    var activeFold by rememberSaveable(assistant.id) { mutableStateOf<String?>(null) }
+
+    // 本地权威编辑态统一上提到外层非 Lazy Column 之前：折叠收起/展开不销毁未提交缓冲。
+    val nameState = rememberPersistedTextFieldState(
+        externalValue = assistant.name,
+        resetKey = assistant.id,
+        onCommit = vm::updateName,
+    )
+    val maxTokensState = rememberPersistedTextFieldState(
+        externalValue = assistant.maxTokens?.toString() ?: "",
+        resetKey = assistant.id,
+        onCommit = { text ->
+            // 空串 = 不限制；非数字 / 非正的中间态留在输入框里让用户继续改，不落库
+            if (text.isBlank()) {
+                vm.updateMaxTokens(null)
+            } else {
+                text.toIntOrNull()?.takeIf { it > 0 }?.let(vm::updateMaxTokens)
+            }
+        },
+    )
+    var temperatureInput by remember(assistant.id) { mutableStateOf((assistant.temperature ?: 1.0f).toString()) }
+    var topPInput by remember(assistant.id) { mutableStateOf((assistant.topP ?: 1.0f).toString()) }
+
+    val reasoningModel = providers.flatMap { it.models }.find { it.id == assistant.chatModelId }
+    val overrideKeys = remember(reasoningModel?.id, reasoningModel?.customBodies, assistant.customBodies) {
+        (assistant.customBodies + reasoningModel?.customBodies.orEmpty()).reasoningOverrideKeys()
+    }
+
+    val enabledChip = stringResource(R.string.setting_preferences_chip_enabled)
+    val disabledChip = stringResource(R.string.setting_preferences_chip_disabled)
+    val mainTitle = stringResource(R.string.assistant_basic_group_model_reply)
+    val samplingTitle = stringResource(R.string.assistant_basic_fold_sampling_limits)
+    val fallbackModelLabel = providers.flatMap { it.models }
+        .firstOrNull { it.id == assistant.fallbackChatModelId }?.displayName
+        ?: stringResource(R.string.assistant_detail_summary_follow_global)
+    val contextLimitLabel = if (assistant.contextMessageLimit > 0) {
+        stringResource(R.string.assistant_page_context_message_limit_count, assistant.contextMessageLimit)
+    } else {
+        stringResource(R.string.assistant_page_context_message_limit_unlimited)
+    }
+    val samplingHint = buildFoldHint(listOf(fallbackModelLabel, contextLimitLabel), fallback = samplingTitle)
+
+    val identityTitle = stringResource(R.string.assistant_basic_fold_identity)
+    val identityName = assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) }
+    val identityWorkspace = assistant.boundWorkspaces(workspaces).joinToString { it.name }
+        .ifBlank { stringResource(R.string.workspace_no_binding) }
+    val identityHint = buildFoldHint(listOf(identityName, identityWorkspace), fallback = identityTitle)
+
+    val appearanceTitle = stringResource(R.string.assistant_basic_fold_appearance)
+    val appearanceHint = buildFoldHint(
+        listOf(
+            stringResource(R.string.assistant_page_use_assistant_avatar) + ": " +
+                (if (assistant.useAssistantAvatar) enabledChip else disabledChip),
+            stringResource(R.string.assistant_page_gradient_background) + ": " +
+                (if (assistant.useGradientBackground) enabledChip else disabledChip),
+        ),
+        fallback = appearanceTitle,
+    )
+
+    val cardsTitle = stringResource(R.string.assistant_basic_fold_cards)
+    val cardsHint = buildFoldHint(
+        listOf(htmlCardModeLabel(assistant.htmlCardMode), visualGuidanceModeLabel(assistant.visualCardGuidanceMode)),
+        fallback = cardsTitle,
+    )
+    val pageTopAnchorModifier = Modifier.settingAnchor("AssistantBasic.top")
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            // imePadding 必须落在 verticalScroll **之外/之前**（视口侧）：键盘弹起时先收缩
-            // 可滚动视口。反序（scroll → ime）会把 IME 高度当**滚动内容的底部 padding**，
-            // 视口不收缩、内容高度随键盘动画逐帧变化，"滚动到光标"落点每帧都在动 ⇒ 整页抖动。
-            // 范本与真机旧案：ScheduledTaskDetailPage / ScheduledTaskCreatePage。
+            // imePadding 必须在 verticalScroll **之前**（视口侧）：键盘弹起先收缩视口。
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp)
@@ -102,11 +172,7 @@ internal fun AssistantBasicContent(
                 value = assistant.avatar,
                 name = assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) },
                 onUpdate = { avatar ->
-                    onUpdate(
-                        assistant.copy(
-                            avatar = avatar
-                        )
-                    )
+                    onUpdate(assistant.copy(avatar = avatar))
                 },
                 modifier = Modifier
                     .size(80.dp)
@@ -114,402 +180,34 @@ internal fun AssistantBasicContent(
             )
         }
 
-        Card(
-            colors = CustomColors.cardColorsOnSurfaceContainer
-        ) {
-            FormItem(
-                label = {
-                    Text(stringResource(R.string.assistant_page_name))
-                },
-                modifier = Modifier.padding(8.dp),
-
-                ) {
-                // 本地权威编辑态 + 去抖单向写出（AGENTS「TextField Host Rules」第 4 条）。
-                // 旧写法 `value = assistant.name` 是异步持久态投影：每键整份 Settings 落盘后
-                // 旧值才回灌，Compose 会重置内部编辑态（组合被打断 / 光标回跳）——真机表现为
-                // 「每敲一个字符抖一下、丢字」。2026-11-12 定案：120ms/字符注入 abcdefghij
-                // 得到 bcdefghija；同设备用 rememberTextFieldState 的提示词框则完整。
-                val nameState = rememberPersistedTextFieldState(
-                    externalValue = assistant.name,
-                    resetKey = assistant.id,
-                    onCommit = vm::updateName,
-                )
-                OutlinedTextField(
-                    state = nameState,
-                    modifier = Modifier.fillMaxWidth(),
-                    lineLimits = TextFieldLineLimits.SingleLine,
+        CardGroup(modifier = pageTopAnchorModifier, title = { Text(mainTitle) }) {
+            formItem(
+                anchorId = "assistant.basic.chat_model",
+                headlineContent = { Text(stringResource(R.string.assistant_page_chat_model)) },
+                supportingContent = { Text(stringResource(R.string.assistant_page_chat_model_desc)) },
+            ) {
+                ModelSelector(
+                    modelId = assistant.chatModelId,
+                    providers = providers,
+                    type = ModelType.CHAT,
+                    onSelect = { onUpdate(assistant.copy(chatModelId = it.id)) },
                 )
             }
-
-            HorizontalDivider()
-
-            FormItem(
-                label = {
-                    Text(stringResource(R.string.assistant_page_tags))
-                },
-                modifier = Modifier.padding(8.dp),
-            ) {
-                TagsInput(
-                    value = assistant.tags,
-                    tags = tags,
-                    onValueChange = { tagIds, tagList ->
-                        vm.updateTags(tagIds, tagList)
-                    },
-                )
-            }
-
-            HorizontalDivider()
-
-            FormItem(
-                label = {
-                    Text(stringResource(R.string.assistant_page_workspace))
-                },
-                description = {
-                    Text(stringResource(R.string.assistant_page_workspace_desc))
-                },
-                modifier = Modifier.padding(8.dp),
-            ) {
-                val nav = LocalNavController.current
-                var showWorkspaces by remember(assistant.id) { mutableStateOf(false) }
-                OutlinedButton(onClick = { showWorkspaces = true }, modifier = Modifier.fillMaxWidth()) {
-                    val names = assistant.boundWorkspaces(workspaces).joinToString { it.name }
-                    Text(names.ifBlank { stringResource(R.string.workspace_no_binding) })
-                }
-                if (showWorkspaces) {
-                    WorkspaceSelectSheet(
-                        assistant = assistant,
-                        workspaces = workspaces,
-                        onSelect = {
-                            vm.updateWorkspaces(it)
-                            showWorkspaces = false
-                        },
-                        onManage = {
-                            showWorkspaces = false
-                            nav.navigate(Screen.Workspaces)
-                        },
-                        onDismiss = { showWorkspaces = false },
-                    )
-                }
-            }
-
-            HorizontalDivider()
-
-            FormItem(
-                modifier = Modifier.padding(8.dp),
-                label = {
-                    Text(stringResource(R.string.assistant_page_use_assistant_avatar))
-                },
-                description = {
-                    Text(stringResource(R.string.assistant_page_use_assistant_avatar_desc))
-                },
-                tail = {
-                    Switch(
-                        checked = assistant.useAssistantAvatar,
-                        onCheckedChange = {
-                            onUpdate(
-                                assistant.copy(
-                                    useAssistantAvatar = it
-                                )
-                            )
-                        }
-                    )
-                }
-            )
-            HorizontalDivider()
-            FormItem(
-                modifier = Modifier.padding(8.dp),
-                label = {
-                    Text(stringResource(R.string.assistant_page_html_card_mode))
-                },
-                description = {
-                    Text(stringResource(R.string.assistant_page_html_card_mode_desc))
-                },
-            ) {
-                Select(
-                    options = AssistantHtmlCardMode.entries,
-                    selectedOption = assistant.htmlCardMode,
-                    onOptionSelected = { mode ->
-                        onUpdate(assistant.copy(htmlCardMode = mode))
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    optionToString = { mode ->
-                        when (mode) {
-                            AssistantHtmlCardMode.FOLLOW_GLOBAL ->
-                                stringResource(R.string.assistant_html_card_mode_follow_global)
-                            AssistantHtmlCardMode.RENDER_ALL ->
-                                stringResource(R.string.assistant_html_card_mode_render_all)
-                            AssistantHtmlCardMode.EXPLICIT_OR_RAW_ONLY ->
-                                stringResource(R.string.assistant_html_card_mode_explicit_or_svg)
-                            AssistantHtmlCardMode.DISABLED ->
-                                stringResource(R.string.assistant_html_card_mode_disabled)
-                        }
-                    },
-                )
-            }
-            HorizontalDivider()
-            FormItem(
-                modifier = Modifier.padding(8.dp),
-                label = {
-                    Text(stringResource(R.string.assistant_page_visual_card_guidance_mode))
-                },
-                description = {
-                    Text(stringResource(R.string.assistant_page_visual_card_guidance_mode_desc))
-                },
-            ) {
-                Select(
-                    options = AssistantVisualGuidanceMode.entries,
-                    selectedOption = assistant.visualCardGuidanceMode,
-                    onOptionSelected = { mode ->
-                        onUpdate(assistant.copy(visualCardGuidanceMode = mode))
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    optionToString = { mode ->
-                        when (mode) {
-                            AssistantVisualGuidanceMode.FOLLOW_GLOBAL ->
-                                stringResource(R.string.assistant_visual_card_guidance_follow_global)
-                            AssistantVisualGuidanceMode.ENABLED ->
-                                stringResource(R.string.assistant_visual_card_guidance_enabled)
-                            AssistantVisualGuidanceMode.DISABLED ->
-                                stringResource(R.string.assistant_visual_card_guidance_disabled)
-                        }
-                    },
-                )
-            }
-        }
-
-        Card(
-            colors = CustomColors.cardColorsOnSurfaceContainer
-        ) {
-            FormItem(
-                modifier = Modifier.padding(8.dp),
-                label = {
-                    Text(stringResource(R.string.assistant_page_chat_model))
-                },
-                description = {
-                    Text(stringResource(R.string.assistant_page_chat_model_desc))
-                },
-                content = {
-                    ModelSelector(
-                        modelId = assistant.chatModelId,
-                        providers = providers,
-                        type = ModelType.CHAT,
-                        onSelect = {
-                            onUpdate(
-                                assistant.copy(
-                                    chatModelId = it.id
-                                )
-                            )
-                        },
-                    )
-                }
-            )
-            HorizontalDivider()
-            FormItem(
-                modifier = Modifier.padding(8.dp),
-                label = {
-                    Text(stringResource(R.string.assistant_page_fallback_model))
-                },
-                description = {
-                    Text(stringResource(R.string.assistant_page_fallback_model_desc))
-                },
-                content = {
-                    ModelSelector(
-                        modelId = assistant.fallbackChatModelId,
-                        providers = providers,
-                        type = ModelType.CHAT,
-                        allowClear = true,
-                        onSelect = {
-                            onUpdate(
-                                assistant.copy(
-                                    fallbackChatModelId = it.id
-                                )
-                            )
-                        },
-                    )
-                }
-            )
-            HorizontalDivider()
-            FormItem(
-                modifier = Modifier.padding(8.dp),
-                label = {
-                    Text(stringResource(R.string.assistant_page_temperature))
-                },
-                description = {
-                    Text(
-                        text = buildAnnotatedString {
-                            append(stringResource(R.string.assistant_page_temperature_warning))
-                        }
-                    )
-                },
-                tail = {
-                    Switch(
-                        checked = assistant.temperature != null,
-                        onCheckedChange = { enabled ->
-                            onUpdate(
-                                assistant.copy(
-                                    temperature = if (enabled) 1.0f else null
-                                )
-                            )
-                        }
-                    )
-                }
-            ) {
-                if (assistant.temperature != null) {
-                    var temperatureInput by remember(assistant.id) {
-                        mutableStateOf(assistant.temperature.toString())
-                    }
-                    val temperatureValue = temperatureInput.parseDecimalOrNull()
-                    OutlinedTextField(
-                        value = temperatureInput,
-                        onValueChange = { value ->
-                            temperatureInput = value
-                            value.parseDecimalOrNull()?.takeIf { it in 0f..2f }?.let { temperature ->
-                                onUpdate(
-                                    assistant.copy(
-                                        temperature = temperature
-                                    )
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        isError = temperatureValue == null || temperatureValue !in 0f..2f,
-                        supportingText = {
-                            Text("0 - 2")
-                        }
-                    )
-                }
-            }
-            HorizontalDivider()
-            FormItem(
-                modifier = Modifier.padding(8.dp),
-                label = {
-                    Text(stringResource(R.string.assistant_page_top_p))
-                },
-                description = {
-                    Text(
-                        text = buildAnnotatedString {
-                            append(stringResource(R.string.assistant_page_top_p_warning))
-                        }
-                    )
-                },
-                tail = {
-                    Switch(
-                        checked = assistant.topP != null,
-                        onCheckedChange = { enabled ->
-                            onUpdate(
-                                assistant.copy(
-                                    topP = if (enabled) 1.0f else null
-                                )
-                            )
-                        }
-                    )
-                }
-            ) {
-                assistant.topP?.let { topP ->
-                    var topPInput by remember(assistant.id) {
-                        mutableStateOf(topP.toString())
-                    }
-                    val topPValue = topPInput.parseDecimalOrNull()
-                    OutlinedTextField(
-                        value = topPInput,
-                        onValueChange = { value ->
-                            topPInput = value
-                            value.parseDecimalOrNull()?.takeIf { it in 0f..1f }?.let { nextTopP ->
-                                onUpdate(
-                                    assistant.copy(
-                                        topP = nextTopP
-                                    )
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        isError = topPValue == null || topPValue !in 0f..1f,
-                        supportingText = {
-                            Text("0 - 1")
-                        }
-                    )
-                }
-            }
-            HorizontalDivider()
-            FormItem(
-                modifier = Modifier.padding(8.dp),
-                label = {
-                    Text(stringResource(R.string.assistant_page_context_message_limit))
-                },
-                description = {
-                    Text(
-                        text = stringResource(R.string.assistant_page_context_message_limit_desc),
-                    )
-                }
-            ) {
-                Slider(
-                    value = assistant.contextMessageLimit.toFloat(),
-                    onValueChange = { value ->
-                        onUpdate(
-                            assistant.copy(
-                                contextMessageLimit = snapContextMessageLimit(value)
-                            )
-                        )
-                    },
-                    valueRange = 0f..512f,
-                    steps = 0,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Text(
-                    text = if (assistant.contextMessageLimit > 0) stringResource(
-                        R.string.assistant_page_context_message_limit_count,
-                        assistant.contextMessageLimit
-                    ) else stringResource(R.string.assistant_page_context_message_limit_unlimited),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.75f),
-                )
-
-                if (assistant.contextMessageLimit > 0) {
-                    Text(
-                        text = stringResource(R.string.assistant_page_context_message_limit_warning),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-            HorizontalDivider()
-            FormItem(
-                modifier = Modifier.padding(8.dp),
-                label = {
-                    Text(stringResource(R.string.assistant_page_stream_output))
-                },
-                description = {
-                    Text(stringResource(R.string.assistant_page_stream_output_desc))
-                },
-                tail = {
+            item(
+                anchorId = "assistant.basic.stream_output",
+                headlineContent = { Text(stringResource(R.string.assistant_page_stream_output)) },
+                supportingContent = { Text(stringResource(R.string.assistant_page_stream_output_desc)) },
+                trailingContent = {
                     Switch(
                         checked = assistant.streamOutput,
-                        onCheckedChange = {
-                            onUpdate(
-                                assistant.copy(
-                                    streamOutput = it
-                                )
-                            )
-                        }
+                        onCheckedChange = { enabled -> onUpdate(assistant.copy(streamOutput = enabled)) },
                     )
-                }
-            )
-            HorizontalDivider()
-            FormItem(
-                modifier = Modifier.padding(8.dp),
-                label = {
-                    Text(stringResource(R.string.assistant_page_thinking_budget))
                 },
+            )
+            formItem(
+                anchorId = "assistant.basic.reasoning",
+                headlineContent = { Text(stringResource(R.string.assistant_page_thinking_budget)) },
             ) {
-                val reasoningModel = providers.flatMap { it.models }.find { it.id == assistant.chatModelId }
-                val overrideKeys = remember(reasoningModel?.id, reasoningModel?.customBodies, assistant.customBodies) {
-                    (assistant.customBodies + reasoningModel?.customBodies.orEmpty()).reasoningOverrideKeys()
-                }
                 ReasoningButton(
                     reasoningLevel = assistant.reasoningLevel,
                     presets = reasoningModel?.let { reasoningPresets(it, it.findProvider(providers)) }.orEmpty(),
@@ -526,129 +224,319 @@ internal fun AssistantBasicContent(
                     overrideKeys = overrideKeys,
                 )
             }
-            HorizontalDivider()
-            FormItem(
-                modifier = Modifier.padding(8.dp),
-                label = {
-                    Text(stringResource(R.string.assistant_page_max_tokens))
+            formItem(
+                anchorId = "assistant.basic.temperature",
+                headlineContent = { Text(stringResource(R.string.assistant_page_temperature)) },
+                supportingContent = { Text(stringResource(R.string.assistant_page_temperature_warning)) },
+                trailingContent = {
+                    Switch(
+                        checked = assistant.temperature != null,
+                        onCheckedChange = { enabled ->
+                            onUpdate(assistant.copy(temperature = if (enabled) 1.0f else null))
+                        },
+                    )
                 },
-                description = {
-                    Text(stringResource(R.string.assistant_page_max_tokens_desc))
-                }
             ) {
-                // 数值投影同属「写穿回灌」家族（附录 D1）：每键把 Int? 投影回 value，旧值回灌
-                // 会把正在输入的 "4096" 截成 "4" 再逐位补回——同样表现为抖动/吞字。
-                val maxTokensState = rememberPersistedTextFieldState(
-                    externalValue = assistant.maxTokens?.toString() ?: "",
-                    resetKey = assistant.id,
-                    onCommit = { text ->
-                        // 空串 = 不限制；非数字 / 非正的中间态留在输入框里让用户继续改，不落库
-                        if (text.isBlank()) {
-                            vm.updateMaxTokens(null)
-                        } else {
-                            text.toIntOrNull()?.takeIf { it > 0 }?.let(vm::updateMaxTokens)
-                        }
-                    },
-                )
-                val typedTokens = maxTokensState.text.toString().toIntOrNull()?.takeIf { it > 0 }
-                OutlinedTextField(
-                    state = maxTokensState,
-                    modifier = Modifier.fillMaxWidth(),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    placeholder = {
-                        Text(stringResource(R.string.assistant_page_max_tokens_no_limit))
-                    },
-                    supportingText = {
-                        // 两分支都渲染 Text：高度恒定，避免逐键出现/消失引起的布局跳动
-                        if (typedTokens != null) {
-                            Text(stringResource(R.string.assistant_page_max_tokens_limit, typedTokens))
-                        } else {
-                            Text(stringResource(R.string.assistant_page_max_tokens_no_token_limit))
-                        }
-                    }
-                )
+                if (assistant.temperature != null) {
+                    val temperatureValue = temperatureInput.parseDecimalOrNull()
+                    OutlinedTextField(
+                        value = temperatureInput,
+                        onValueChange = { value ->
+                            temperatureInput = value
+                            value.parseDecimalOrNull()?.takeIf { it in 0f..2f }?.let { temperature ->
+                                onUpdate(assistant.copy(temperature = temperature))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        isError = temperatureValue == null || temperatureValue !in 0f..2f,
+                        supportingText = { Text("0 - 2") },
+                    )
+                }
             }
         }
 
-        Card(
-            colors = CustomColors.cardColorsOnSurfaceContainer
-        ) {
-            FormItem(
-                modifier = Modifier.padding(8.dp),
-                label = {
-                    Text(stringResource(R.string.assistant_page_gradient_background))
-                },
-                description = {
-                    Text(stringResource(R.string.assistant_page_gradient_background_desc))
-                },
-                tail = {
-                    Switch(
-                        checked = assistant.useGradientBackground,
-                        onCheckedChange = {
-                            onUpdate(
-                                assistant.copy(
-                                    useGradientBackground = it
-                                )
-                            )
-                        }
+        CardGroup {
+            settingAdvancedGroup(
+                title = samplingTitle,
+                hint = samplingHint,
+                foldId = "assistant.basic.sampling_limits",
+                expanded = activeFold == "assistant.basic.sampling_limits",
+                onToggle = { open -> activeFold = if (open) "assistant.basic.sampling_limits" else null },
+            ) {
+                formItem(
+                    anchorId = "assistant.basic.fallback_model",
+                    headlineContent = { Text(stringResource(R.string.assistant_page_fallback_model)) },
+                    supportingContent = { Text(stringResource(R.string.assistant_page_fallback_model_desc)) },
+                ) {
+                    ModelSelector(
+                        modelId = assistant.fallbackChatModelId,
+                        providers = providers,
+                        type = ModelType.CHAT,
+                        allowClear = true,
+                        onSelect = { onUpdate(assistant.copy(fallbackChatModelId = it.id)) },
                     )
                 }
-            )
-
-            if (!assistant.useGradientBackground) {
-                HorizontalDivider()
-
-                BackgroundPicker(
-                    modifier = Modifier.padding(8.dp),
-                    background = assistant.background,
-                    backgroundOpacity = assistant.backgroundOpacity,
-                    onUpdate = { background ->
-                        onUpdate(
-                            assistant.copy(
-                                background = background
-                            )
+                formItem(
+                    anchorId = "assistant.basic.top_p",
+                    headlineContent = { Text(stringResource(R.string.assistant_page_top_p)) },
+                    supportingContent = { Text(stringResource(R.string.assistant_page_top_p_warning)) },
+                    trailingContent = {
+                        Switch(
+                            checked = assistant.topP != null,
+                            onCheckedChange = { enabled ->
+                                onUpdate(assistant.copy(topP = if (enabled) 1.0f else null))
+                            },
+                        )
+                    },
+                ) {
+                    if (assistant.topP != null) {
+                        val topPValue = topPInput.parseDecimalOrNull()
+                        OutlinedTextField(
+                            value = topPInput,
+                            onValueChange = { value ->
+                                topPInput = value
+                                value.parseDecimalOrNull()?.takeIf { it in 0f..1f }?.let { nextTopP ->
+                                    onUpdate(assistant.copy(topP = nextTopP))
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            isError = topPValue == null || topPValue !in 0f..1f,
+                            supportingText = { Text("0 - 1") },
                         )
                     }
-                )
-            }
-
-            if (!assistant.useGradientBackground && assistant.background != null) {
-                val backgroundOpacity = assistant.backgroundOpacity.coerceIn(0f, 1f)
-                HorizontalDivider()
-                FormItem(
-                    modifier = Modifier.padding(8.dp),
-                    label = {
-                        Text(stringResource(R.string.assistant_page_background_opacity))
-                    },
-                    description = {
-                        Text(stringResource(R.string.assistant_page_background_opacity_desc))
-                    }
+                }
+                formItem(
+                    anchorId = "assistant.basic.context_limit",
+                    headlineContent = { Text(stringResource(R.string.assistant_page_context_message_limit)) },
+                    supportingContent = { Text(stringResource(R.string.assistant_page_context_message_limit_desc)) },
                 ) {
                     Slider(
-                        value = backgroundOpacity,
-                        onValueChange = {
-                            onUpdate(
-                                assistant.copy(
-                                    backgroundOpacity = it.roundToHundredths()
-                                )
-                            )
+                        value = assistant.contextMessageLimit.toFloat(),
+                        onValueChange = { value ->
+                            onUpdate(assistant.copy(contextMessageLimit = snapContextMessageLimit(value)))
                         },
-                        valueRange = 0f..1f,
-                        steps = 19,
+                        valueRange = 0f..512f,
+                        steps = 0,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        text = stringResource(
-                            R.string.assistant_page_background_opacity_value,
-                            (backgroundOpacity * 100).roundToInt()
-                        ),
+                        text = contextLimitLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.75f),
+                    )
+                    if (assistant.contextMessageLimit > 0) {
+                        Text(
+                            text = stringResource(R.string.assistant_page_context_message_limit_warning),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+                formItem(
+                    anchorId = "assistant.basic.max_tokens",
+                    headlineContent = { Text(stringResource(R.string.assistant_page_max_tokens)) },
+                    supportingContent = { Text(stringResource(R.string.assistant_page_max_tokens_desc)) },
+                ) {
+                    val typedTokens = maxTokensState.text.toString().toIntOrNull()?.takeIf { it > 0 }
+                    OutlinedTextField(
+                        state = maxTokensState,
+                        modifier = Modifier.fillMaxWidth(),
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        placeholder = {
+                            Text(stringResource(R.string.assistant_page_max_tokens_no_limit))
+                        },
+                        supportingText = {
+                            // 两分支都渲染 Text：高度恒定，避免逐键出现/消失引起的布局跳动
+                            if (typedTokens != null) {
+                                Text(stringResource(R.string.assistant_page_max_tokens_limit, typedTokens))
+                            } else {
+                                Text(stringResource(R.string.assistant_page_max_tokens_no_token_limit))
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        CardGroup {
+            settingAdvancedGroup(
+                title = identityTitle,
+                hint = identityHint,
+                foldId = "assistant.basic.identity_workspace",
+                expanded = activeFold == "assistant.basic.identity_workspace",
+                onToggle = { open -> activeFold = if (open) "assistant.basic.identity_workspace" else null },
+            ) {
+                formItem(
+                    anchorId = "assistant.basic.name",
+                    headlineContent = { Text(stringResource(R.string.assistant_page_name)) },
+                    supportingContent = { Text(stringResource(R.string.assistant_basic_name_inline_hint)) },
+                ) {
+                    OutlinedTextField(
+                        state = nameState,
+                        modifier = Modifier.fillMaxWidth(),
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                    )
+                }
+                formItem(
+                    anchorId = "assistant.basic.tags",
+                    headlineContent = { Text(stringResource(R.string.assistant_page_tags)) },
+                ) {
+                    TagsInput(
+                        value = assistant.tags,
+                        tags = tags,
+                        onValueChange = { tagIds, tagList -> vm.updateTags(tagIds, tagList) },
+                    )
+                }
+                formItem(
+                    anchorId = "assistant.basic.workspace",
+                    headlineContent = { Text(stringResource(R.string.assistant_page_workspace)) },
+                    supportingContent = { Text(stringResource(R.string.assistant_page_workspace_desc)) },
+                ) {
+                    val nav = LocalNavController.current
+                    var showWorkspaces by remember(assistant.id) { mutableStateOf(false) }
+                    OutlinedButton(onClick = { showWorkspaces = true }, modifier = Modifier.fillMaxWidth()) {
+                        val names = assistant.boundWorkspaces(workspaces).joinToString { it.name }
+                        Text(names.ifBlank { stringResource(R.string.workspace_no_binding) })
+                    }
+                    if (showWorkspaces) {
+                        WorkspaceSelectSheet(
+                            assistant = assistant,
+                            workspaces = workspaces,
+                            onSelect = {
+                                vm.updateWorkspaces(it)
+                                showWorkspaces = false
+                            },
+                            onManage = {
+                                showWorkspaces = false
+                                nav.navigate(Screen.Workspaces)
+                            },
+                            onDismiss = { showWorkspaces = false },
+                        )
+                    }
+                }
+            }
+        }
+
+        CardGroup {
+            settingAdvancedGroup(
+                title = appearanceTitle,
+                hint = appearanceHint,
+                foldId = "assistant.basic.appearance",
+                expanded = activeFold == "assistant.basic.appearance",
+                onToggle = { open -> activeFold = if (open) "assistant.basic.appearance" else null },
+            ) {
+                item(
+                    anchorId = "assistant.basic.use_avatar",
+                    headlineContent = { Text(stringResource(R.string.assistant_page_use_assistant_avatar)) },
+                    supportingContent = { Text(stringResource(R.string.assistant_page_use_assistant_avatar_desc)) },
+                    trailingContent = {
+                        Switch(
+                            checked = assistant.useAssistantAvatar,
+                            onCheckedChange = { enabled -> onUpdate(assistant.copy(useAssistantAvatar = enabled)) },
+                        )
+                    },
+                )
+                item(
+                    anchorId = "assistant.basic.gradient_background",
+                    headlineContent = { Text(stringResource(R.string.assistant_page_gradient_background)) },
+                    supportingContent = { Text(stringResource(R.string.assistant_page_gradient_background_desc)) },
+                    trailingContent = {
+                        Switch(
+                            checked = assistant.useGradientBackground,
+                            onCheckedChange = { enabled -> onUpdate(assistant.copy(useGradientBackground = enabled)) },
+                        )
+                    },
+                )
+                if (!assistant.useGradientBackground) {
+                    formItem {
+                        BackgroundPicker(
+                            modifier = Modifier.fillMaxWidth(),
+                            background = assistant.background,
+                            backgroundOpacity = assistant.backgroundOpacity,
+                            onUpdate = { background -> onUpdate(assistant.copy(background = background)) }
+                        )
+                    }
+                }
+                if (!assistant.useGradientBackground && assistant.background != null) {
+                    val backgroundOpacity = assistant.backgroundOpacity.coerceIn(0f, 1f)
+                    formItem(
+                        anchorId = "assistant.basic.background_opacity",
+                        headlineContent = { Text(stringResource(R.string.assistant_page_background_opacity)) },
+                        supportingContent = { Text(stringResource(R.string.assistant_page_background_opacity_desc)) },
+                    ) {
+                        Slider(
+                            value = backgroundOpacity,
+                            onValueChange = { onUpdate(assistant.copy(backgroundOpacity = it.roundToHundredths())) },
+                            valueRange = 0f..1f,
+                            steps = 19,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = stringResource(R.string.assistant_page_background_opacity_value, (backgroundOpacity * 100).roundToInt()),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.75f),
+                        )
+                    }
+                }
+            }
+        }
+
+        CardGroup {
+            settingAdvancedGroup(
+                title = cardsTitle,
+                hint = cardsHint,
+                foldId = "assistant.basic.cards",
+                expanded = activeFold == "assistant.basic.cards",
+                onToggle = { open -> activeFold = if (open) "assistant.basic.cards" else null },
+            ) {
+                formItem(
+                    anchorId = "assistant.basic.html_card_mode",
+                    headlineContent = { Text(stringResource(R.string.assistant_page_html_card_mode)) },
+                    supportingContent = { Text(stringResource(R.string.assistant_page_html_card_mode_desc)) },
+                ) {
+                    SegmentedPill(
+                        options = AssistantHtmlCardMode.entries,
+                        selectedOption = assistant.htmlCardMode,
+                        onOptionSelected = { mode -> onUpdate(assistant.copy(htmlCardMode = mode)) },
+                        optionToString = { mode -> htmlCardModeLabel(mode) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                formItem(
+                    anchorId = "assistant.basic.visual_guidance_mode",
+                    headlineContent = { Text(stringResource(R.string.assistant_page_visual_card_guidance_mode)) },
+                    supportingContent = { Text(stringResource(R.string.assistant_page_visual_card_guidance_mode_desc)) },
+                ) {
+                    SegmentedPill(
+                        options = AssistantVisualGuidanceMode.entries,
+                        selectedOption = assistant.visualCardGuidanceMode,
+                        onOptionSelected = { mode -> onUpdate(assistant.copy(visualCardGuidanceMode = mode)) },
+                        optionToString = { mode -> visualGuidanceModeLabel(mode) },
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun htmlCardModeLabel(mode: AssistantHtmlCardMode): String = when (mode) {
+    AssistantHtmlCardMode.FOLLOW_GLOBAL -> stringResource(R.string.assistant_html_card_mode_follow_global)
+    AssistantHtmlCardMode.RENDER_ALL -> stringResource(R.string.assistant_html_card_mode_render_all)
+    AssistantHtmlCardMode.EXPLICIT_OR_RAW_ONLY -> stringResource(R.string.assistant_html_card_mode_explicit_or_svg)
+    AssistantHtmlCardMode.DISABLED -> stringResource(R.string.assistant_html_card_mode_disabled)
+}
+
+@Composable
+private fun visualGuidanceModeLabel(mode: AssistantVisualGuidanceMode): String = when (mode) {
+    AssistantVisualGuidanceMode.FOLLOW_GLOBAL -> stringResource(R.string.assistant_visual_card_guidance_follow_global)
+    AssistantVisualGuidanceMode.ENABLED -> stringResource(R.string.assistant_visual_card_guidance_enabled)
+    AssistantVisualGuidanceMode.DISABLED -> stringResource(R.string.assistant_visual_card_guidance_disabled)
 }
 
 /**
