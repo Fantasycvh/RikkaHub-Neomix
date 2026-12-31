@@ -461,8 +461,8 @@ fun ChatPage(
         val hasNewShareText = vm.initializedShareText != text && decodedShareText != null
         val hasNewShareFiles = files.isNotEmpty() && vm.initializedShareFiles != files
         if ((hasNewShareText || hasNewShareFiles) && inputState.isEditing()) {
-            // 收到外部分享内容时退出历史消息编辑态，避免把分享内容错当历史编辑覆盖原消息
-            inputState.clearInput()
+            // 先恢复原草稿，再按普通输入的规则追加分享内容。
+            inputState.exitEditingMode()
         }
         if (vm.initializedShareText != text) {
             decodedShareText?.let { sharedText ->

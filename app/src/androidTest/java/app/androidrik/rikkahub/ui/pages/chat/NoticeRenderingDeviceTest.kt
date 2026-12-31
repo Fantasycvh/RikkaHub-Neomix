@@ -9,13 +9,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.RikkaHubApp
 import app.androidrik.rikkahub.SketchTestHostActivity
 import app.androidrik.rikkahub.data.datastore.Settings
@@ -23,6 +26,7 @@ import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.perf.BaselineAsr
 import app.androidrik.rikkahub.perf.BaselineTts
+import app.androidrik.rikkahub.ui.components.ai.TextInputRow
 import app.androidrik.rikkahub.ui.components.message.ChatMessage
 import app.androidrik.rikkahub.ui.context.LocalASRState
 import app.androidrik.rikkahub.ui.context.LocalNavController
@@ -30,10 +34,12 @@ import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.context.LocalTTSState
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.context.Navigator
+import app.androidrik.rikkahub.ui.hooks.ChatInputState
 import com.dokar.sonner.rememberToasterState
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -85,7 +91,7 @@ class NoticeRenderingDeviceTest {
         }
     }
 
-    @Test fun chatShowsNoticeAndImportedSteps() {
+    private fun showChat(content: @Composable () -> Unit) {
         val navigator = Navigator(mutableListOf())
         setContent {
             CompositionLocalProvider(
@@ -95,13 +101,32 @@ class NoticeRenderingDeviceTest {
                 LocalTTSState provides BaselineTts,
                 LocalASRState provides BaselineAsr,
             ) {
-                MaterialTheme {
-                    Column {
-                        conversation.messageNodes.forEach { node ->
-                            ChatMessage(node = node, onFork = {}, onRegenerate = {}, onEdit = {},
-                                onShare = {}, onDelete = {}, onUpdate = {})
-                        }
-                    }
+                MaterialTheme(content = content)
+            }
+        }
+    }
+
+    @Test fun cancelEditButtonRestoresPendingDraft() {
+        val input = ChatInputState()
+        input.setMessageText("UNSENT_DRAFT")
+        input.addPendingSkill("draft-skill")
+        val original = input.toDraft()
+        input.editingMessage = Uuid.random()
+        input.setContents(listOf(UIMessagePart.Text("HISTORY")))
+        showChat {
+            TextInputRow(input, emptyList(), onExecuteSlashCommand = {}, onSendMessage = {})
+        }
+        rule.onNodeWithContentDescription(activity.getString(R.string.cancel_edit)).performClick()
+        rule.runOnIdle { assertEquals(original, input.toDraft()) }
+        rule.onNodeWithText("UNSENT_DRAFT").assertIsDisplayed()
+    }
+
+    @Test fun chatShowsNoticeAndImportedSteps() {
+        showChat {
+            Column {
+                conversation.messageNodes.forEach { node ->
+                    ChatMessage(node = node, onFork = {}, onRegenerate = {}, onEdit = {},
+                        onShare = {}, onDelete = {}, onUpdate = {})
                 }
             }
         }

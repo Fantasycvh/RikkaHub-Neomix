@@ -20,6 +20,25 @@ class ChatInputStateDraftTest {
     private val docMissing = UIMessagePart.Document("file:///files/upload/missing.pdf", "missing.pdf", "application/pdf")
 
     @Test
+    fun `2522 编辑期间移除重复引用不删原草稿文件且外部分享追加到原草稿`() {
+        val state = ChatInputState()
+        state.messageContent = listOf(imgB)
+        state.setMessageText("草稿")
+        state.editingMessage = Uuid.random()
+        state.setContents(listOf(imgA, UIMessagePart.Text("历史正文")))
+
+        val restored = ChatInputState().apply { restoreDraft(state.toDraft()) }
+        for (input in listOf(state, restored)) {
+            assertFalse(input.shouldDeleteFileOnRemove(imgB))
+            assertTrue(input.shouldDeleteFileOnRemove(imgNew))
+            input.exitEditingMode()
+            input.appendText("分享")
+            assertEquals("草稿\n分享", input.textContent.text.toString())
+            assertEquals(listOf(imgB), input.messageContent)
+        }
+    }
+
+    @Test
     fun `toDraft与restoreDraft完整往返编辑态分段下标替换映射与keepFollowing`() {
         val state = ChatInputState()
         val msgId = Uuid.random()

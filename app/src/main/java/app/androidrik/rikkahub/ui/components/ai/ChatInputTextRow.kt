@@ -125,7 +125,7 @@ internal fun TextInputRow(
                     Icon(
                         imageVector = HugeIcons.Cancel01,
                         contentDescription = stringResource(R.string.cancel_edit),
-                        modifier = Modifier.clickable { state.clearInput() }
+                        modifier = Modifier.clickable { state.exitEditingMode() }
                     )
                 }
             }

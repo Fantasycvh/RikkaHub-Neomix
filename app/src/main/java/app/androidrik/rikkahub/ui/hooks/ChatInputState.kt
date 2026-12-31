@@ -296,8 +296,6 @@ class ChatInputState {
     ) {
         segmentedDraft = null
         textContent.undoState.clearHistory()
-        setMessageText(draft.text)
-
         applyDraftFields(draft, fileExists)
         val validAttachmentSet = messageContent.toSet()
 
@@ -364,7 +362,9 @@ class ChatInputState {
     fun shouldDeleteFileOnRemove(part: UIMessagePart): Boolean {
         val url = part.attachmentUrlOrNull() ?: return false
         if (!url.startsWith("file:")) return false
-        return !isEditing() || url !in editingAttachmentUrls
+        if (!isEditing()) return true
+        if (previousDraft?.attachments?.any { it.attachmentUrlOrNull() == url } == true) return false
+        return url !in editingAttachmentUrls
     }
 
     private fun UIMessagePart.attachmentUrlOrNull(): String? {
