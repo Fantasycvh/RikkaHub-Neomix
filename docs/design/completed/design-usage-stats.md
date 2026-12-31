@@ -119,4 +119,4 @@ usageRecorder.wrap(provider, UsageTag(source, assistantId, conversationId))
 
 ## 关联
 
-[docs/upstream-analysis.md](../../planning/upstream-analysis.md · [design-ui-yuihub-inspired.md](design-ui-yuihub-inspired.md)
+[上游评估记录](../../planning/upstream-analysis.md) · [design-ui-yuihub-inspired.md](design-ui-yuihub-inspired.md)

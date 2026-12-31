@@ -213,7 +213,7 @@
 - `SystemPrompt`（按 `assistant.allowConversationSystemPrompt` 条件显）与 `Goal`（常驻，带已设状态副标题）归入 `ChatConfigSheet`「会话」组。
 
 #### 3. IME 宿主全量合规（清零聊天域 `[G]` 与 `[C]` 及规则 2 漏报）
-- **迁出 `LazyColumn` 内联文本框**：`app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ConversationSystemPromptCard.kt:31-187` 不再放进 `ChatList` 的 `LazyColumn`；改为 `ChatConfigSheet` 子页（及空态胶囊直达独立 `AppModalBottomSheet`），严格使用 `Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()))` + `rememberTextFieldState` + 显式保存/清除。
+- **迁出 `LazyColumn` 内联文本框**：`app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ConversationSystemPromptCard.kt:29-153` 不再放进 `ChatList` 的 `LazyColumn`；改为 `ChatConfigSheet` 子页（及空态胶囊直达独立 `AppModalBottomSheet`），严格使用 `Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()))` + `rememberTextFieldState` + 显式保存/清除。
   - **同步补齐元数据安全写回**：在 `ChatService.kt` / `ConversationRepository.kt` / `ChatVM.kt` 补单列 `setConversationSystemPrompt(prompt: String?)`（走 `updateConversationMetadata` + 空会话 `force = true`），淘汰 `ChatPage.kt:1615-1618` 整对象 `vm.updateConversation(conversation.copy(...))`。
 - **升级 `CompressContextDialog` → `ModalBottomSheet` 并清零 `[G]`**：
   - 参照 `app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/GroupCompressionSheet.kt:38-75`，将 `app/src/main/java/app/androidrik/rikkahub/ui/components/ai/CompressContextDialog.kt:106-249` 由 `AlertDialog` 升级为 `AppModalBottomSheet`（保留原函数名或薄委托平滑兼容），内容严格 `Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())`。

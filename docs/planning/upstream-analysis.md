@@ -3091,4 +3091,4 @@ issue 的两个场景都能在本仓代码里找到对应逻辑：
 
 ## 关联
 
-[peer-apps-benchmark.md](../research/peer-apps-benchmark.md)（A1 前台服务取舍/落地顺序基准）、[handoff-2026-09-04.md](handoff-2026-09-04.md)、[design-partial-failure-draft.md](design/completed/design-partial-failure-draft.md
+[peer-apps-benchmark.md](../research/peer-apps-benchmark.md)（A1 前台服务取舍/落地顺序基准）、[handoff-2026-09-04.md](handoff-2026-09-04.md)、[design-partial-failure-draft.md](../design/completed/design-partial-failure-draft.md)

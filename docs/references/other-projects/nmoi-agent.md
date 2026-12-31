@@ -101,7 +101,7 @@ signing 指纹钉死（D170）、tar.gz 自研解包（D164）、容器覆盖安
 - §13.1⑤ D46 已彻底改判（本期全流式 + `tool_choice` 显式 + 零字退回三件套），原「工具循环一律非流式」结论作废。
 - 阶段词「stage 0」从本期起停用：README 仍写 stage 0 但功能面（世界书/档位/并行/图片管理/存储管理/代理）已越过可用线，风险只剩两处残留接线（见上）。
 
-> 判决汇总（候选 7 / 记账 14 / 等价 12+ 的拍板清单）：[docs/peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md)
+> 判决汇总（候选 7 / 记账 14 / 等价 12+ 的拍板清单）：[peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md)
 
 ## 13.5、2026-11-08 → 11-10 增量评估（2026-11-10，`d7fe1b0..92585e8`，32 提交，D290–D309）
 
@@ -198,7 +198,7 @@ signing 指纹钉死（D170）、tar.gz 自研解包（D164）、容器覆盖安
 
 > 记账：D329 询问进 `turn_busy.asks` + `nmoi_tool_answer_json`（JNI 58）异步作答、D318 三层系统提示词拼接、D322 索引摘要批量补写——壳/FFI 形态，不适用。
 
-> 判决汇总见 [docs/peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §五 2026-11-14 轮。
+> 判决汇总见 [peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §五 2026-11-14 轮。
 
 ## 13.6、2026-11-14 晚增量评估（a30d0cd..122fe5a，2 提交，D330）
 
@@ -209,7 +209,7 @@ signing 指纹钉死（D170）、tar.gz 自研解包（D164）、容器覆盖安
 | `122fe5a` | fix(audio)：淡入淡出改迭代器（CI clippy 1.100 `needless_range_loop`） | 不适用（CI lint 顺带） |
 | `68dc7ee` | **Voice-Caps 只读能力表（D330）**：`voicecaps.rs` 407 行 + `Capability::Voice` 两层声明；模型合成/识别前先问 `{tts, asr, sing, note}`，参数格以回答为准 | 工具本体**不适用**——本仓语音是生成后 UI 播放 + ASR 输入，模型不调用语音工具，「模型先问能力」的产品前提不存在。**判据记账 3 条**：① 工具 JSON 输出「缺字段 ≠ 没配」，未配置条目**显式 `null`**（模型无法从缺失读出「这条没配」）；② 能力声明**两层制**——`Capability` 说「这一档允许」+ `any()` 说「这一轮有东西可答」，只装声库引擎没接不算，防「只会回唱不了的」工具占声明位让模型白试；③ `known_*` 是**快捷清单不是白名单**（写进返回体 `note` 自解释）。④ UI 开关与模型可见判据同源（`svsEngine()` + `VoiceBankRepository.installed`）——本仓既有纪律的又一互证 |
 
-> 判决汇总见 [docs/peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §八。
+> 判决汇总见 [peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §八。
 
 ## 13.7、2026-11-17 → 11-18 增量评估（`cc9911a..a0c80bb`，2 提交，D339）
 
@@ -222,7 +222,7 @@ signing 指纹钉死（D170）、tar.gz 自研解包（D164）、容器覆盖安
 
 **总评：吸收 0 / 候选 0 / 判据记账 2。** 图片域从 chat 独立的方向与本仓画板线一致，无新增动作。
 
-> 判决汇总见 [docs/peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §十。
+> 判决汇总见 [peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §十。
 
 ## 13.8、2026-11-18 → 11-28 增量评估（`a0c80bb..1c374470`，150 提交，D340–D443，0.21a）
 

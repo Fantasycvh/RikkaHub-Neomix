@@ -171,7 +171,7 @@ migration not found 崩溃；现在降级时清库重建」。实现只 **2 处 
 
 **总评：吸收 0 / 候选 1（MCP 预请求 Hook，P3）/ 已有等价 9 / 判据记账 6 / 不适用 ~80。** 基调与 8.2 一致：华灯值得吸收的仍是小件；本轮唯一新增量是 MCP 预请求 Hook（低成本可接线），其余主力投入酒馆前端整线（方向级不跟）。
 
-> 判决汇总见 [docs/peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §八。
+> 判决汇总见 [peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §八。
 
 ## 8.4、2026-11-17 → 11-18 增量（远端 `huadeng` 分支重建 + 上游 3.3.0 搬运，新锚点 `df96dff40`）
 
@@ -194,7 +194,7 @@ migration not found 崩溃；现在降级时清库重建」。实现只 **2 处 
 
 **总评：吸收 0 / 候选 0 / 判据记账 2。** 本轮主要事件是分支重建本身（同步方法论教训：**锚点必须用 merge-base 核验祖先关系，rev-list 大数值先怀疑历史重构**）。
 
-> 判决汇总见 [docs/peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §十。
+> 判决汇总见 [peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §十。
 
 ## 8.5、2026-11-18 → 11-28 增量（`df96dff40..e5006f36c`，20 提交，v3.3.1-huadeng）
 

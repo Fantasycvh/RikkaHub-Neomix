@@ -12,7 +12,7 @@ Before opening a PR, read CONTRIBUTING.md. This is an unofficial fork maintained
 
 <!--
 说明动机。若是「从上游搬过来的提交」，请额外说明本仓为什么需要它
-（上游逐条评估记录见 docs/upstream-analysis.md）。
+（上游逐条评估记录见 docs/planning/upstream-analysis.md）。
 -->
 
 ## 怎么验证的 | How did you verify it
@@ -36,7 +36,7 @@ Before opening a PR, read CONTRIBUTING.md. This is an unofficial fork maintained
 
 ## 自查 | Checklist
 
-- [ ] 我已阅读 [CONTRIBUTING.md](CONTRIBUTING.md)，并确认这个改动**不在**「会被直接拒绝」的范围内
+- [ ] 我已阅读 [CONTRIBUTING.md](https://github.com/Fantasycvh/RikkaHub-Neomix/blob/master/CONTRIBUTING.md)，并确认这个改动**不在**「会被直接拒绝」的范围内
 - [ ] 这个 PR **只做一件事**，没有夹带无关改动（格式重排 / 无关文案 / 依赖升级等）
 - [ ] 这是**本仓自身**的问题；若上游同样存在，我已知悉应提到上游仓库
 - [ ] 涉及用户可见文案时，我已补齐三种语言（`values` / `values-zh` / `values-zh-rTW`）

@@ -3,7 +3,7 @@
 > 对应总表 §一 #14。深度：**源码**（本地副本 `<work>\projects\_miffan-analysis\Ayuilos-Miffan-8988130\`，2026-10-31 逐文件读核验）。
 > 许可：AGPL-3.0（2026-10-31 核验 LICENSE）。同源 RikkaHub fork（包名 `me.ayuilos.miffan`，311★，活跃更新）。
 > 定位：Android AI 客户端 + IM（类 Grok-Bot）模式 + ChatGPT 订阅登录 + **跨应用划词悬浮翻译** + 远程云电脑控制。本次只评估划词翻译一项。
-> [返回索引](../../peer-apps-benchmark.md
+> [返回索引](../../research/peer-apps-benchmark.md)
 
 ## 一句话结论
 
@@ -255,7 +255,7 @@ App，比轻弹窗**重得多也慢得多**（起完整导航栈）。
 
 **销账**：上轮候选 #4（引用卡片剥 Markdown `9531ec767`）确认已落地——本仓 `MessageQuoteCard.kt:92` 已调 `stripMarkdown()`；其缓存化（quote 缓存）记账待量测。
 
-> 判决汇总见 [docs/peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §八。
+> 判决汇总见 [peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §八。
 
 ## 2026-11-14 → 11-28 增量评估（远端 `45dc6e941..39e3f23b0`，12 提交，4.10.2 → 4.10.6）
 

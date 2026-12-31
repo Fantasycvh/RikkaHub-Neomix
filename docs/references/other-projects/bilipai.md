@@ -97,7 +97,7 @@ GLASS 走 `hazeGlass` + `GlassStyle.Material3`（`ChatInputHaze.kt`，铺底 + 3
 
 播放器域（竖屏精简/UP 主信息/弹幕样式/耳机 HOOK/媒体键/片尾恢复/直播分块/番剧改版/听视频胶囊）、评论楼中楼与 gRPC、搜索联想隔离重构、WBI key 刷新（`e0306d0cf`）、官方未读 API（`d5c8572b6`）、图标探索归档（`82d037c0f` 等）、发版与致谢件。
 
-> 判决汇总：[docs/peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md)
+> 判决汇总：[peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md)
 
 ## 2026-11-08 → 11-10 增量评估（`f87566b86..05c4e2ac5`，35 提交）
 
@@ -154,7 +154,7 @@ BiliPai 用 AGP `AsmClassVisitorFactory` 给 Compose 库内 `AndroidClipboardMan
 - **判据记账**：① **LiquidLensEffectCache**（`082b4fb76`）——缓存 **RenderEffect 对象（参数化效果+合成链）不缓存像素**，按降采样档位 6 槽（1/2/4/8/16，其余共用末槽），参数 FloatArray 全 NaN 才重建，ThreadLocal+WeakHashMap 按 scope 持有；本仓三处玻璃消费点若各自构造 RenderEffect 可复用该形状。② 多玻璃组件订阅同一设置项收敛为**单一 CompositionLocal** 分发（ProgressiveBlurRendererPreference.kt）。③ 门控新增两轴：`respectComponentMotion=false`（用户触发的有限反馈无视组件级动效开关但仍守系统减弱动效）+ **骨架屏源头断供**（gate 关时无限动画 Flow 根本不启动，非冻结 modifier）——本仓 VisualWorkPolicy 三维齐全，这两轴是真增量。④ 玻璃弹窗预测返回：Dialog 无自己的返回分发，`findViewTreeNavigationEventDispatcherOwner()` 优先取**窗口级 dispatcher**，进度只预览 25% 退出、取消从当前画面续接（AppDialogPredictiveBack.kt）。⑤ **WebView 绝不入玻璃采样集**（`52f0a87ef`）——从「仅玻璃开时排除」改为**无条件** `contentBackdropEnabled=false`（回归测试断言三风格×玻璃开关 captureRequests==0）；采样停止后 `backdrop` 必须置 null 不持陈旧引用——对本仓 web 模块（内置浏览器页）是直接适用的坑判据。⑥ 侧滑返回：系统取消触摸表现为「已消费的抬起」，`forceCancel = change.isConsumed` 不得提交返回（NavSwipeDismiss.kt:306）。
 - **不适用**：横竖屏网格列数记忆、合作视频作者合并、章节进度填充、播放地址过期重取、评论区对话恢复、键鼠快捷键（仅记「次键=右键返回上级」）等域内件。
 
-> 判决汇总见 [docs/peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §五 2026-11-14 轮。
+> 判决汇总见 [peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §五 2026-11-14 轮。
 
 ## 2026-11-14 晚增量评估（`bb8b97369..ad20fff82^`，5 提交，0.8.0 后）
 
@@ -168,7 +168,7 @@ BiliPai 用 AGP `AsmClassVisitorFactory` 给 Compose 库内 `AndroidClipboardMan
 | `79b29da02` | feat(message)：**前台订阅消息并同步未读角标与会话**（`ForegroundMessageSync` 138 行 + `MessageBadgeNewMessageTest`/`ForegroundMessageSyncTest`） | 不适用（B 站私信域）。形态记账：前台服务数据同步必配双测试（同步逻辑 + 角标状态机） |
 | `af8826d73` | fix(home)：**推荐请求页大小跟随网格列数**并修正刷新标记（`HomeFeedRequestPolicy`） | 判据记账：请求页大小与视口布局列数耦合，避免拉取量/渲染量错配（本仓聊天无 feed 网格，适用面低） |
 
-> 判决汇总见 [docs/peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §八。
+> 判决汇总见 [peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §八。
 
 ## 2026-11-17 → 11-18 增量评估（`1637adcbe..18c4d30ab`，6 提交，v0.8.6）
 
@@ -184,7 +184,7 @@ BiliPai 用 AGP `AsmClassVisitorFactory` 给 Compose 库内 `AndroidClipboardMan
 
 **总评：吸收 0 / 候选 0 / 判据记账 3。** 首帧预算纪律是本轮唯一可迁移动作（若本仓后续做玻璃首帧优化时对照）。
 
-> 判决汇总见 [docs/peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §十。
+> 判决汇总见 [peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §十。
 
 ## 2026-11-18 → 11-23 增量评估（`18c4d30ab..1cc395bb7`，117 提交，v0.8.6 → v0.9.6）
 

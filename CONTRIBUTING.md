@@ -23,7 +23,7 @@
 - **不回推上游**：上游明确不接受本仓的改动，故本项目**不会**向上游提交任何 PR。你的改动只会在本仓生效。
 - **不做整体同步**：本仓不整体合并上游，而是按需**人工逐条评估后选择性吸收**（关键修复 / 低成本高价值功能）。
   所以「把上游某个提交搬过来」这类 PR 需要你先说明**为什么本仓需要它**，并附上评估理由。
-  评估记录见 [`docs/upstream-analysis.md`](docs/upstream-analysis.md)。
+  评估记录见 [`docs/planning/upstream-analysis.md`](docs/planning/upstream-analysis.md)。
 
 ## 三、PR 的接受标准：小、可验证、带测试
 

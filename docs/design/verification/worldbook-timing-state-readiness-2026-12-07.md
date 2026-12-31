@@ -1,6 +1,6 @@
 # 世界书 sticky / cooldown 实施准备核对
 
-日期：2026-12-07。状态：**实施前准备快照**；本记录中的 v88、未接线等描述仅对应准备时点，后续实施状态以设计稿为准。依据：设计稿 docs/design/drafts/design-worldbook-timing-state.md。
+日期：2026-12-07。状态：**实施前准备快照**；本记录中的 v88、未接线等描述仅对应准备时点，后续实施状态以设计稿为准。依据：设计稿 docs/design/completed/design-worldbook-timing-state.md。
 
 ## 范围与基线
 

@@ -454,7 +454,7 @@ git -C F:/build/projects/purrcat show 016a8a7 --stat    # 5696 行 host.js → 2
 
 **总评：吸收 0 / 候选 2（重构纪律成文、文件权限 blocked-first）/ 已有等价 2 / 记账 2 / 不适用 18。** 趋势：purrcat 进入「拆分后的纪律固化期」——重构纪律成文化（AGENTS.md 6/7/8/17 条）是其拆分风暴的直接产出，对本仓是把 longfile 教训升级为常备规范的现成参考。
 
-> 判决汇总见 [docs/peer-verdicts-2026-11-08.md](peer-verdicts-2026-11-08.md) §八。
+> 判决汇总见 [peer-verdicts-2026-11-08.md](peer-verdicts-2026-11-08.md) §八。
 
 ## 2026-11-17 → 11-18 增量评估（`23f2c11..a085aad`，14 提交）
 
@@ -474,7 +474,7 @@ git -C F:/build/projects/purrcat show 016a8a7 --stat    # 5696 行 host.js → 2
 
 **总评：吸收 0 / 候选 0 / 判据记账 5 / 等价倾向 1 / 不适用 8。** 本轮亮点是检索出口的「置信截止」与出厂资产「只读 + 可恢复」，均为判据级，暂无实施动作。
 
-> 判决汇总见 [docs/peer-verdicts-2026-11-08.md](peer-verdicts-2026-11-08.md) §十。
+> 判决汇总见 [peer-verdicts-2026-11-08.md](peer-verdicts-2026-11-08.md) §十。
 
 ## 2026-11-18 → 11-28 增量评估（`a085aad..502d465`，32 提交）
 

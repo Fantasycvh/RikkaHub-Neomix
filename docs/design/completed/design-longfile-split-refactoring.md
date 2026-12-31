@@ -348,7 +348,7 @@ RequestMessagePipeline）的断言目标全部落在留守区，预计零改动�
 ### E. 流程级
 
 27. **真机验证工作流**（PJX110，见项目记忆）：拉库用 exec-out、uiautomator 驱动、input text 丢字符不可信、整对象写丢更新须 transform。
-28. **上游选择性吸收**：本台账为自主重构，与 docs/upstream-analysis.md 台账并行，吸收上游同类改动前先查是否冲突。
+28. **上游选择性吸收**：本台账为自主重构，与 docs/planning/upstream-analysis.md 台账并行，吸收上游同类改动前先查是否冲突。
 29. **推送/发版必须用户单独授权**（AGENTS.md 强制约束）：本台账各批次只做本地提交。
 30. **文案/lint**：`%1$d` 缺实参崩溃已有守卫测试（83c955b13）；`stringResource` 混用处是将来 i18n 漏网点（搬代码时不要顺手把硬编码中文改成 stringResource 或反之——保持原样，避免批次 diff 失焦）。
 31. **日志脱敏**：0706147f2/e3c33743c/c1c40a54c5——搬错误上报/日志路径时脱敏逻辑跟代码走。

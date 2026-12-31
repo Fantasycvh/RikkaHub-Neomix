@@ -267,7 +267,7 @@ breakevenTurns = 一次性成本 / 每轮节省
 - web 渲染件（handoff 文档 markdown+高亮+角色卡）——web 域，不适用。
 - 总评：无动摇既有结论的信号；其「压缩树 × 剪枝叶快照水合」仍在活跃迭代，与本仓树形分支线同题不同域（其面向 web 渲染、本仓面向数据语义），维持记账。
 
-> 判决汇总见 [docs/peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §八。
+> 判决汇总见 [peer-verdicts-2026-11-08.md](../../research/peer-verdicts-2026-11-08.md) §八。
 
 ## 2026-11-28 增量（`a446a3c1c..5a17dedd0e`，829 提交抽样，v0.1.216）
 
