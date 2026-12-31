@@ -52,6 +52,17 @@ class SettingsStoreLargeFieldsTest {
     }
 
     @Test
+    fun `safe mode finds oversized legacy presets before V8 without parsing or counting shadowed data`() {
+        val prefs = emptyPreferences().toMutablePreferences().apply {
+            set(SettingsStore.VERSION, 7)
+            set(stringPreferencesKey("mode_injections"), "x".repeat(1000))
+        }
+        assertEquals(listOf(SettingsStore.PROMPT_PRESETS.name to 1000), collectLargeStoredFields(prefs, 1000))
+        prefs[SettingsStore.PROMPT_PRESETS] = "[]"
+        assertTrue(collectLargeStoredFields(prefs, 1000).isEmpty())
+    }
+
+    @Test
     fun `threshold is inclusive and empty prefs yield nothing`() {
         val prefs = emptyPreferences().toMutablePreferences().apply {
             set(SettingsStore.LOREBOOKS, "x".repeat(1_000))

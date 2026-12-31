@@ -7,7 +7,9 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.androidrik.rikkahub.data.datastore.RECOVERY_LARGE_FIELD_MIN_CHARS
 import app.androidrik.rikkahub.data.datastore.RecoverySettings
+import app.androidrik.rikkahub.data.datastore.migration.LEGACY_MODE_INJECTIONS
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.recoverySettingsFile
@@ -164,6 +166,34 @@ class RecoveryBackupInstrumentedTest {
         } finally {
             job.cancelAndJoin()
         }
+    }
+
+    @Test
+    fun recoveryChecksLegacySizeBeforeFoldingAndCanResetTheOriginalKey() = withProfile { profile ->
+        val file = recoverySettingsFile(profile)
+        val job = Job()
+        try {
+            PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) { file }.edit {
+                it[SettingsStore.VERSION] = 7
+                it[SettingsStore.THEME_ID] = "unrelated"
+                // Valid JSON that would shrink to one tiny preset if folded before the size check.
+                it[LEGACY_MODE_INJECTIONS] = "[]".padEnd(RECOVERY_LARGE_FIELD_MIN_CHARS)
+            }
+        } finally {
+            job.cancelAndJoin()
+        }
+        val recovery = RecoverySettings(profile)
+        val original = file.readBytes()
+        assertEquals(
+            listOf(SettingsStore.PROMPT_PRESETS.name to RECOVERY_LARGE_FIELD_MIN_CHARS),
+            recovery.largeFields(),
+        )
+        val failure = runCatching { recovery.readForBackup() }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertArrayEquals(original, file.readBytes())
+        recovery.resetField(SettingsStore.PROMPT_PRESETS.name)
+        assertTrue(recovery.largeFields().isEmpty())
+        assertEquals("unrelated", recovery.readForBackup().themeId)
     }
 
     @Test

@@ -61,6 +61,7 @@ import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV4Migrati
 import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV5Migration
 import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV6Migration
 import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV7Migration
+import app.androidrik.rikkahub.data.datastore.migration.LEGACY_MODE_INJECTIONS
 import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV8Migration
 import app.androidrik.rikkahub.data.db.AppDatabase
 import app.androidrik.rikkahub.data.db.mergeDefaultAssistantReferences
@@ -93,7 +94,15 @@ internal fun normalizeFavoriteModelIds(ids: List<Uuid>, providers: List<Provider
  */
 internal fun collectLargeStoredFields(preferences: Preferences, minChars: Int): List<Pair<String, Int>> =
     SettingsStore.RESETTABLE_LARGE_KEYS
-        .mapNotNull { key -> preferences[key]?.let { key.name to it.length } }
+        .mapNotNull { key ->
+            // Safe mode reads the live file before migrations. Report both formats as one resettable field.
+            val raw = preferences[key] ?: if (key == SettingsStore.PROMPT_PRESETS &&
+                (preferences[SettingsStore.VERSION] ?: 0) < 8
+            ) {
+                preferences.asMap()[LEGACY_MODE_INJECTIONS] as? String
+            } else null
+            raw?.let { key.name to it.length }
+        }
         .filter { (_, chars) -> chars >= minChars }
         .sortedByDescending { (_, chars) -> chars }
 

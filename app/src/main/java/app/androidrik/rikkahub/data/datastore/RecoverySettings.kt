@@ -3,12 +3,14 @@ package app.androidrik.rikkahub.data.datastore
 import android.content.Context
 import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStoreFile
 import app.androidrik.rikkahub.data.ai.account.ensureCatalogSessions
 import app.androidrik.rikkahub.data.datastore.SettingsStore.Companion.decodeSettings
+import app.androidrik.rikkahub.data.datastore.migration.LEGACY_MODE_INJECTIONS
 import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV1Migration
 import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV2Migration
 import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV3Migration
@@ -33,6 +35,12 @@ internal const val RECOVERY_LARGE_FIELD_MIN_CHARS = 5_000_000
 
 internal fun recoverySettingsFile(context: Context): File = context.preferencesDataStoreFile("settings")
 
+internal fun MutablePreferences.resetRecoveryField(key: Preferences.Key<String>) {
+    remove(key)
+    // Otherwise the next V8 migration could resurrect an older preset after an explicit reset.
+    if (key == SettingsStore.PROMPT_PRESETS) remove(LEGACY_MODE_INJECTIONS)
+}
+
 /** Use only while startup is paused, so the main SettingsStore cannot own the live file. */
 internal class RecoverySettings(private val context: Context) {
     suspend fun readForBackup(): Settings {
@@ -54,7 +62,7 @@ internal class RecoverySettings(private val context: Context) {
                 PreferenceStoreV3Migration(),
                 PreferenceStoreV4Migration(),
                 PreferenceStoreV5Migration(),
-                PreferenceStoreV8Migration(),
+                PreferenceStoreV8Migration(recoveryLimitChars = RECOVERY_LARGE_FIELD_MIN_CHARS),
             )
             return withStore(copy, migrations) { store ->
                 store.data.onEach {
@@ -76,7 +84,7 @@ internal class RecoverySettings(private val context: Context) {
 
     suspend fun resetField(name: String) {
         val key = SettingsStore.RESETTABLE_LARGE_KEYS.first { it.name == name }
-        withStore(recoverySettingsFile(context)) { it.edit { preferences -> preferences.remove(key) } }
+        withStore(recoverySettingsFile(context)) { it.edit { preferences -> preferences.resetRecoveryField(key) } }
     }
 
     suspend fun selectAssistant(id: Uuid) {

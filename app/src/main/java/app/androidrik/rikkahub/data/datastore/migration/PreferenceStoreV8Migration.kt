@@ -10,7 +10,7 @@ import app.androidrik.rikkahub.data.model.PromptPreset
 import app.androidrik.rikkahub.data.model.asSinglePreset
 import app.androidrik.rikkahub.utils.JsonInstant
 
-private val LEGACY_MODE_INJECTIONS = stringPreferencesKey("mode_injections")
+internal val LEGACY_MODE_INJECTIONS = stringPreferencesKey("mode_injections")
 private val LEGACY_DEVELOPER_MODE = booleanPreferencesKey("developer_mode")
 
 /**
@@ -21,11 +21,13 @@ private val LEGACY_DEVELOPER_MODE = booleanPreferencesKey("developer_mode")
  */
 internal fun foldLegacyModeInjections(raw: String?): List<PromptPreset>? {
     if (raw == null) return null
-    return runCatching {
-        listOf(
-            JsonInstant.decodeFromString<List<PromptInjection.ModeInjection>>(raw).asSinglePreset(),
-        )
-    }.getOrNull()
+    val entries = try {
+        JsonInstant.decodeFromString<List<PromptInjection.ModeInjection>>(raw)
+    } catch (_: IllegalArgumentException) {
+        // Only invalid input may be discarded. Fatal errors must abort the DataStore transaction.
+        return null
+    }
+    return listOf(entries.asSinglePreset())
 }
 
 /**
@@ -36,14 +38,21 @@ internal fun foldLegacyModeInjections(raw: String?): List<PromptPreset>? {
  * - 旧键缺失或畸形 JSON 不抛异常、不写新键，仅清旧键并升版本；
  * - 幂等：第二次执行时版本已是 8，结果一致。
  */
-internal class PreferenceStoreV8Migration : DataMigration<Preferences> {
+internal class PreferenceStoreV8Migration(
+    private val recoveryLimitChars: Int? = null,
+) : DataMigration<Preferences> {
     override suspend fun shouldMigrate(currentData: Preferences): Boolean =
         (currentData[SettingsStore.VERSION] ?: 0) < 8
 
     override suspend fun migrate(currentData: Preferences): Preferences {
         val prefs = currentData.toMutablePreferences()
-        if (prefs[SettingsStore.PROMPT_PRESETS] == null) {
-            foldLegacyModeInjections(prefs[LEGACY_MODE_INJECTIONS])?.let { folded ->
+        if (SettingsStore.PROMPT_PRESETS !in prefs) {
+            // Preferences keys compare by name. A mistyped legacy key would throw before JSON decoding.
+            val raw = prefs.asMap()[LEGACY_MODE_INJECTIONS] as? String
+            check(recoveryLimitChars == null || raw == null || raw.length < recoveryLimitChars) {
+                "Settings contain oversized fields"
+            }
+            foldLegacyModeInjections(raw)?.let { folded ->
                 prefs[SettingsStore.PROMPT_PRESETS] = JsonInstant.encodeToString<List<PromptPreset>>(folded)
             }
         }

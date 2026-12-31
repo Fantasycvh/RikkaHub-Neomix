@@ -10,6 +10,7 @@ import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.SettingsStore.Companion.decodeSettings
 import app.androidrik.rikkahub.data.datastore.preferencesTestStorage
+import app.androidrik.rikkahub.data.datastore.resetRecoveryField
 import app.androidrik.rikkahub.data.model.InjectionPosition
 import app.androidrik.rikkahub.data.model.PromptInjection
 import app.androidrik.rikkahub.data.model.PromptPreset
@@ -171,6 +172,36 @@ class PreferenceStoreV8MigrationTest {
         assertEquals(8, after[SettingsStore.VERSION])
         assertTrue(decode(after).promptPresets.isEmpty())
         assertEquals(decode(before).promptPresets, decode(after).promptPresets)
+    }
+
+    @Test
+    fun `wrong legacy preference type cannot block startup`() = runBlocking {
+        val wrongKey = booleanPreferencesKey(legacyKey.name)
+        val before = androidx.datastore.preferences.core.preferencesOf(
+            SettingsStore.VERSION to 7, wrongKey to true, developerKey to false,
+        )
+        val after = PreferenceStoreV8Migration().migrate(before)
+        assertEquals(8, after[SettingsStore.VERSION])
+        assertNull(after[wrongKey])
+        assertNull(after[SettingsStore.PROMPT_PRESETS])
+        assertEquals(DEFAULT_MODE_INJECTIONS, decode(after).promptPresets.single().entries)
+    }
+
+    @Test
+    fun `recovery refuses oversized legacy input before parsing and reset cannot resurrect it`() = runBlocking {
+        val before = androidx.datastore.preferences.core.preferencesOf(
+            SettingsStore.VERSION to 7, legacyKey to legacyJson,
+        )
+        val migration = PreferenceStoreV8Migration(recoveryLimitChars = legacyJson.length)
+        val result = runCatching { migration.migrate(before) }
+        assertTrue(result.exceptionOrNull() is IllegalStateException)
+        assertEquals(legacyJson, before[legacyKey])
+        val prefs = before.toMutablePreferences()
+        prefs[SettingsStore.PROMPT_PRESETS] = "[]"
+        assertEquals("[]", migration.migrate(prefs)[SettingsStore.PROMPT_PRESETS])
+        prefs.resetRecoveryField(SettingsStore.PROMPT_PRESETS)
+        assertNull(prefs[legacyKey])
+        assertNull(migration.migrate(prefs)[SettingsStore.PROMPT_PRESETS])
     }
 
     @Test
