@@ -52,9 +52,14 @@ import app.androidrik.rikkahub.data.ai.mcp.McpServerConfig
 import app.androidrik.rikkahub.ui.components.ui.FormItem
 import app.androidrik.rikkahub.ui.components.ui.Switch
 
+internal fun parseMcpTimeoutInput(input: String): Int? =
+    input.toIntOrNull()?.takeIf { it in MIN_MCP_TIMEOUT_SECONDS..MAX_MCP_TIMEOUT_SECONDS }
+
 @Composable
 internal fun McpCommonOptionsConfigure(
     config: McpServerConfig,
+    timeoutText: String,
+    onTimeoutChange: (String) -> Unit,
     update: (McpServerConfig) -> Unit
 ) {
     Column(
@@ -246,28 +251,18 @@ internal fun McpCommonOptionsConfigure(
             label = { Text(stringResource(R.string.setting_mcp_page_timeout)) },
             description = { Text(stringResource(R.string.setting_mcp_page_timeout_desc)) }
         ) {
-            var timeoutText by remember(config.id) {
-                mutableStateOf(config.commonOptions.timeoutSeconds.toString())
-            }
-            val parsedTimeout = timeoutText.toIntOrNull()
-            val timeoutInvalid = parsedTimeout == null ||
-                parsedTimeout !in MIN_MCP_TIMEOUT_SECONDS..MAX_MCP_TIMEOUT_SECONDS
             OutlinedTextField(
                 value = timeoutText,
                 onValueChange = { input ->
                     if (input.length <= 4 && input.all { it.isDigit() }) {
-                        timeoutText = input
-                        val seconds = input.toIntOrNull()
-                        if (seconds != null && seconds in MIN_MCP_TIMEOUT_SECONDS..MAX_MCP_TIMEOUT_SECONDS) {
-                            update(config.clone(commonOptions = config.commonOptions.copy(timeoutSeconds = seconds)))
-                        }
+                        onTimeoutChange(input)
                     }
                 },
                 label = { Text(stringResource(R.string.setting_mcp_page_timeout)) },
                 modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
-                isError = timeoutInvalid,
+                isError = parseMcpTimeoutInput(timeoutText) == null,
                 supportingText = {
                     Text(
                         stringResource(

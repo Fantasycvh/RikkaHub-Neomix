@@ -183,7 +183,8 @@ internal class McpSessionRegistry(
         }
     }
 
-    suspend fun callTool(serverId: Uuid, toolName: String, args: JsonObject, expectedGroupGrant: GroupMcpGrant? = null,
+    suspend fun callTool(serverId: Uuid, toolName: String, args: JsonObject, timeoutSeconds: Int,
+        expectedGroupGrant: GroupMcpGrant? = null,
         beforeCall: (suspend () -> Unit)? = null): CallToolResult {
         val session = sessions[serverId]
             ?: throw McpClientUnavailableException("No MCP session for server $serverId")
@@ -206,11 +207,6 @@ internal class McpSessionRegistry(
         beforeCall?.invoke()
         if (getClient(serverId) !== sdkClient) throw McpClientUnavailableException("MCP connection changed")
         Log.i(TAG, "Calling tool $toolName on $serverId (${config.commonOptions.name})")
-        // 读取最新落盘超时配置：仅改超时不触发重连，下一次调用也立即生效。
-        val timeoutSeconds = settingsStore.settingsFlow.value.mcpServers
-            .firstOrNull { it.id == serverId }
-            ?.commonOptions?.effectiveTimeoutSeconds()
-            ?: config.commonOptions.effectiveTimeoutSeconds()
         return try {
             sdkClient.callTool(
                 name = toolName,

@@ -482,8 +482,9 @@ data class ApiKeyEntry(
   ⇒ 包装层必须把它换成 `IllegalStateException`，否则超时会被误认成用户停止（既无错误输出给
   模型、也不被 LoopGuard 记成失败）。**三类显式声明**：`workspace_shell` = 命令上限 600s + 15s
   缓冲（**必须大于命令上限**，否则正常长命令被误杀）；`dispatch_subagent` = `null`（阻塞等整轮
-  子代理，预设可达 7200s，runner 自带看门狗）；MCP 原生工具 + `mcp_tool_call` 桥 = 180s
-  （服务端可能是 LLM 驱动的重型服务）。单测 4 项（超时转普通失败 / 限内通过 / null 不介入 /
+  子代理，预设可达 7200s，runner 自带看门狗）；MCP 原生工具、`mcp_tool_call` 桥与群聊工具
+  由 `McpManager` 按目标服务器自管（请求 10–3600s，外层加 60s，默认共 180s）。
+  单测 4 项（超时转普通失败 / 限内通过 / null 不介入 /
   外层取消仍传播）。**注**：`eval_javascript` 本就有 10s 工作线程超时（自管），无需声明。
 
 **P1 —— 每 workspace 常驻 shell 会话池（我们没有；turbo `6077ce4`）**：

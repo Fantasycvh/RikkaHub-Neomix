@@ -35,7 +35,7 @@ class McpTlsClientFactory {
         val sslContext = buildSslContext(cert) ?: return null
         val okHttp = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.MINUTES)
+            .readTimeout(MCP_TRANSPORT_READ_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
             .writeTimeout(120, TimeUnit.SECONDS)
             .followSslRedirects(true)
             .followRedirects(true)

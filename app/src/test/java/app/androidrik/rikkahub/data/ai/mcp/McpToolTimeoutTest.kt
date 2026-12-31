@@ -1,6 +1,10 @@
 package app.androidrik.rikkahub.data.ai.mcp
 
 import app.androidrik.rikkahub.ui.pages.setting.parseMcpServersFromJson
+import app.androidrik.rikkahub.ui.pages.setting.parseMcpTimeoutInput
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -8,6 +12,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class McpToolTimeoutTest {
+    @Test
+    fun `incomplete or out of range timeout cannot be saved as a previous prefix`() {
+        assertNull(parseMcpTimeoutInput(""))
+        assertNull(parseMcpTimeoutInput("9"))
+        assertNull(parseMcpTimeoutInput("3601"))
+        assertEquals(10, parseMcpTimeoutInput("10"))
+        assertEquals(3600, parseMcpTimeoutInput("3600"))
+    }
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -19,7 +32,25 @@ class McpToolTimeoutTest {
         assertEquals(120, options.timeoutSeconds)
         assertEquals(120, options.effectiveTimeoutSeconds())
         assertEquals(180_000L, options.toolExecutionTimeoutMillis())
-        assertEquals(180_000L, DEFAULT_MCP_TOOL_EXECUTION_TIMEOUT_MILLIS)
+        assertTrue(MCP_TRANSPORT_READ_TIMEOUT_MILLIS > MAX_MCP_TIMEOUT_SECONDS * 1000L)
+    }
+
+    @Test
+    fun `timeout uses selected server for both limits and preserves caller cancellation`() = runTest {
+        val options = McpCommonOptions(timeoutSeconds = 10)
+        val failure = runCatching {
+            options.withMcpToolTimeout<Unit>("slow") { seconds ->
+                assertEquals(10, seconds)
+                awaitCancellation()
+            }
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException && failure.message.orEmpty().contains("70s"))
+        assertEquals(70_000L, testScheduler.currentTime)
+        val cancelled = withTimeoutOrNull(100) {
+            options.withMcpToolTimeout<Unit>("slow") { awaitCancellation() }
+        }
+        assertNull(cancelled)
+        assertEquals(70_100L, testScheduler.currentTime)
     }
 
     @Test

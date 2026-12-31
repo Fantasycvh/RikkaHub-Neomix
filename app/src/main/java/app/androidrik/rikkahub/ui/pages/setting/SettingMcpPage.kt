@@ -81,6 +81,7 @@ import app.androidrik.rikkahub.ui.pages.setting.search.SettingDestination
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.ai.mcp.McpManager
+import app.androidrik.rikkahub.data.ai.mcp.effectiveTimeoutSeconds
 import app.androidrik.rikkahub.data.ai.mcp.McpServerConfig
 import app.androidrik.rikkahub.data.ai.mcp.withBasicSettings
 import app.androidrik.rikkahub.data.ai.mcp.serverUrl
@@ -501,6 +502,11 @@ private fun McpServerConfigModal(
     setTransfer: (String?) -> Unit = {},
 ) {
     state.EditStateContent { config, updateValue ->
+        // 保留未完成的输入，切换分页也不回退到最后一个合法前缀。
+        var timeoutText by remember(config.id) {
+            mutableStateOf(config.commonOptions.effectiveTimeoutSeconds().toString())
+        }
+        val timeoutSeconds = parseMcpTimeoutInput(timeoutText)
         val changedUrl = original != null && original.serverUrl != config.serverUrl
         val hasSkills = config.commonOptions.skills.isNotEmpty()
         val pagerState = rememberPagerState { if (config.commonOptions.skills.isNotEmpty()) 3 else 2 }
@@ -568,6 +574,8 @@ private fun McpServerConfigModal(
                         0 -> {
                             McpCommonOptionsConfigure(
                                 config = config,
+                                timeoutText = timeoutText,
+                                onTimeoutChange = { timeoutText = it },
                                 update = updateValue
                             )
                         }
@@ -619,8 +627,14 @@ private fun McpServerConfigModal(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                 ) {
                     TextButton(
+                        enabled = timeoutSeconds != null,
                         onClick = {
-                            if (config.commonOptions.name.isNotBlank() && isValidMcpName(config.commonOptions.name)) {
+                            if (timeoutSeconds != null && config.commonOptions.name.isNotBlank() &&
+                                isValidMcpName(config.commonOptions.name)
+                            ) {
+                                updateValue(config.clone(commonOptions = config.commonOptions.copy(
+                                    timeoutSeconds = timeoutSeconds,
+                                )))
                                 state.confirm()
                             }
                         }

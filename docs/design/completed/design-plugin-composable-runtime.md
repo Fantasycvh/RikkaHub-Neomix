@@ -1131,8 +1131,9 @@ Kotlin `PluginToolProvider`**——它直接返回任意 `Tool` 名、无前缀�
 | plugin:* | plugin-defined | 受信任插件自定闭包；宿主执行边界/超时不放宽 |
 
 **自管超时清单**（`to=` 维度机器可读，历史靠注释约定）：`workspace_shell` 615s（命令上限
-600s+缓冲）、`dispatch_subagent` null（runner 看门狗自管，预设上限 7200s）；MCP 全部 180s
-（非自管）；其余默认 60s（`DEFAULT_TOOL_EXECUTION_TIMEOUT_MS`）。
+600s+缓冲）、`dispatch_subagent` null（runner 看门狗自管，预设上限 7200s）；MCP 工具为 null，
+由 `McpManager` 按实际服务器自管（请求 10–3600s，外层加 60s，默认共 180s）。
+其余默认 60s（`DEFAULT_TOOL_EXECUTION_TIMEOUT_MS`）。
 
 ### 18.2 审批执行点与宿主边界审查
 

@@ -40,16 +40,25 @@ class GroupMcpToolsTest {
         assertTrue(createGroupToolSegments(settings, context.copy(mcpGrants = emptySet()), access, mcpCall = invoke).isEmpty())
         val tool = assembled()
         assertEquals(grant.functionName(), tool.name); assertTrue(tool.needsApproval(args)); assertFalse(tool.concurrentSafe)
-        assertNull(tool.resourceAccess); assertEquals(180_000L, tool.executionTimeoutMillis)
+        assertNull(tool.resourceAccess); assertNull(tool.executionTimeoutMillis)
         assertEquals(definition.inputSchema, tool.parameters())
         assertEquals(listOf(UIMessagePart.Text("public result")), tool.execute(args)); assertEquals(1, calls)
     }
 
-    @Test fun customServerTimeoutConfiguresGroupToolOuterBudget() {
-        val custom = server.copy(commonOptions = server.commonOptions.copy(timeoutSeconds = 300))
-        val tool = createGroupToolSegments(settings.copy(mcpServers = listOf(custom)), context, access, mcpCall = invoke)
-            .flatMap { it.tools }.single()
-        assertEquals(360_000L, tool.executionTimeoutMillis)
+    @Test fun queuedToolDoesNotKeepTheOldShortDeadlineAfterTimeoutChange() = kotlinx.coroutines.test.runTest {
+        val tool = createGroupMcpSegments(settings, context, access) { _, _, authorize ->
+            authorize()
+            settings.mcpServers.single().commonOptions.withMcpToolTimeout("read_data") { seconds ->
+                assertEquals(300, seconds)
+                delay(200_000)
+                listOf(UIMessagePart.Text("ok"))
+            }
+        }.single().tools.single()
+        settings = settings.copy(mcpServers = listOf(server.copy(commonOptions = server.commonOptions.copy(
+            timeoutSeconds = 300,
+        ))))
+        val result = app.androidrik.rikkahub.data.ai.executeToolWithTimeout(tool, args) { tool.execute(it) }
+        assertEquals(listOf(UIMessagePart.Text("ok")), result)
     }
 
     @Test fun queuedToolRejectsLiveGroupOrMemberRevocationAndForeignConversation() = runBlocking {

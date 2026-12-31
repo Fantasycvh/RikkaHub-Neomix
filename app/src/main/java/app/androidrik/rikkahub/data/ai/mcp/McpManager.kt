@@ -7,7 +7,7 @@ import io.ktor.client.engine.okhttp.OkHttp
 import mcp4k.client.Client
 import mcp4k.types.ImageContent
 import mcp4k.types.TextContent
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -28,6 +28,16 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import kotlin.io.encoding.Base64
 import kotlin.uuid.Uuid
+
+// 工具可能等待审批，折叠桥也要等到执行时才知道目标。两层超时必须取自同一次调用的配置。
+internal suspend fun <T : Any> McpCommonOptions.withMcpToolTimeout(
+    toolName: String,
+    block: suspend (timeoutSeconds: Int) -> T,
+): T {
+    val limit = toolExecutionTimeoutMillis()
+    return withTimeoutOrNull(limit) { block(effectiveTimeoutSeconds()) }
+        ?: error("MCP tool $toolName timed out after ${limit / 1000}s without returning a result.")
+}
 
 /**
  * MCP 子系统的公共入口。
@@ -51,7 +61,10 @@ class McpManager(
 
     private val httpClient = HttpClient(OkHttp) {
         engine {
-            preconfigured = okHttpClient
+            // OAuth 继续使用原有客户端，只有工具传输需要覆盖最长的自定义超时。
+            preconfigured = okHttpClient.newBuilder()
+                .readTimeout(MCP_TRANSPORT_READ_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
+                .build()
         }
     }
 
@@ -117,18 +130,22 @@ class McpManager(
 
     suspend fun callTool(serverId: Uuid, toolName: String, args: JsonObject, expectedGroupGrant: GroupMcpGrant? = null,
         beforeCall: (suspend () -> Unit)? = null): List<UIMessagePart> {
-        val result = try {
-            sessionRegistry.callTool(serverId, toolName, args, expectedGroupGrant, beforeCall)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: McpClientUnavailableException) {
-            return listOf(UIMessagePart.Text("Failed to execute MCP tool: ${e.message ?: e.javaClass.name}"))
-        }
-        return result.content.map { content ->
-            when (content) {
-                is TextContent -> UIMessagePart.Text(content.text)
-                is ImageContent -> convertImageContentToFilePart(content)
-                else -> UIMessagePart.Text(JsonInstant.encodeToString(content))
+        val options = settingsStore.settingsFlow.value.mcpServers.firstOrNull { it.id == serverId }?.commonOptions
+            ?: return listOf(UIMessagePart.Text("Failed to execute MCP tool: server no longer configured"))
+        return options.withMcpToolTimeout(toolName) { timeoutSeconds ->
+            val result = try {
+                sessionRegistry.callTool(serverId, toolName, args, timeoutSeconds, expectedGroupGrant, beforeCall)
+            } catch (e: McpClientUnavailableException) {
+                return@withMcpToolTimeout listOf(
+                    UIMessagePart.Text("Failed to execute MCP tool: ${e.message ?: e.javaClass.name}")
+                )
+            }
+            result.content.map { content ->
+                when (content) {
+                    is TextContent -> UIMessagePart.Text(content.text)
+                    is ImageContent -> convertImageContentToFilePart(content)
+                    else -> UIMessagePart.Text(JsonInstant.encodeToString(content))
+                }
             }
         }
     }

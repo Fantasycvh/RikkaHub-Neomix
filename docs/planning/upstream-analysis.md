@@ -37,7 +37,7 @@
 | 12-20 peer P3 三件（SavedState 闸门 / `reasoningTokens` / 瞬态错误文案） | **全部已落地**：`8dad2e6c43` / `7530f0c06e` / `4ea122e441` |
 | 12-27 新候选 5 + 需拍板 4 中的 3 项 | **全部已落地**：DiffView 截断 `ef5f82e0fe`、remend 锁 `^1.5.3` `28a0e14a9d`、MCP 改 URL 清 OAuth `d9e8648a19`、Temperature/TopP 逗号小数 `3e67c182b0`、AnySearch `31df575925`；ChatGPT SIWC `1da6f23bd6`（后续加固 `867451ed04`/`02ea3de0a1`）、mcp4k `41900b8f47` + MCP 技能 `70b33a25df`、多工作区 `aba5430bcb`；仅 `#2488` API Key 保险库为用户拍板**不做**（非待办） |
 | 12-29 上游新候选 6 + 需拍板 2 | **全部已落地**：压缩流式化与常驻失败卡 `96c3c28b0c`（加固 `ed998c1ebd`）、请求体流式 JSON 与节点分批 `2786e67859`、上传内容嗅探 `c099d38624`、长附件 `read_document` 按需读取 `36ac1697f2`、Google schema 白名单 `561f075747`（迁移 `9670c8aa40`）、提供商类别筛选 `7c945ea7f6`（修正 `c0a4ff45d6`）；云沙箱工作区 `439e2fd5e6`（重名异常 `fcdaa2606b`、交互终端 `3daa192038`）、快速模型自动审批 `f7c1160876`（范围与恢复加固 `14b8673d25`） |
-| `#2519` MCP Custom Timeout（原列观察小项） | **已落地 `085226dfb4`（12-31 晚）**：按服务器 `McpCommonOptions.timeoutSeconds`（默认 120s，范围 10–3600s）配置工具请求超时；SDK `RequestOptions.timeout` 取实时配置（改超时不断连），外层 `executionTimeoutMillis` 为请求超时 +60s（默认仍为 180s），折叠桥与群聊 MCP 同步接入，MCP 编辑页提供三语输入项、JSON 导入支持 `timeoutSeconds` |
+| `#2519` MCP Custom Timeout（原列观察小项） | **已落地 `085226dfb4`（12-31 晚）**。按服务器 `McpCommonOptions.timeoutSeconds`（默认 120s，范围 10–3600s）配置工具请求超时。`McpManager` 在每次调用时读取目标服务器的配置，同时设置 SDK 请求超时和额外 60s 的外层余量（默认共 180s），改超时不断连。折叠桥与群聊 MCP 同步接入，编辑页提供三语输入项，JSON 导入支持 `timeoutSeconds`。 |
 | `#2504` 对话内嵌 HTML 与网络 SVG（12-29 观察） | **HTML/卡片主体已有等价**：`#2467` 包 1–5（12-26 前已落地，统一自适应卡片引擎 + HTML/SVG 卡片）覆盖 HTML 卡片主体；仅「纯网络 SVG 直链图片在 Markdown 中直接渲染」维持样本观察，不列未接大项 |
 
 #### C. 核实后仍未实施 / 维持观察的剩余项（防误销清单）
