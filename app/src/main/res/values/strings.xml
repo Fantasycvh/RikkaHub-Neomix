@@ -2784,6 +2784,8 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="media_creation_legacy_entry">Legacy image generation</string>
   <string name="setting_provider_legacy_image_hint">Image models configured here are used only by legacy image generation. For the new creation workflow, configure providers in Media &amp; Speech.</string>
   <!-- 设置页全局搜索 -->
+  <string name="setting_global_search_configure_first">Configure “%1$s” first</string>
+  <string name="setting_global_search_disable_first">Turn off “%1$s” first</string>
   <string name="setting_global_search_title">Search settings</string>
   <string name="setting_global_search_hint">Search settings and features</string>
   <string name="setting_global_search_clear">Clear</string>

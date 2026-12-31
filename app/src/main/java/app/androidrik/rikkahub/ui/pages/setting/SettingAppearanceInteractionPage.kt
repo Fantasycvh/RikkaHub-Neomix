@@ -43,6 +43,7 @@ import app.androidrik.rikkahub.ui.pages.setting.search.rememberSettingRevealHost
 import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
+import app.androidrik.rikkahub.ui.theme.chatInputFloatingPill
 import app.androidrik.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
 
@@ -63,15 +64,19 @@ fun SettingAppearanceInteractionPage(vm: SettingVM = koinViewModel()) {
         vm.updateSettings { current -> current.copy(displaySetting = transform(current.displaySetting)) }
     }
 
+    // Match the effective skin override used to render the conditional icon-fade row.
+    val pillActive = LocalAppSkin.current.skin.chatInputFloatingPill(displaySetting)
+    val revealSettings = remember(settings, pillActive) {
+        settings.copy(displaySetting = settings.displaySetting.copy(chatInputFloatingPill = pillActive))
+    }
     val handle = rememberSettingRevealHost(
         spec = interactionPageSpec,
-        settings = settings,
+        settings = revealSettings,
         onSelectTab = { },
         onExpandFold = { fold -> if (fold == SettingAdvancedSection.UI_GLASS) glassAdvancedExpanded = true },
         pageTopAnchorId = interactionPageSpec.pageTopAnchorId,
     )
     val glassAdvancedHighlighted = handle.highlightedAnchor.value == SettingAdvancedSection.UI_GLASS
-    val topAnchorModifier = Modifier.settingAnchor("SettingAppearanceInteraction.top")
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     GlassTopBarScaffold(
@@ -99,7 +104,7 @@ fun SettingAppearanceInteractionPage(vm: SettingVM = koinViewModel()) {
                     .padding(contentPadding + appSkinPagePadding()),
                 verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
             ) {
-                Column(modifier = topAnchorModifier) {
+                Column(modifier = Modifier.settingAnchor("SettingAppearanceInteraction.top")) {
                     SettingUiGlassSection(
                         displaySetting = displaySetting,
                         skin = LocalAppSkin.current.skin,

@@ -267,6 +267,36 @@ class SettingSearchRoundB2Test {
     // ------------------------------------------------------------------
 
     @Test
+    fun `hidden theme memory and input controls reveal their real parent without changing settings`() {
+        val hidden = Settings(
+            dynamicColor = true, memoryConsolidationModelId = null,
+            displaySetting = DisplaySetting(chatInputFloatingPill = false),
+        )
+        val visible = hidden.copy(
+            dynamicColor = false, memoryConsolidationModelId = kotlin.uuid.Uuid.random(),
+            displaySetting = hidden.displaySetting.copy(chatInputFloatingPill = true),
+        )
+        for ((child, parent) in listOf(
+            "theme.preset_list" to "theme.dynamic_color",
+            "theme.import_theme" to "theme.dynamic_color",
+            "theme.add_theme" to "theme.dynamic_color",
+            "memory.consolidation_reasoning" to "memory.consolidation_model",
+            "interaction.chat_input_icon_fade" to "interaction.chat_input_pill",
+        )) {
+            val entry = SettingSearchCatalog.entries.single { it.id == child }
+            val spec = canonicalSettingPageSpecs.single { it.route == entry.target.route }
+            val fallback = resolveSettingRevealTarget(hidden, spec, entry.target) as SettingRevealDecision.Execute
+            assertEquals(parent, fallback.primaryAnchorId)
+            assertEquals(spec.items.single { it.id == parent }.title, SettingSearchCatalog.hiddenParentTitle(child, hidden))
+            assertNull(SettingSearchCatalog.hiddenParentTitle(child, visible))
+            assertEquals(spec.items.single { it.id == parent }.target.foldId, fallback.toExpandFold)
+            val direct = resolveSettingRevealTarget(visible, spec, entry.target) as SettingRevealDecision.Execute
+            assertEquals(child, direct.primaryAnchorId)
+            assertNull(direct.fallbackReason)
+        }
+    }
+
+    @Test
     fun `SPEC 6-9 catalog is pure aggregation of canonical specs and honors taskCenterEnabled`() {
         val memorySpec = SettingPageSpec(
             route = Screen.SettingMemory,
@@ -312,10 +342,19 @@ class SettingSearchRoundB2Test {
             SettingSearchCatalog.entries,
         )
         assertEquals(SettingSearchCatalog.entries, SettingSearchCatalog.entriesFor(true))
-        assertEquals(
-            SettingSearchCatalog.entries.filter { it.target.route != Screen.TaskCenter },
-            SettingSearchCatalog.entriesFor(false),
-        )
+        val disabled = SettingSearchCatalog.entriesFor(false)
+        assertEquals(buildSettingSearchCatalogEntries(canonicalSettingPageSpecs, false), disabled)
+        assertEquals(SettingSearchCatalog.entries.filter { it.target.route != Screen.TaskCenter }.map { it.id },
+            disabled.map { it.id })
+        val scheduled = disabled.single { it.id == "home.task_or_schedule" }
+        val center = SettingSearchCatalog.entriesFor(true).single { it.id == scheduled.id }
+        assertEquals(R.string.setting_page_scheduled_tasks, scheduled.title)
+        assertEquals(R.string.setting_page_scheduled_tasks_desc, scheduled.description)
+        assertEquals(R.string.task_center_title, center.title)
+        assertEquals(center.target, scheduled.target)
+        assertTrue("cron" in scheduled.keywords)
+        assertFalse("task center" in scheduled.keywords)
+        assertTrue("task center" in center.keywords)
         assertEquals(canonicalSettingPageSpecs.map { it.route }.toSet(), SettingSearchCatalog.migratedRoutes)
         val catalogIds = SettingSearchCatalog.entries.map { it.id }
         assertEquals(catalogIds.size, catalogIds.toSet().size)

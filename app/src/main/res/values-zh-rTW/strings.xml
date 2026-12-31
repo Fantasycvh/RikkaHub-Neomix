@@ -2817,6 +2817,8 @@
   <string name="setting_tts_page_default_playback_speed_description">在本機套用至所有 TTS 供應商，不變更其語音合成設定。</string>
   <string name="theme_name_claude">Claude</string>
   <!-- 設定頁全域搜尋 -->
+  <string name="setting_global_search_configure_first">請先設定「%1$s」</string>
+  <string name="setting_global_search_disable_first">請先關閉「%1$s」</string>
   <string name="setting_global_search_title">搜尋設定</string>
   <string name="setting_global_search_hint">搜尋設定項、功能或名稱</string>
   <string name="setting_global_search_clear">清除</string>

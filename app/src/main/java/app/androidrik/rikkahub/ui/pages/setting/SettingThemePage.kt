@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -142,7 +143,18 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
         }
     }
 
-    val handle = rememberSettingRevealHost(spec = themePageSpec, settings = settings, onSelectTab = { }, onExpandFold = { }, pageTopAnchorId = themePageSpec.pageTopAnchorId)
+    val listState = rememberLazyListState()
+    val handle = rememberSettingRevealHost(
+        spec = themePageSpec, settings = settings, onSelectTab = { }, onExpandFold = { },
+        prepareAnchor = { anchor ->
+            // Fixed prefix: palette banner, preferences, archive, then presets and custom actions.
+            when (anchor) {
+                "theme.dynamic_color", "theme.amoled_dark" -> listState.scrollToItem(1)
+                "theme.preset_list" -> listState.scrollToItem(3)
+                "theme.import_theme", "theme.add_theme" -> listState.scrollToItem(4)
+            }
+        },
+    )
     CompositionLocalProvider(LocalSettingAnchorRegistry provides handle.registry, LocalActiveSettingAnchorHighlight provides handle.highlightedAnchor.value) {
         GlassTopBarScaffold(
             displaySetting = LocalSettings.current.displaySetting,
@@ -158,6 +170,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
             containerColor = CustomColors.topBarColors.containerColor
         ) { innerPadding ->
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .imePadding()

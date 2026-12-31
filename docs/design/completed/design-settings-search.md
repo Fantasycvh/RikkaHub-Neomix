@@ -38,7 +38,7 @@ ui/pages/setting/
 ├── SettingPage.kt                                             设置首页（内联实时搜索 + 4 组入口）
 └── search/
     ├── SettingDestination.kt        SettingDestination / SettingItemSpec / SettingPageSpec / SettingTabTarget / 校验与纯解析
-    ├── SettingSearchCatalog.kt      canonicalSettingPageSpecs（20 项）+ SettingSearchCatalog 纯聚合（88 行）
+    ├── SettingSearchCatalog.kt      canonicalSettingPageSpecs（20 项）+ SettingSearchCatalog 纯聚合
     ├── SettingSearchMatcher.kt      SettingSearchEntry / SettingSearchMatcher 纯打分匹配
     ├── SettingSearchPreparer.kt     SettingSearchPreparer 预解析缓存
     ├── SettingSearchKeywordData.kt  迁移后保留的关键词/别名数据（硬编码中文门禁唯一豁免文件）
@@ -72,7 +72,7 @@ ui/pages/setting/
   - `route` 必须是 canonical 路由，**禁止**落入 `legacyAliasRoutes`（含 `Screen.SettingSpeech`、`Screen.SettingStorage`、`Screen.SettingPreferencesUI`、`Screen.SettingPreferencesNotification`、`Screen.SettingMemoryTrigger`、`Screen.SettingPreferencesTheme`）；
   - `tab` 实现 `SettingTabTarget`（显式声明 `index`，禁止依赖 enum ordinal）：如 `MediaTab`（PROVIDERS=0 / ASSET_STORAGE=1 / SPEECH=2）、`StorageTab`（FILES=0 / CACHE=1）；
   - `foldId` 必须在所属 `SettingPageSpec.folds` 中声明；`anchorId` 与 `fallbackAnchorId` 必须在 `anchorIds` 中或等于 `pageTopAnchorId`。
-- `SettingSearchEntry(id, title, description, pageTitle, section, target, keywords)`：由内部扩展 `SettingItemSpec.toSearchEntry(pageTitle)` 生成，其中 `section` 现行聚合为 `null`（不再手填分组字符串），面包屑只显示页面名（与标题相同则省略）。`buildSettingSearchCatalogEntries(canonicalSpecs, taskCenterEnabled)` 是纯函数；`SettingSearchCatalog.entriesFor(taskCenterEnabled)` 在 `taskCenterEnabled == false` 时过滤掉 `route == Screen.TaskCenter` 的条目。`entries` 用同步 `lazy` 缓存保证同进程内列表实例稳定，命中预解析缓存。
+- `SettingSearchEntry(id, title, description, pageTitle, section, target, keywords)`：由内部扩展 `SettingItemSpec.toSearchEntry(pageTitle)` 生成，其中 `section` 现行聚合为 `null`（不再手填分组字符串），面包屑只显示页面名（与标题相同则省略）。`buildSettingSearchCatalogEntries(canonicalSpecs, taskCenterEnabled)` 是纯函数；`SettingSearchCatalog.entriesFor(taskCenterEnabled)` 在 `taskCenterEnabled == false` 时过滤直接前往任务中心的条目，并将首页共用行 `home.task_or_schedule` 切换为定时任务的标题、描述与关键词。两种目录各自惰性缓存。
 
 ## 4. 匹配规则与预解析缓存（沿用并保留）
 
@@ -90,7 +90,7 @@ ui/pages/setting/
 
 - **设置首页内联实时搜索**（[SettingPage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPage.kt)）：顶部搜索框输入即原地展示结果，使用 `rememberTextFieldState` 持有编辑态（不在 IME 会话中回写覆盖）；清空或返回恢复原 4 组入口（对话与个性化 4 行 / 模型与生成 4 行 / 记忆与能力 4 行 / 系统与数据 5 行，共 17 行）。
 - **独立全局搜索页**（[SettingGlobalSearchPage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingGlobalSearchPage.kt)）：路由 `Screen.SettingGlobalSearch` 保留（在 [AppNavHost.kt](../../../app/src/main/java/app/androidrik/rikkahub/AppNavHost.kt) 注册），向后兼容外部深链与旧入口。
-- 两处消费同一份数据 `SettingSearchCatalog.entriesFor(settings.taskCenterEnabled)`，共用 `SettingSearchBar` / 匹配与打开逻辑。
+- 两处消费同一份数据 `SettingSearchCatalog.entriesFor(settings.taskCenterEnabled)`，共用匹配与打开逻辑。条件行隐藏时，带有 `parentSwitchTitle` 的条目在副标题提示需要先配置的选项。动态取色需先关闭，输入胶囊按皮肤实际生效值判断。
 - **旧代理路由直接渲染目标分区**（`AppNavHost` 实测），不做二次跳转动画套娃：
   - `Screen.SettingPreferencesTheme` → 直渲 `SettingThemePage()`；
   - `Screen.SettingPreferencesNotification` → 直传 `initialFoldId = "system.notification_keepalive"` 与 `initialAnchorId` 渲染 `SettingPreferencesPage`，页内本地滚动定位（不重新 `navigate`）；
@@ -108,7 +108,7 @@ ui/pages/setting/
 
 ### 5.3 页面执行器顺序红线（`rememberSettingRevealHost`）
 
-接入页通过 `rememberSettingRevealHost(spec, settings, onSelectTab, onExpandFold, pageTopAnchorId, registry, currentTab, channel)` 提供真实 `onSelectTab` / `onExpandFold` setter 与可选 `currentTab` 查询，拿到 `SettingRevealHostHandle(registry, highlightedAnchor, lastResolutionError)`，并用 `CompositionLocalProvider(LocalSettingAnchorRegistry provides ..., LocalActiveSettingAnchorHighlight provides ...)` 下发给子树。
+接入页通过 `rememberSettingRevealHost(spec, settings, onSelectTab, onExpandFold, pageTopAnchorId, registry, currentTab, channel, prepareAnchor)` 提供真实 `onSelectTab` / `onExpandFold` setter 与可选 `currentTab` 查询，拿到 `SettingRevealHostHandle(registry, highlightedAnchor, lastResolutionError)`，并用 `CompositionLocalProvider(LocalSettingAnchorRegistry provides ..., LocalActiveSettingAnchorHighlight provides ...)` 下发给子树。
 
 执行顺序严格固定（顺序断言由 `SettingSearchRevealTest` / `SettingsOwnershipSliceTest` 等守护）：
 
@@ -120,11 +120,11 @@ ui/pages/setting/
    - 未声明在 `items` 中的裸锚点直达：若在 `anchorIds`/`pageTopAnchorId` 中则直接用，否则落兜底（`undeclared_anchor`）。
 2. **真实切 Tab**：有 `toSelectTab` 时先调 `onSelectTab(tab)`；若 `currentTab` 非 null，用 `snapshotFlow` 等待切到 `tab.index`，超时 1500ms 记 `tab_switch_timeout` 但继续后续定位。
 3. **展开折叠**：有 `toExpandFold` 时调 `onExpandFold(foldId)`（接入页实现为同级手风琴单开 `activeFold = fold`）。
-4. **等锚点注册**：主锚点 `snapshotFlow { registry.get(id) }` 最多等 1500ms；未到则先试已注册的 `fallbackAnchorId` 或再等 500ms；仍无则找 `pageTopAnchorId`（已注册或再等 500ms）。
+4. **等待锚点注册**。主题页会先通过 `prepareAnchor` 将屏幕外的懒加载目标滚入布局，让目标行有机会注册。主锚点 `snapshotFlow { registry.get(id) }` 最多等 1500ms；未到则先试已注册的 `fallbackAnchorId` 或再等 500ms；仍无则找 `pageTopAnchorId`（已注册或再等 500ms）。
 5. **布局与滚动**：等 2 帧（`withFrameNanos`）后调 `BringIntoViewRequester.bringIntoView()`（`CancellationException` 原样重抛，其余异常捕获并记 `bring_into_view_failed`）。
 6. **高亮与清 token**：设置 `highlightedAnchor` 与 `highlightTimerToken = request.token`，然后 `channel.complete(request.token)`。连主/兜底/页首都拿不到时记 `anchor_not_registered` 并立即 `complete(token)` 清脏请求，不弹技术 Toast。
 - **高亮计时独立协程**（commit `cfff959ecf` 修复 + `SettingRevealHighlightTimerTest` 守护）：`LaunchedEffect(highlightTimerToken)` 单独 `delay(1200L)` 后清空 `highlightedAnchor`（仅当 token 未变），因此步骤 6 的 `complete(token)` 清空 `pending` 导致定位协程重启时，**不会取消正在进行的 1200ms 高亮**；同项再点产生新 token 会重启计时。
-- **行锚点与高亮绘制**（[SettingAnchorRegistry.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingAnchorRegistry.kt)）：`Modifier.settingAnchor(anchorId)` 在 `DisposableEffect` 里向 `LocalSettingAnchorRegistry` 注册/注销 `BringIntoViewRequester`（底层是 Compose `mutableStateMapOf`，`snapshotFlow` 可直接观察；未提供 registry 时安全降级为原 modifier；不写 `testTag`、不改读屏文本）。`CardGroup.item` / 折叠头通过原生 `ListItem.colors` 或 `settingAnchorColors` 消费 `LocalActiveSettingAnchorHighlight`（命中时给 `primaryContainer` 35% 透明度的容器色），不使用自绘 overlay（避免圆角错位）。
+- **行锚点与高亮绘制**（[SettingAnchorRegistry.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingAnchorRegistry.kt)）：`Modifier.settingAnchor(anchorId)` 在 `DisposableEffect` 里向 `LocalSettingAnchorRegistry` 注册/注销 `BringIntoViewRequester`（底层是 Compose `mutableStateMapOf`，`snapshotFlow` 可直接观察；未提供 registry 时安全降级为原 modifier；不写 `testTag`、不改读屏文本）。`CardGroup.item` / 折叠头通过原生 `ListItem.colors` 或 `settingAnchorColors` 消费 `LocalActiveSettingAnchorHighlight`（命中时给 `primaryContainer` 35% 透明度的容器色）。`CardGroup.formItem` 使用相同的原生容器色，保留行自身形状。独立按钮等没有行容器的目标用主题色边框提示，定位不改变控件尺寸。
 
 ## 6. 已知边界（现行仍刻意不做）
 
@@ -156,7 +156,7 @@ ui/pages/setting/
 - 解析与通道/落点：[SettingSearchRevealTest.kt](../../../app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchRevealTest.kt)、[SettingSearchRoundB2Test.kt](../../../app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchRoundB2Test.kt)；
 - 高亮计时不自我取消：[SettingRevealHighlightTimerTest.kt](../../../app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingRevealHighlightTimerTest.kt)；
 - 所有权与覆盖台账：[SettingOwnershipLedgerTest.kt](../../../app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/SettingOwnershipLedgerTest.kt)、[SettingsOwnershipSliceTest.kt](../../../app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/SettingsOwnershipSliceTest.kt)（对账 `SettingOwnershipLedger` 与 `canonicalSettingPageSpecs` 的 `ownershipKey` / `backingFields`）；
-- 真机 Compose 定位与高亮：[SettingSearchRevealDeviceTest.kt](../../../app/src/androidTest/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchRevealDeviceTest.kt)（6 用例，覆盖折叠自动展开、条件子项父开关关闭降级且不改 Switch、同源不重复压栈、1200ms 高亮消退、连点同项重新高亮等；在隔离包 `app.androidrik.rikkahub.nativeverification.debug` 实测 `OK (6 tests)`，测试在 `finally` 恢复原生产 `SettingsStore` 快照）。
+- 真机 Compose 定位与高亮：[SettingSearchRevealDeviceTest.kt](../../../app/src/androidTest/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchRevealDeviceTest.kt)（8 项，含条件行降级、折叠、快速切换、媒体页定位、屏外懒加载和高亮像素检查）。2026-12-31 在隔离包 `app.androidrik.rikkahub.nativeverification.debug` 上与抽屉导航 10 项合跑，全部通过。抽屉测试宿主通过 shell 启动，测试步骤和断言不变。
 
 ## 关联
 

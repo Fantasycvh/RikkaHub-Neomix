@@ -44,6 +44,7 @@ fun rememberSettingRevealHost(
     registry: SettingAnchorRegistry = remember { SettingAnchorRegistry() },
     currentTab: () -> Int? = { null },
     channel: SettingSearchRevealChannel = SettingSearchReveal,
+    prepareAnchor: suspend (String) -> Unit = {},
 ): SettingRevealHostHandle {
     val pending by channel.pending.collectAsStateWithLifecycle()
     val latestSpec by rememberUpdatedState(spec)
@@ -51,6 +52,7 @@ fun rememberSettingRevealHost(
     val latestOnSelectTab by rememberUpdatedState(onSelectTab)
     val latestOnExpandFold by rememberUpdatedState(onExpandFold)
     val latestCurrentTab by rememberUpdatedState(currentTab)
+    val latestPrepareAnchor by rememberUpdatedState(prepareAnchor)
 
     var highlightedAnchor by remember { mutableStateOf<String?>(null) }
     var highlightTimerToken by remember { mutableStateOf<Long?>(null) }
@@ -86,6 +88,8 @@ fun rememberSettingRevealHost(
         decision.toExpandFold?.let { fold -> latestOnExpandFold(fold) }
 
         // 4. 等锚点注册；主锚点超时先看兜底锚点再退页首
+        // Lazy pages need to compose an off-screen target before it can register a requester.
+        if (registry.get(decision.primaryAnchorId) == null) latestPrepareAnchor(decision.primaryAnchorId)
         var landedAnchor = decision.primaryAnchorId
         val primary = withTimeoutOrNull(ANCHOR_WAIT_TIMEOUT_MS) {
             snapshotFlow { registry.get(decision.primaryAnchorId) }.first { it != null }

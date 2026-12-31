@@ -1,6 +1,8 @@
 package app.androidrik.rikkahub.ui.pages.setting.search
 
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
+import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.ui.pages.extensions.extensionsPageSpec
 import app.androidrik.rikkahub.ui.pages.setting.aboutPageSpec
 import app.androidrik.rikkahub.ui.pages.setting.appIdentityPageSpec
@@ -69,7 +71,19 @@ fun buildSettingSearchCatalogEntries(
     taskCenterEnabled: Boolean = true,
 ): List<SettingSearchEntry> = canonicalSpecs
     .flatMap { spec -> spec.items.map { item -> item.toSearchEntry(pageTitle = spec.pageTitleRes) } }
-    .filter { it.target.route != Screen.TaskCenter || taskCenterEnabled }
+    .mapNotNull { entry ->
+        when {
+            taskCenterEnabled -> entry
+            entry.target.route == Screen.TaskCenter -> null
+            // The shared home row changes both its label and action when Task Center is off.
+            entry.id == "home.task_or_schedule" -> entry.copy(
+                title = R.string.setting_page_scheduled_tasks,
+                description = R.string.setting_page_scheduled_tasks_desc,
+                keywords = SettingSearchKeywordData.KW_HOME_SCHEDULE,
+            )
+            else -> entry
+        }
+    }
 
 object SettingSearchCatalog {
     /** 已纳入目录的 canonical 路由集合。 */
@@ -83,6 +97,17 @@ object SettingSearchCatalog {
         buildSettingSearchCatalogEntries(canonicalSettingPageSpecs)
     }
 
+    private val itemsById by lazy { canonicalSettingPageSpecs.flatMap { it.items }.associateBy { it.id } }
+
+    internal fun hiddenParentTitle(id: String, settings: Settings): Int? {
+        val item = itemsById[id] ?: return null
+        return item.parentSwitchTitle?.takeUnless { item.visibleWhen(settings) }
+    }
+
+    private val scheduledEntries by lazy {
+        buildSettingSearchCatalogEntries(canonicalSettingPageSpecs, taskCenterEnabled = false)
+    }
+
     fun entriesFor(taskCenterEnabled: Boolean): List<SettingSearchEntry> =
-        if (taskCenterEnabled) entries else entries.filter { it.target.route != Screen.TaskCenter }
+        if (taskCenterEnabled) entries else scheduledEntries
 }

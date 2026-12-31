@@ -475,7 +475,9 @@ val settingMemoryPageSpec: SettingPageSpec by lazy(LazyThreadSafetyMode.SYNCHRON
             SettingItemSpec(
                         id = "memory.consolidation_reasoning",
                         title = R.string.setting_model_page_memory_consolidation_reasoning,
-                        target = SettingDestination(route = Screen.SettingMemory, foldId = null, anchorId = "memory.consolidation_reasoning", fallbackAnchorId = "SettingMemory.top"),
+                        target = SettingDestination(route = Screen.SettingMemory, foldId = null, anchorId = "memory.consolidation_reasoning", fallbackAnchorId = "memory.consolidation_model"),
+                        visibleWhen = { it.memoryConsolidationModelId != null },
+                        parentSwitchTitle = R.string.setting_model_page_memory_consolidation_model,
                         backingFields = setOf("Settings.memoryConsolidationReasoningLevel"),
                         keywords = emptyList(),
                         ownershipKey = "memory.consolidation_reasoning",

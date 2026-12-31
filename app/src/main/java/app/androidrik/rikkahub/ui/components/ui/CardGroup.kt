@@ -327,9 +327,10 @@ private fun CardGroupFormItem(
 ) {
     val spacing = LocalAppSkin.current.skin.spacing
     Surface(
-        modifier = (if (item.anchorId != null) item.modifier.settingAnchor(item.anchorId) else item.modifier).fillMaxWidth(),
+        modifier = (if (item.anchorId != null) item.modifier.settingAnchor(item.anchorId, drawHighlight = false) else item.modifier).fillMaxWidth(),
         shape = if (flat) cardGroupItemShape(index, count) else RoundedCornerShape(0.dp),
-        color = if (flat) groupRowColor() else Color.Transparent,
+        color = item.anchorId?.let { settingAnchorColors(it)?.containerColor }
+            ?: if (flat) groupRowColor() else Color.Transparent,
     ) {
         Column(
             modifier = Modifier.padding(horizontal = spacing.formHorizontalDp.dp, vertical = spacing.formVerticalDp.dp),
@@ -442,7 +443,7 @@ private fun CardGroupListItem(
         headlineContent = if (head != null) {
             { Text(head.title) }
         } else item.headlineContent ?: {},
-        modifier = (if (item.anchorId != null) item.modifier.settingAnchor(item.anchorId) else item.modifier)
+        modifier = (if (item.anchorId != null) item.modifier.settingAnchor(item.anchorId, drawHighlight = false) else item.modifier)
             .fillMaxWidth()
             .clip(RoundedCornerShape(topStart = topCorner, topEnd = topCorner, bottomStart = bottomCorner, bottomEnd = bottomCorner))
             .then(if (headStateDescription != null) Modifier.semantics { stateDescription = headStateDescription } else Modifier)

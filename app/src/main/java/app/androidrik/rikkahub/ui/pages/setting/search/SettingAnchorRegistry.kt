@@ -12,6 +12,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.border
+import androidx.compose.ui.unit.dp
 
 /**
  * SPEC IA-RoundA §5.3：页内锚点注册表（CompositionLocal 传递，不污染 testTag 或读屏文本）。
@@ -42,14 +44,18 @@ val LocalActiveSettingAnchorHighlight = compositionLocalOf<String?> { null }
 
 /** 把真实 `CardGroup.item` 行注册为定位锚点；页面未提供 registry 时安全降级为空 modifier。 */
 @Composable
-fun Modifier.settingAnchor(anchorId: String): Modifier {
+fun Modifier.settingAnchor(anchorId: String, drawHighlight: Boolean = true): Modifier {
     val registry = LocalSettingAnchorRegistry.current ?: return this
     val requester = remember(anchorId) { BringIntoViewRequester() }
     DisposableEffect(registry, anchorId, requester) {
         registry.register(anchorId, requester)
         onDispose { registry.unregister(anchorId, requester) }
     }
-    return this.bringIntoViewRequester(requester)
+    val anchored = this.bringIntoViewRequester(requester)
+    // CardGroup rows use native surface colors. Standalone controls need a visible
+    // outline even when they paint their own background. No extra layout or semantics.
+    if (!drawHighlight || LocalActiveSettingAnchorHighlight.current != anchorId) return anchored
+    return anchored.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium)
 }
 
 /** 原生 `ListItem.colors` 高亮通道：命中活动高亮锚点返回 primaryContainer 半透明色，否则返回 null。 */

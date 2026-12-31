@@ -1,5 +1,8 @@
 package app.androidrik.rikkahub.ui.pages.setting.search
 
+import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.ui.theme.LocalAppSkin
+import app.androidrik.rikkahub.ui.theme.chatInputFloatingPill
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,8 +76,9 @@ fun SettingGlobalSearchPage() {
     var query by remember { mutableStateOf("") }
 
     // 索引与本地化文本按语言/开关预解析一次，输入 query 时直接匹配缓存快照
-    val taskCenterEnabled = LocalSettings.current.taskCenterEnabled
-    val activeLanguagePackId = LocalSettings.current.activeLanguagePackId
+    val settings = LocalSettings.current
+    val taskCenterEnabled = settings.taskCenterEnabled
+    val activeLanguagePackId = settings.activeLanguagePackId
     val searchPreparer = remember { SettingSearchPreparer() }
     val preparedEntries = remember(configuration, resources, taskCenterEnabled, activeLanguagePackId, searchPreparer) {
         searchPreparer.prepare(
@@ -198,7 +202,8 @@ fun SettingGlobalSearchPage() {
                                 val sectionText = hit.entry.section?.let { stringResource(it) }
                                 // 「主题 / 主题」这种页面名等于条目名的面包屑是噪声，直接省掉
                                 val breadcrumb = formatSettingSearchBreadcrumb(pageText, titleText, sectionText)
-                                if (breadcrumb.isNotEmpty() || hit.matchedInDescription) {
+                                val parentHint = settingSearchParentHint(hit.entry, settings)
+                                if (breadcrumb.isNotEmpty() || parentHint != null || hit.matchedInDescription) {
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         if (breadcrumb.isNotEmpty()) {
                                             Text(
@@ -206,6 +211,9 @@ fun SettingGlobalSearchPage() {
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
+                                        }
+                                        if (parentHint != null) {
+                                            Text(parentHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                         }
                                         if (hit.matchedInDescription) {
                                             hit.entry.description?.let { desc ->
@@ -322,4 +330,20 @@ private fun NoResultHint(query: String, modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+/** A prerequisite may be a switch, a selected model, or a mode. Never toggle it from search. */
+@Composable
+internal fun settingSearchParentHint(entry: SettingSearchEntry, settings: Settings): String? {
+    val effective = if (entry.id == "interaction.chat_input_icon_fade") {
+        val pill = LocalAppSkin.current.skin.chatInputFloatingPill(settings.displaySetting)
+        settings.copy(displaySetting = settings.displaySetting.copy(chatInputFloatingPill = pill))
+    } else settings
+    val parent = SettingSearchCatalog.hiddenParentTitle(entry.id, effective) ?: return null
+    val hint = if (parent == R.string.setting_page_dynamic_color) {
+        R.string.setting_global_search_disable_first
+    } else {
+        R.string.setting_global_search_configure_first
+    }
+    return stringResource(hint, stringResource(parent))
 }

@@ -58,8 +58,10 @@ val interactionPageSpec: SettingPageSpec by lazy(LazyThreadSafetyMode.SYNCHRONIZ
                     route = Screen.SettingAppearanceInteraction,
                     foldId = "ui_glass",
                     anchorId = "interaction.chat_input_icon_fade",
-                    fallbackAnchorId = "ui_glass",
+                    fallbackAnchorId = "interaction.chat_input_pill",
                 ),
+                visibleWhen = { it.displaySetting.chatInputFloatingPill },
+                parentSwitchTitle = R.string.setting_display_page_chat_input_pill_title,
             ),
             SettingItemSpec(
                 id = "interaction.glass_theme",

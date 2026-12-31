@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.pages.setting
 
+import app.androidrik.rikkahub.ui.pages.setting.search.settingSearchParentHint
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -272,7 +273,8 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                                             val pageText = stringResource(hit.entry.pageTitle)
                                             val sectionText = hit.entry.section?.let { stringResource(it) }
                                             val breadcrumb = formatSettingSearchBreadcrumb(pageText, titleText, sectionText)
-                                            if (breadcrumb.isNotEmpty() || hit.matchedInDescription) {
+                                            val parentHint = settingSearchParentHint(hit.entry, settings)
+                                            if (breadcrumb.isNotEmpty() || parentHint != null || hit.matchedInDescription) {
                                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                     if (breadcrumb.isNotEmpty()) {
                                                         Text(
@@ -280,6 +282,9 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                                                             style = MaterialTheme.typography.bodySmall,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         )
+                                                    }
+                                                    if (parentHint != null) {
+                                                        Text(parentHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                                     }
                                                     if (hit.matchedInDescription) {
                                                         hit.entry.description?.let { desc ->

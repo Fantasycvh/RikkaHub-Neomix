@@ -53,9 +53,10 @@ val themePageSpec: SettingPageSpec by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
                 target = SettingDestination(
                     route = Screen.SettingTheme,
                     anchorId = "theme.preset_list",
-                    fallbackAnchorId = "SettingTheme.top",
+                    fallbackAnchorId = "theme.dynamic_color",
                 ),
                 visibleWhen = { !it.dynamicColor },
+                parentSwitchTitle = R.string.setting_page_dynamic_color,
             ),
             SettingItemSpec(
                 id = "theme.import_theme",
@@ -64,8 +65,10 @@ val themePageSpec: SettingPageSpec by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
                 target = SettingDestination(
                     route = Screen.SettingTheme,
                     anchorId = "theme.import_theme",
-                    fallbackAnchorId = "SettingTheme.top",
+                    fallbackAnchorId = "theme.dynamic_color",
                 ),
+                visibleWhen = { !it.dynamicColor },
+                parentSwitchTitle = R.string.setting_page_dynamic_color,
             ),
             SettingItemSpec(
                 id = "theme.add_theme",
@@ -74,8 +77,10 @@ val themePageSpec: SettingPageSpec by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
                 target = SettingDestination(
                     route = Screen.SettingTheme,
                     anchorId = "theme.add_theme",
-                    fallbackAnchorId = "SettingTheme.top",
+                    fallbackAnchorId = "theme.dynamic_color",
                 ),
+                visibleWhen = { !it.dynamicColor },
+                parentSwitchTitle = R.string.setting_page_dynamic_color,
             ),
         ),
     )

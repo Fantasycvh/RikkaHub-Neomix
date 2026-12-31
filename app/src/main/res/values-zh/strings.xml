@@ -2831,6 +2831,8 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_tts_page_default_playback_speed_description">在本地应用于所有 TTS 提供商，不改变其语音合成设置。</string>
   <string name="theme_name_claude">Claude</string>
   <!-- 设置页全局搜索 -->
+  <string name="setting_global_search_configure_first">请先设置「%1$s」</string>
+  <string name="setting_global_search_disable_first">请先关闭「%1$s」</string>
   <string name="setting_global_search_title">搜索设置</string>
   <string name="setting_global_search_hint">搜索设置项、功能或名称</string>
   <string name="setting_global_search_clear">清除</string>

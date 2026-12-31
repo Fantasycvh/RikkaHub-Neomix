@@ -280,7 +280,9 @@ object SettingOwnershipLedger {
             fields = setOf("Settings.memoryExtraction.reusePromptCache"), parent = "memory.extraction_enabled",
         ),
         g("memory.consolidation_model", "SettingMemory", fields = setOf("Settings.memoryConsolidationModelId")),
-        g("memory.consolidation_reasoning", "SettingMemory", fields = setOf("Settings.memoryConsolidationReasoningLevel")),
+        g("memory.consolidation_reasoning", "SettingMemory",
+            fields = setOf("Settings.memoryConsolidationReasoningLevel"), fallback = "memory.consolidation_model",
+        ),
         g("memory.consolidation_prompt", "SettingMemory", fold = "memory.dream_prompt", fields = setOf("Settings.memoryConsolidationPrompt")),
         // MemoryConsolidationBudgetSettingsCard 的 9 个预算参数
         g("memory.budget_auto_max_steps", "SettingMemory", fold = "memory.consolidation_budget", fields = setOf("Settings.memoryConsolidationBudget.autoMaxSteps")),

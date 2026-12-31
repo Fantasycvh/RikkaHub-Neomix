@@ -26,6 +26,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -264,6 +270,75 @@ class SettingSearchRevealDeviceTest {
         compose.onNodeWithTag("parent_switch")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, androidx.compose.ui.state.ToggleableState.Off))
         compose.onNodeWithText("PARENT_ROW").assertIsDisplayed()
+    }
+
+    @Test
+    fun formAndStandaloneAnchorsPaintOnlyWhileSelected() {
+        val active = mutableStateOf<String?>(null)
+        val registry = SettingAnchorRegistry()
+        setContentOnHost {
+            RikkahubTheme(ColorMode.LIGHT) {
+                CompositionLocalProvider(
+                    LocalSettingAnchorRegistry provides registry,
+                    LocalActiveSettingAnchorHighlight provides active.value,
+                ) {
+                    Column {
+                        CardGroup {
+                            formItem(anchorId = "form") {
+                                Spacer(Modifier.testTag("form").fillMaxWidth().height(64.dp))
+                            }
+                        }
+                        Spacer(
+                            Modifier.testTag("standalone").fillMaxWidth().height(64.dp)
+                                .settingAnchor("standalone").background(Color.White),
+                        )
+                    }
+                }
+            }
+        }
+        fun sample(tag: String): Color {
+            val pixels = compose.onNodeWithTag(tag, useUnmergedTree = true).captureToImage().toPixelMap()
+            val x = if (tag == "form") pixels.width / 2 else 1
+            return pixels[x, pixels.height / 2]
+        }
+        val initial = listOf(sample("form"), sample("standalone"))
+        compose.runOnIdle { active.value = "form" }
+        assertNotEquals(initial[0], sample("form"))
+        assertEquals(initial[1], sample("standalone"))
+        compose.runOnIdle { active.value = "standalone" }
+        assertEquals(initial[0], sample("form"))
+        assertNotEquals(initial[1], sample("standalone"))
+        compose.runOnIdle { active.value = null }
+        assertEquals(initial[1], sample("standalone"))
+    }
+
+    @Test
+    fun offscreenAnchorIsComposedBeforeWaitingForRegistration() {
+        val spec = twoRowSpec()
+        val channel = SettingSearchRevealChannel()
+        val registry = SettingAnchorRegistry()
+        val child = spec.items[1].target
+        setContentOnHost {
+            val state = rememberLazyListState()
+            val handle = rememberSettingRevealHost(
+                spec = spec,
+                settings = Settings(displaySetting = DisplaySetting(pasteLongTextAsFile = true)),
+                onSelectTab = {}, onExpandFold = {}, registry = registry, channel = channel,
+                prepareAnchor = { if (it == child.anchorId) state.scrollToItem(20) },
+            )
+            CompositionLocalProvider(LocalSettingAnchorRegistry provides handle.registry) {
+                LazyColumn(Modifier.height(200.dp), state = state) {
+                    items(20) { Spacer(Modifier.height(100.dp)) }
+                    item { Text("OFFSCREEN_CHILD", modifier = Modifier.settingAnchor(child.anchorId)) }
+                }
+            }
+        }
+        compose.runOnIdle {
+            assertNull(registry.get(child.anchorId))
+            channel.request(child)
+        }
+        compose.waitUntil(5_000) { channel.pending.value == null }
+        compose.onNodeWithText("OFFSCREEN_CHILD").assertIsDisplayed()
     }
 
     @Test

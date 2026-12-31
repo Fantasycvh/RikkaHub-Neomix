@@ -190,7 +190,9 @@ object SettingSearchKeywordData {
     val KW_B5_HOME_SEARCH_SERVICE: List<String> = listOf("联网搜索", "web search", "搜索服务", "联网")
     val KW_B5_HOME_KB: List<String> = listOf("知识库", "rag", "knowledge base", "向量")
     val KW_B5_HOME_EXTENSIONS: List<String> = listOf("扩展", "extensions", "kuozhan")
-    val KW_B5_HOME_TASK_OR_SCHEDULE: List<String> = listOf("定时任务", "周期任务", "自动运行", "cron", "scheduled", "dingshi", "任务中心", "后台任务", "agent run", "task center", "renwu")
+    val KW_HOME_SCHEDULE: List<String> = listOf("定时任务", "周期任务", "自动运行", "cron", "scheduled", "dingshi")
+    val KW_B5_HOME_TASK_OR_SCHEDULE: List<String> = KW_HOME_SCHEDULE +
+        listOf("任务中心", "后台任务", "agent run", "task center", "renwu")
     val KW_B5_HOME_BACKUP: List<String> = listOf("备份", "backup", "导出", "导入", "还原")
     val KW_B5_INTERACTION_PAGE_OVERVIEW: List<String> = listOf("交互", "玻璃", "圆环", "主壳", "interaction", "glass", "hub ring", "shell")
     val KW_B5_INTERACTION_BLUR_EFFECT: List<String> = listOf()
