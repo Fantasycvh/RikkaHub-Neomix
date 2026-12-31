@@ -87,7 +87,7 @@ internal suspend fun buildConversationMarkdown(
         // 消息时间戳（#2368）：全角色生效，同一份三级决议的 config
         val timestamp = resolveExportMessageTimestamp(message, resolvedConfig)
         val roleLine = StringBuilder(role)
-        if (message.role == MessageRole.ASSISTANT && message.groupSpeakerId != null) {
+        if (message.semanticRole == MessageRole.ASSISTANT && message.groupSpeakerId != null) {
             roleLine.append(" · ").append(markdownExportLabel(message.groupSpeakerName ?: "群成员"))
         }
         if (label.isNotBlank()) {
@@ -127,15 +127,7 @@ internal suspend fun buildConversationMarkdown(
                     appendMarkdownAttachment(sb, label = "Audio", url = part.url)
                 }
 
-                is UIMessagePart.Notice -> {
-                    val noticeLines = part.text.lines()
-                        .map { markdownExportLabel(it.trim()) }
-                        .filter { it.isNotEmpty() }
-                    if (noticeLines.isNotEmpty()) {
-                        noticeLines.forEach { sb.append("> *").append(it).appendLine('*') }
-                        sb.appendLine()
-                    }
-                }
+                is UIMessagePart.Notice -> sb.appendNoticeQuote(part.text)
 
                 is UIMessagePart.ServerTool -> {
                     sb.append("**Tool**: `").append(part.toolName).appendLine('`')
@@ -170,10 +162,7 @@ internal suspend fun buildConversationMarkdown(
                                     sb.appendLine(markdownCodeFence(outputPart.text, "text"))
                                 }
 
-                                is UIMessagePart.Notice -> {
-                                    sb.appendReasoningQuote(outputPart.text)
-                                    sb.appendLine()
-                                }
+                                is UIMessagePart.Notice -> sb.appendNoticeQuote(outputPart.text)
 
                                 is UIMessagePart.Reasoning -> {
                                     sb.appendReasoningQuote(outputPart.reasoning)
@@ -216,6 +205,18 @@ internal suspend fun buildConversationMarkdown(
     }
 
     return sb.toString()
+}
+
+// Keep simple notices compact. Fence literal output when quoting would change its layout or markup.
+private fun StringBuilder.appendNoticeQuote(text: String) {
+    if (text.isBlank()) return
+    val lines = text.lines()
+    if (lines.any { it.isBlank() || it != it.trim() || it.any { ch -> ch in "`*_[]~|&\\$=" } }) {
+        appendLine(markdownCodeFence(text, "text"))
+    } else {
+        lines.forEach { append("> *").append(markdownExportLabel(it)).appendLine('*') }
+    }
+    appendLine()
 }
 
 private fun StringBuilder.appendReasoningQuote(reasoning: String): Boolean {

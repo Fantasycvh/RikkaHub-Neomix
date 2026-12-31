@@ -678,9 +678,12 @@ class ExportHtmlTest {
     @Test
     fun `notice only message is not dropped from html export`() = runBlocking {
         // 不静默丢弃：Notice-only 消息（外部任务结果）必须完整进入 HTML 导出
+        val output = "external task result\n    value = **literal**\n\n[src]: https://example.org\n<status> & done"
         val notice = UIMessage(
-            role = MessageRole.SYSTEM,
-            parts = listOf(UIMessagePart.Notice("event-1", "external task result")),
+            role = MessageRole.ASSISTANT,
+            groupSpeakerId = Uuid.random(),
+            groupSpeakerName = "STALE_SPEAKER",
+            parts = listOf(UIMessagePart.Notice("event-1", output)),
         )
         val conv = Conversation(
             assistantId = Uuid.random(),
@@ -700,6 +703,9 @@ class ExportHtmlTest {
             ),
             chartLabels = ChartWebLabels("en", "Chart", "Table", "Series", "Unavailable", "Saved data") { "Series $it" },
         )
-        assertTrue(html, html.contains("external task result"))
+        val card = org.jsoup.Jsoup.parse(html).select(".message.system .notice").single()
+        assertFalse(html.contains("STALE_SPEAKER"))
+        assertEquals(output, card.wholeText())
+        assertTrue(card.children().isEmpty())
     }
 }

@@ -274,7 +274,7 @@ h1 { font-size: 1.5em; margin-bottom: 4px; }
 .message.system .role { color: #5e35b1; }
 .tool { background: #fafafa; border: 1px solid #e5e5e5; border-radius: 6px; padding: 8px 12px; margin: 8px 0; }
 .tool-name { font-weight: 600; font-family: ui-monospace, monospace; font-size: 0.9em; }
-.notice { background: #eef4ff; border: 1px solid #d0e0fc; border-radius: 6px; padding: 8px 12px; margin: 8px 0; color: #264178; }
+.notice { white-space: pre-wrap; overflow-wrap: anywhere; background: #eef4ff; border: 1px solid #d0e0fc; border-radius: 6px; padding: 8px 12px; margin: 8px 0; color: #264178; }
 .attachment { background: #f4f4f6; border: 1px solid #e0e0e6; border-radius: 6px; padding: 6px 10px; margin: 6px 0; font-size: 0.9em; }
 details { margin: 8px 0; background: #fff8e1; border-radius: 6px; padding: 8px 12px; }
 summary { cursor: pointer; font-weight: 600; color: #b26a00; }
@@ -349,7 +349,7 @@ internal suspend fun buildConversationHtmlDocument(
         ).label
         val timestamp = resolveExportMessageTimestamp(message, resolvedConfig)
         bodySb.append("<div class=\"role\">").append(roleLabel)
-            .append(if (message.role == MessageRole.ASSISTANT && message.groupSpeakerId != null) " · " + (message.groupSpeakerName ?: "群成员").escapeHtml() else "")
+            .append(if (message.semanticRole == MessageRole.ASSISTANT && message.groupSpeakerId != null) " · " + (message.groupSpeakerName ?: "群成员").escapeHtml() else "")
         if (label.isNotBlank()) {
             bodySb.append("<span class=\"model-label\">").append(label.escapeHtml()).append("</span>")
         }
@@ -370,13 +370,7 @@ internal suspend fun buildConversationHtmlDocument(
                     bodySb.append('\n')
                 }
 
-                is UIMessagePart.Notice -> {
-                    if (part.text.isNotBlank()) {
-                        bodySb.append("<div class=\"notice\">")
-                            .append(generateMarkdownHtml(part.text, allowFootnotes = false))
-                            .append("</div>\n")
-                    }
-                }
+                is UIMessagePart.Notice -> bodySb.appendNotice(part.text)
 
                 is UIMessagePart.Image -> {
                     encodeImage(part)?.let { enc ->
@@ -440,10 +434,7 @@ internal suspend fun buildConversationHtmlDocument(
                                     bodySb.append("<pre>").append(outputPart.text.escapeHtml()).append("</pre>\n")
                                 }
 
-                                is UIMessagePart.Notice -> {
-                                    bodySb.append("<div class=\"notice\">").append(generateMarkdownHtml(outputPart.text))
-                                        .append("</div>\n")
-                                }
+                                is UIMessagePart.Notice -> bodySb.appendNotice(outputPart.text)
 
                                 is UIMessagePart.Reasoning -> {
                                     bodySb.append(generateMarkdownHtml(outputPart.reasoning)).append('\n')
@@ -515,6 +506,11 @@ internal suspend fun buildConversationHtmlDocument(
         }
         append("</body>\n</html>")
     }
+}
+
+// Task output is literal text in chat. Do not interpret terminal output as Markdown or HTML.
+private fun StringBuilder.appendNotice(text: String) {
+    if (text.isNotBlank()) append("<div class=\"notice\">").append(text.escapeHtml()).append("</div>\n")
 }
 
 internal suspend fun exportToHtml(

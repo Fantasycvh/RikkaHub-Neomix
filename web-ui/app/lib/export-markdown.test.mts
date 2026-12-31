@@ -136,7 +136,19 @@ const boundaryMessage: MessageDto = {
   ],
 };
 const boundary = convertMessageToMarkdown(boundaryMessage, true);
-check("Indented notice is not a code block after trim", boundary.includes("> *&lt;script>*"), true);
+check("缩进通知保留在纯文本围栏内", boundary.includes("```text\n    <script>\n```\n"), true);
+const output = "external task result\n    value = **literal**\n\n```\n<status> & done";
+const noticeOnly: MessageDto = {
+  ...sampleMessage,
+  role: "USER",
+  parts: [{ type: "text", text: " " }, { type: "notice", eventId: "event", text: output }],
+};
+const noticeMd = convertConversationToMarkdown({
+  ...convDto,
+  messages: [{ id: "notice", selectIndex: 0, messages: [noticeOnly] }],
+}, false);
+check("兼容载体通知按系统消息导出", noticeMd.includes("## SYSTEM\n\n"), true);
+check("终端输出保留空行、缩进和内嵌围栏", noticeMd.includes("````text\n" + output + "\n````"), true);
 check("思考中的裸标签保持字面含义", boundary.includes("&lt;i> &lt;s> &lt;script> &lt;style>"), true);
 check("保护行内示例，按原长度补齐围栏", boundary.includes("`<script>`\n\n````html\n<style>\n```\n````\n\n"), true);
 check("注释及折叠块不跨越消息", boundary.includes("&lt;!-- interrupted") && boundary.includes("</details>\n\n~~~~js"), true);

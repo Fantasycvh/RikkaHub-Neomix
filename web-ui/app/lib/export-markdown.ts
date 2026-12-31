@@ -112,17 +112,14 @@ function appendAttachmentOrNoticePart(
     return true;
   }
   if (part.type === "notice" && part.text.trim()) {
-    const noticeLines = part.text
-      .replace(/\r\n?/g, "\n")
-      .split("\n")
-      .map((line) => exportLabel(line.trim()))
-      .filter(Boolean);
-    if (noticeLines.length > 0) {
-      for (const line of noticeLines) {
-        lines.push(`> *${line}*`);
-      }
-      if (!inToolOutput) lines.push("");
+    // Match Android: preserve literal output when Markdown quoting would change it.
+    const noticeLines = part.text.split(/\r\n?|\n/);
+    if (noticeLines.some((line) => !line || line !== line.trim() || /[`*_\[\]~|&\\$=]/.test(line))) {
+      lines.push(markdownCodeFence(part.text, "text"));
+    } else {
+      for (const line of noticeLines) lines.push(`> *${exportLabel(line)}*`);
     }
+    if (!inToolOutput) lines.push("");
     return true;
   }
   return false;
@@ -195,8 +192,13 @@ export function convertConversationToMarkdown(
     const message = node.messages[node.selectIndex] ?? node.messages[0];
     if (!message) continue;
 
-    const roleLabel =
-      message.role === "USER"
+    const isNotice =
+      message.annotations?.some((a) => a.type === "external_notice" || a.type === "subagent_notice") ||
+      (message.parts.some((part) => part.type === "notice") &&
+        message.parts.every((part) => part.type === "notice" || (part.type === "text" && !part.text.trim())));
+    const roleLabel = isNotice
+      ? "## SYSTEM"
+      : message.role === "USER"
         ? "## User"
         : message.role === "ASSISTANT"
           ? "## Assistant"
