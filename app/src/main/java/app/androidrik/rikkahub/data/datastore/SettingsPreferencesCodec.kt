@@ -165,6 +165,7 @@ internal fun SettingsStore.Companion.encodeSettingsFields(
         preferences[CONTEXT_LENGTH_OVERRIDE] = it
     } ?: preferences.remove(CONTEXT_LENGTH_OVERRIDE)
     preferences[AUTO_COMPRESS_ENABLED] = settings.autoCompressEnabled
+    preferences[DOCUMENT_ON_DEMAND_READ] = settings.documentOnDemandRead
     preferences[CONTEXT_IMAGE_LIMIT] = settings.contextImageLimit
     preferences[LOOP_GUARD_SENSITIVITY] = settings.loopGuardSensitivity
     preferences[LOOP_GUARD_ENABLED] = settings.loopGuardEnabled
@@ -434,6 +435,7 @@ internal fun SettingsStore.Companion.decodePreferenceFields(preferences: Prefere
         ),
         contextLengthOverride = preferences[CONTEXT_LENGTH_OVERRIDE],
         autoCompressEnabled = preferences[AUTO_COMPRESS_ENABLED] ?: false,
+        documentOnDemandRead = preferences[DOCUMENT_ON_DEMAND_READ] ?: true,
         contextImageLimit = (preferences[CONTEXT_IMAGE_LIMIT] ?: DEFAULT_CONTEXT_IMAGE_LIMIT)
             .coerceIn(0, 500),
         loopGuardSensitivity = preferences[LOOP_GUARD_SENSITIVITY]

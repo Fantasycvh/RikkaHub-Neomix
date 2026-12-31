@@ -420,6 +420,7 @@ class SettingsStore(
 
         // 自动压缩（超过阈值时把早期历史摘要为检查点，design-auto-compaction Phase 2）
         val AUTO_COMPRESS_ENABLED = booleanPreferencesKey("auto_compress_enabled")
+        val DOCUMENT_ON_DEMAND_READ = booleanPreferencesKey("document_on_demand_read")
         // peer ⑤ Tier 1 可配置化：护栏与预算（写死常量的可配置化）
         val LOOP_GUARD_SENSITIVITY = stringPreferencesKey("loop_guard_sensitivity")
         val LOOP_GUARD_ENABLED = booleanPreferencesKey("loop_guard_enabled")

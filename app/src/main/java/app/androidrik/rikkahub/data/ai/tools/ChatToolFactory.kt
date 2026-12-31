@@ -501,7 +501,7 @@ class ChatToolFactory(
         // 已加入 CORE_EAGER_LOCAL_TOOL_NAMES，避免被 OPTIONAL_LOCAL 折叠成 search_tools 后模型找不到。
         val documentReader = attachmentDocumentReader
         if (documentReader != null && documents.isNotEmpty() &&
-            app.androidrik.ai.provider.ModelAbility.TOOL in model.abilities
+            shouldOfferDocumentReadTool(settings, model)
         ) {
             val documentTools = createDocumentTools(documents) { document -> documentReader.read(document) }
             if (documentTools.isNotEmpty()) {

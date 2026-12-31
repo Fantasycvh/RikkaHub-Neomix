@@ -7,7 +7,13 @@ import app.androidrik.ai.ui.DocumentMetadata
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.metadataAs
+import android.app.Application
+import app.androidrik.ai.provider.Model
+import app.androidrik.rikkahub.data.ai.transformers.TransformerContext
 import app.androidrik.rikkahub.data.ai.transformers.buildDocumentPrompt
+import app.androidrik.rikkahub.data.ai.transformers.shouldAllowDocumentPreview
+import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.files.DocumentContent
 import app.androidrik.rikkahub.data.files.shortId
 import org.junit.Assert.assertEquals
@@ -154,6 +160,62 @@ class DocumentToolsTest {
         val full = buildDocumentPrompt(long, content, path = null, canReadMore = false)
         assertTrue(longText in full)
         assertFalse(READ_DOCUMENT_TOOL in full)
+    }
+
+    @Test
+    fun `on-demand read setting gates both tool offering and long document preview`() {
+        val content = DocumentContent.Text(longText)
+        val modelWithTools = Model().let { base ->
+            base.copy(abilities = base.abilities + app.androidrik.ai.provider.ModelAbility.TOOL)
+        }
+
+        for (canReadDocumentsInCtx in listOf(false, true)) {
+            val enabledSettings = Settings(documentOnDemandRead = true)
+            val disabledSettings = Settings(documentOnDemandRead = false)
+
+            // 开启开关：模型支持工具时提供 read_document，转换器在带工具时只附预览
+            if (canReadDocumentsInCtx) {
+                assertTrue(shouldOfferDocumentReadTool(enabledSettings, modelWithTools))
+            }
+            val enabledCtx = TransformerContext(
+                context = Application(),
+                model = modelWithTools,
+                assistant = Assistant(),
+                settings = enabledSettings,
+                canReadDocuments = canReadDocumentsInCtx,
+            )
+            assertEquals(canReadDocumentsInCtx, shouldAllowDocumentPreview(enabledCtx))
+            val enabledPrompt = buildDocumentPrompt(
+                long, content, path = null, canReadMore = shouldAllowDocumentPreview(enabledCtx),
+            )
+            if (canReadDocumentsInCtx) {
+                assertTrue(READ_DOCUMENT_TOOL in enabledPrompt)
+                assertTrue(longText !in enabledPrompt)
+            } else {
+                assertTrue(longText in enabledPrompt)
+            }
+
+            // 关闭开关：一律不注册 read_document 工具，即使 ctx.canReadDocuments 为真也不裁剪成长预览
+            assertFalse(shouldOfferDocumentReadTool(disabledSettings, modelWithTools))
+            val disabledCtx = TransformerContext(
+                context = Application(),
+                model = modelWithTools,
+                assistant = Assistant(),
+                settings = disabledSettings,
+                canReadDocuments = canReadDocumentsInCtx,
+            )
+            assertFalse(shouldAllowDocumentPreview(disabledCtx))
+            val disabledPrompt = buildDocumentPrompt(
+                long, content, path = null, canReadMore = shouldAllowDocumentPreview(disabledCtx),
+            )
+            assertTrue(longText in disabledPrompt)
+            assertFalse(READ_DOCUMENT_TOOL in disabledPrompt)
+        }
+
+        val noToolModel = Model()
+        if (app.androidrik.ai.provider.ModelAbility.TOOL !in noToolModel.abilities) {
+            assertFalse(shouldOfferDocumentReadTool(Settings(documentOnDemandRead = true), noToolModel))
+        }
     }
 
     @Test

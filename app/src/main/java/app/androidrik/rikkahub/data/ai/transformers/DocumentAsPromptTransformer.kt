@@ -43,7 +43,7 @@ object DocumentAsPromptTransformer : InputMessageTransformer {
                         document = document,
                         content = readerProvider().read(document),
                         path = resolveWorkspacePath(document),
-                        canReadMore = ctx.canReadDocuments,
+                        canReadMore = shouldAllowDocumentPreview(ctx),
                     )
                 )
             }
@@ -67,6 +67,10 @@ object DocumentAsPromptTransformer : InputMessageTransformer {
             is DocumentContent.Unreadable -> content.reason
         }
 }
+
+/** 长附件是否只附预览：请求带 `read_document` 工具且全局「长文档按需读取」开关开启（issue #2517）。 */
+internal fun shouldAllowDocumentPreview(ctx: TransformerContext): Boolean =
+    ctx.canReadDocuments && ctx.settings.documentOnDemandRead
 
 internal fun buildDocumentPrompt(
     document: UIMessagePart.Document,

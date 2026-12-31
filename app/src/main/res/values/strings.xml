@@ -1532,6 +1532,8 @@
   <string name="setting_model_page_auto_compress">Auto Compression</string>
   <string name="setting_model_page_auto_compress_enable">Enable</string>
   <string name="setting_model_page_auto_compress_enable_desc">When context usage passes the threshold, earlier history is summarized to free space</string>
+  <string name="setting_model_page_document_on_demand_read">Read long documents on demand</string>
+  <string name="setting_model_page_document_on_demand_read_desc">When on, attachments over 20,000 characters are sent as a short preview and the model can read the rest with the read_document tool. Turn off to include the full text directly.</string>
   <string name="setting_model_page_auto_compress_threshold">Trigger threshold</string>
   <string name="setting_model_page_auto_compress_retain">Keep recent %</string>
   <string name="setting_model_page_auto_compress_target">Summary target tokens</string>

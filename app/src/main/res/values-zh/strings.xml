@@ -1574,6 +1574,8 @@
   <string name="setting_model_page_auto_compress">自动压缩</string>
   <string name="setting_model_page_auto_compress_enable">启用</string>
   <string name="setting_model_page_auto_compress_enable_desc">上下文占用超过阈值时，自动把较早的历史摘要化以腾出空间</string>
+  <string name="setting_model_page_document_on_demand_read">长文档按需读取</string>
+  <string name="setting_model_page_document_on_demand_read_desc">开启后，超过 2 万字符的附件仅随消息附预览，模型可用 read_document 工具按需读取其余部分；关闭则直接内联全文（仍受上下文长度预算限制）。</string>
   <string name="setting_model_page_auto_compress_threshold">触发阈值</string>
   <string name="setting_model_page_auto_compress_retain">保留最近对话比例</string>
   <string name="setting_model_page_auto_compress_target">摘要目标 Token</string>

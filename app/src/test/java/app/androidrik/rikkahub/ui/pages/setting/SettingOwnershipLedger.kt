@@ -175,6 +175,7 @@ object SettingOwnershipLedger {
         g("model.fallback_chat_model", "SettingModels", fields = setOf("Settings.fallbackChatModelId")),
         g("model.fast_model", "SettingModels", fields = setOf("Settings.fastModelId")),
         g("model.auto_compress_enabled", "SettingModels", fields = setOf("Settings.autoCompressEnabled")),
+        g("model.document_on_demand_read", "SettingModels", fields = setOf("Settings.documentOnDemandRead")),
         // 1 标题生成
         g("model.enable_auto_title", "SettingModels", fold = "model.title_generation", fields = setOf("Settings.enableAutoTitle")),
         g(

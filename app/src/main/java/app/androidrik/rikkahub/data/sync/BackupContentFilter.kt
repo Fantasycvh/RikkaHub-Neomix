@@ -124,6 +124,7 @@ internal object BackupContentFilter {
         "recordRequestsEnabled",
         "contextLengthOverride",
         "contextImageLimit",
+        "documentOnDemandRead",
     )
 
     private val MEMORY_KEYS = setOf(

@@ -63,6 +63,19 @@ class SettingsPreferencesCodecTest {
     }
 
     @Test
+    fun documentOnDemandReadSettingDefaultsOnAndRoundTripsThroughPreferences() = runBlocking {
+        val preferences = emptyPreferences().toMutablePreferences()
+        assertEquals(true, flowOf(preferences).decodeSettings().first().documentOnDemandRead)
+
+        val disabled = Settings(documentOnDemandRead = false)
+        writeSettingsToPreferences(preferences, disabled)
+        assertEquals(false, flowOf(preferences).decodeSettings().first().documentOnDemandRead)
+
+        writeSettingsToPreferences(preferences, Settings(documentOnDemandRead = true))
+        assertEquals(true, flowOf(preferences).decodeSettings().first().documentOnDemandRead)
+    }
+
+    @Test
     fun toolAutoApprovalSettingRoundTripsThroughPreferences() = runBlocking {
         val preferences = emptyPreferences().toMutablePreferences()
         val enabled = Settings(fastModelId = Uuid.random(), enableToolAutoApproval = true)

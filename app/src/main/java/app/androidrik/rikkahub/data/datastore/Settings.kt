@@ -291,6 +291,8 @@ data class Settings(
     val contextLengthOverride: Int? = null,
     /** 自动压缩：占用超过阈值时自动把早期历史摘要为检查点（默认关，保持行为可预期） */
     val autoCompressEnabled: Boolean = false,
+    /** 长文档按需读取：开启且模型有 read_document 工具时超 2 万字符附件只附预览，模型按需读取；关闭则直接内联全文（issue #2517） */
+    val documentOnDemandRead: Boolean = true,
     /** LoopGuard 灵敏度档位（strict/standard/loose），见 [app.androidrik.rikkahub.data.ai.guardThresholds] */
     val loopGuardSensitivity: String = "STANDARD",
     /** 关闭时不因工具重复而停止；主会话和子代理在下一次工具调用前读取。 */

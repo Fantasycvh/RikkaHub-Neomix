@@ -15,7 +15,7 @@ val settingModelPageSpec: SettingPageSpec by lazy(LazyThreadSafetyMode.SYNCHRONI
         route = Screen.SettingModels,
         pageTitleRes = R.string.setting_model_page_title,
         folds = setOf("model.title_generation", "model.chat_suggestions", "model.translate", "model.ocr", "model.compress_context", "model.retry_request_compat"),
-        anchorIds = setOf("model.auto_compress_enabled", "model.auto_compress_retain", "model.auto_compress_target", "model.chat_model", "model.compress_model", "model.compress_prompt", "model.compress_threshold", "model.context_image_limit", "model.context_length_override", "model.enable_auto_title", "model.enable_suggestion", "model.fallback_chat_model", "model.fast_model", "model.ocr.backend", "model.ocr.deepseek_base_url", "model.ocr.deepseek_include_layout", "model.ocr.deepseek_max_pages", "model.ocr.deepseek_provider", "model.ocr.deepseek_purpose", "model.ocr_model", "model.ocr_prompt", "model.prune_compressed_prefix", "model.pure_request", "model.pure_request_keep_tools", "model.retry.after_partial", "model.retry.auto_continue_incomplete", "model.retry.auto_continue_length", "model.retry.delays", "model.retry.enabled", "model.retry.first_chunk_timeout", "model.retry.keep_partial", "model.retry.max_auto_continuations", "model.retry.partial_min_chars", "model.retry.stream_idle_timeout", "model.suggestion_model", "model.suggestion_prompt", "model.title_model", "model.title_prompt", "model.translate_model", "model.translate_prompt", "model.translate_thinking_budget", "SettingModels.top"),
+        anchorIds = setOf("model.auto_compress_enabled", "model.auto_compress_retain", "model.auto_compress_target", "model.chat_model", "model.compress_model", "model.compress_prompt", "model.compress_threshold", "model.context_image_limit", "model.context_length_override", "model.document_on_demand_read", "model.enable_auto_title", "model.enable_suggestion", "model.fallback_chat_model", "model.fast_model", "model.ocr.backend", "model.ocr.deepseek_base_url", "model.ocr.deepseek_include_layout", "model.ocr.deepseek_max_pages", "model.ocr.deepseek_provider", "model.ocr.deepseek_purpose", "model.ocr_model", "model.ocr_prompt", "model.prune_compressed_prefix", "model.pure_request", "model.pure_request_keep_tools", "model.retry.after_partial", "model.retry.auto_continue_incomplete", "model.retry.auto_continue_length", "model.retry.delays", "model.retry.enabled", "model.retry.first_chunk_timeout", "model.retry.keep_partial", "model.retry.max_auto_continuations", "model.retry.partial_min_chars", "model.retry.stream_idle_timeout", "model.suggestion_model", "model.suggestion_prompt", "model.title_model", "model.title_prompt", "model.translate_model", "model.translate_prompt", "model.translate_thinking_budget", "SettingModels.top"),
         items = listOf(
             SettingItemSpec(
                             id = "model.chat_model",
@@ -68,6 +68,19 @@ val settingModelPageSpec: SettingPageSpec by lazy(LazyThreadSafetyMode.SYNCHRONI
                             ),
                             backingFields = setOf("Settings.autoCompressEnabled"),
                             ownershipKey = "model.auto_compress_enabled",
+                        ),
+            SettingItemSpec(
+                            id = "model.document_on_demand_read",
+                            title = R.string.setting_model_page_document_on_demand_read,
+                            description = R.string.setting_model_page_document_on_demand_read_desc,
+                            keywords = SettingSearchKeywordData.KW_MODEL_DOCUMENT_ON_DEMAND_READ,
+                            target = SettingDestination(
+                                route = Screen.SettingModels,
+                                anchorId = "model.document_on_demand_read",
+                                fallbackAnchorId = "SettingModels.top",
+                            ),
+                            backingFields = setOf("Settings.documentOnDemandRead"),
+                            ownershipKey = "model.document_on_demand_read",
                         ),
             SettingItemSpec(
                             id = "model.enable_auto_title",
@@ -615,6 +628,6 @@ val settingModelPageSpec: SettingPageSpec by lazy(LazyThreadSafetyMode.SYNCHRONI
                 ),
             ),
         ),
-        ownershipKeys = setOf("model.chat_model", "model.fallback_chat_model", "model.fast_model", "model.auto_compress_enabled", "model.enable_auto_title", "model.title_model", "model.title_prompt", "model.enable_suggestion", "model.suggestion_model", "model.suggestion_prompt", "model.translate_model", "model.translate_thinking_budget", "model.translate_prompt", "model.ocr_model", "model.ocr.backend", "model.ocr.deepseek_purpose", "model.ocr.deepseek_include_layout", "model.ocr.deepseek_provider", "model.ocr.deepseek_base_url", "model.ocr.deepseek_max_pages", "model.ocr_prompt", "model.compress_model", "model.compress_prompt", "model.compress_threshold", "model.auto_compress_retain", "model.auto_compress_target", "model.context_image_limit", "model.context_length_override", "model.prune_compressed_prefix", "model.retry.enabled", "model.retry.delays", "model.retry.keep_partial", "model.retry.after_partial", "model.retry.partial_min_chars", "model.retry.first_chunk_timeout", "model.retry.stream_idle_timeout", "model.retry.auto_continue_incomplete", "model.retry.auto_continue_length", "model.retry.max_auto_continuations", "model.pure_request", "model.pure_request_keep_tools"),
+        ownershipKeys = setOf("model.chat_model", "model.fallback_chat_model", "model.fast_model", "model.auto_compress_enabled", "model.document_on_demand_read", "model.enable_auto_title", "model.title_model", "model.title_prompt", "model.enable_suggestion", "model.suggestion_model", "model.suggestion_prompt", "model.translate_model", "model.translate_thinking_budget", "model.translate_prompt", "model.ocr_model", "model.ocr.backend", "model.ocr.deepseek_purpose", "model.ocr.deepseek_include_layout", "model.ocr.deepseek_provider", "model.ocr.deepseek_base_url", "model.ocr.deepseek_max_pages", "model.ocr_prompt", "model.compress_model", "model.compress_prompt", "model.compress_threshold", "model.auto_compress_retain", "model.auto_compress_target", "model.context_image_limit", "model.context_length_override", "model.prune_compressed_prefix", "model.retry.enabled", "model.retry.delays", "model.retry.keep_partial", "model.retry.after_partial", "model.retry.partial_min_chars", "model.retry.first_chunk_timeout", "model.retry.stream_idle_timeout", "model.retry.auto_continue_incomplete", "model.retry.auto_continue_length", "model.retry.max_auto_continuations", "model.pure_request", "model.pure_request_keep_tools"),
     )
 }

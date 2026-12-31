@@ -37,6 +37,7 @@ object SettingSearchKeywordData {
     val KW_MODEL_FALLBACK_CHAT_MODEL: List<String> = listOf("备用模型", "兜底模型", "fallback", "backup model")
     val KW_MODEL_FAST_MODEL: List<String> = listOf("快速模型", "快模型", "fast model")
     val KW_MODEL_AUTO_COMPRESS_ENABLED: List<String> = listOf("自动压缩", "压缩上下文", "auto compress", "compaction", "yasuo")
+    val KW_MODEL_DOCUMENT_ON_DEMAND_READ: List<String> = listOf("长文档按需读取", "按需读取", "附件全文", "长文件", "read_document", "on demand read", "document", "fujian")
     val KW_MODEL_ENABLE_AUTO_TITLE: List<String> = listOf("自动标题", "标题生成", "auto title", "biaoti")
     val KW_MODEL_TITLE_MODEL: List<String> = listOf("标题模型", "总结模型", "title model")
     val KW_MODEL_TITLE_PROMPT: List<String> = listOf("标题提示词", "标题生成提示词", "title prompt")

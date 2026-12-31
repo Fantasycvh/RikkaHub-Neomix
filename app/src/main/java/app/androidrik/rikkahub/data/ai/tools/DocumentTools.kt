@@ -7,6 +7,7 @@ import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.toMetadata
 import app.androidrik.common.http.jsonPrimitiveOrNull
+import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.files.DocumentContent
 import app.androidrik.rikkahub.data.files.shortId
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,10 @@ const val READ_DOCUMENT_TOOL = "read_document"
 
 /** 超过这个长度的附件不直接附上全文，只给开头一段，让模型用 [READ_DOCUMENT_TOOL] 按需读取 */
 internal const val MAX_INLINE_DOCUMENT_CHARS = 20_000
+
+/** 是否装配 `read_document` 工具：全局开关开启且模型支持工具（issue #2517 开关关闭时不提供按需读取工具）。 */
+internal fun shouldOfferDocumentReadTool(settings: Settings, model: app.androidrik.ai.provider.Model): Boolean =
+    settings.documentOnDemandRead && app.androidrik.ai.provider.ModelAbility.TOOL in model.abilities
 
 internal const val DOCUMENT_PREVIEW_CHARS = 1_000
 

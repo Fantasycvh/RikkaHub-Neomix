@@ -219,6 +219,19 @@ fun SettingModelPage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
+                    item(
+                        anchorId = "model.document_on_demand_read",
+                        headlineContent = { Text(stringResource(R.string.setting_model_page_document_on_demand_read)) },
+                        supportingContent = { Text(stringResource(R.string.setting_model_page_document_on_demand_read_desc)) },
+                        trailingContent = {
+                            Switch(
+                                checked = settings.documentOnDemandRead,
+                                onCheckedChange = { enabled ->
+                                    vm.updateSettings { it.copy(documentOnDemandRead = enabled) }
+                                },
+                            )
+                        },
+                    )
                 }
 
                 CardGroup {
