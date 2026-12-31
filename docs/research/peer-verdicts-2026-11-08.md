@@ -158,6 +158,13 @@
 - 脚本化改代码的边界：用 python 拼多行 Kotlin 字符串会展开 `\n`（三次命中），多行/注解敏感文件一律用编辑工具（本仓 2026-10 changelog）。
 - 上游构建环境修复不是「改配置即可」：换 JVM 会翻出被钉死环境掩盖的测试不稳（本仓 2026-10-13）。
 
+- 绝不把非 `AndroidClipboard` 实例塞进 `LocalClipboard`（如为拦截 ActionMode 自写 `Clipboard` 包装类）：系统浮动选择工具栏强转 `AndroidClipboard`，用户一选中文字就抛 `Extracting native reference...`（上游 `090f23017` 写法 + issue `#2518` 实证，本仓 12-30 不跟 `090f23017` 因此免疫）（2026-12-31 新）。
+- sealed class 的 `companion object` 枚举自身子类单例列表必须 `by lazy`：若外部先加载子类（如默认值引用 `TimeInfo`），JVM 先初始化父类 `<clinit>` 去读尚未赋值的子类 `INSTANCE`，列表里会静默混入 `null`（L3Hub `328a27822`，独立 ClassLoader 测试复现）（2026-12-31 新）。
+- Room 新增可空/默认值列在 Entity 里一律声明在**末尾**：`ALTER TABLE ADD COLUMN` 把新列追加到表尾，Entity 插中间会导致新建库与迁移库列序不一致，按位置合并/备份校验错位（L3Hub `1ca52633f`；Room `@Query` 映射 data class 按列名不受影响，手工位置型 `INSERT`/`SELECT *` 按下标读才中招）（2026-12-31 新）。
+- 大小写不敏感高亮/片段匹配用 `text.indexOf(term, startIndex = from, ignoreCase = true)`，**不要**先 `text.lowercase()` 再 `indexOf`：Unicode 扩展映射（如 `İ`.lowercase() 变 2 码元）会改变长度，使副本下标截错原文或越界；空 `term` 需提前跳过防死循环（L3Hub `6ede7c324`）（2026-12-31 新）。
+- 内置 provider 默认 `baseUrl` 换域名时保留旧默认 URL 的识别别名：上游换域名后明言「已保存 baseUrl 不随升级更新」，老用户请求与按 URL 反查 provider 仍走旧地址；RP-Hub 同日换 `sta1n.ai` 时额外加了旧 URL → 原 provider id 别名映射（上游 `7e8ec7057` vs RP-Hub `1a51cdb`）（2026-12-31 新）。
+- 插件/桥接异步 handler 与 render 的 `await` 必须设超时上界，迟到挂载按版本丢弃：无界 await 会把宿主渲染永久挂起，迟到回调会污染已切换会话（Cuplivo `caedb1606`/`dd539e518`/`7e537c4fa`，本仓 plugin-api 异步扩展可对照）（2026-12-31 新）。
+
 ## 三、历史教训与负面样本（每家一条承重的）
 
 > 外部项目各一条见下表；本仓自证教训见 §三.1（2026-12-05 从 changelog / 设计稿 / 验证记录 / 提交信息提炼）。
@@ -1106,3 +1113,90 @@ Miffan `702c19a8`（12-20）、purrcat `0f891251`（12-09）、MineChat `32d4b05
 - **OpenHands `origin` 仍为 `ghfast.top` 镜像**：沿用临时 `remote set-url` 为官方 URL + `--filter=blob:none` fetch `main`，随后立刻恢复原 URL（已核对恢复一致）。**SillyTavern** 仍无 `upstream` remote，按官方 `staging` URL 直取 `refs/remotes/upstream/staging`。
 - **其余 21 个 peer 就地 `fetch origin` 一次通过**；除 Cuplivo 外，12-27 锚点全部仍为祖先。
 - **并行工作提示**：本轮 fetch 期间本仓工作树已有并行会话大量未提交改动（29 个文件，涉及 `WorkspaceRepository`、`PreferencesStore`、`ChatService`、`ChatVM`、`ChatPage`、`CrashHandler` 等）；本轮仅追加评估文档与 memory，未触碰任何源码文件、未提交。
+
+## 二十、2026-12-31 全量克隆同步轮判决（上游增量 + issue `#2506–#2522` + 24 个 peer 克隆复检）
+
+> 范围：上游 `d5ff9163d..80c0440ae`（2 提交，代码候选 0）+ 上游 issue `#2506–#2522`（上游代码与 issue 明细见 [upstream-analysis 12-31 节](../planning/upstream-analysis.md)）；peer 常规 23 克隆 + `Rikkahub-DC`（#21 首轮后首纳入复检）共 **24 个 peer 克隆**就地 `git fetch`（只更新远端跟踪引用，不动任何本地分支/工作树）。计数括号内为 `--no-merges`；增量均先跑 `merge-base --is-ancestor` 校验。证据级别：上游 2 提交与 issue 全量读说明/正文并回本仓代码核对；华灯 4 条全读 diff 并回本仓同名文件核对；L3Hub 关键提交（`328a27822`/`6ede7c324`/`1ca52633f`）读 diff 核对；Eta/NMoi/BC/Cuplivo/BiliPai/dsh-go/RP-Hub 为关键提交标题+统计或 diff 抽样。**本轮只评不施**（未改源码、未提交文档；评估时本仓 HEAD `cc21a7f0fe` 工作树干净）。
+
+### 20.1 各源同步点与增量
+
+| 来源 | 上轮锚点 → 新 tip | 新增（非 merge） | 结论 |
+|---|---|---|---|
+| 上游 RikkaHub | 上轮评估点 `d5ff9163d`（本地 `upstream/master` 旧 ref `4da52bd79` 已同步推进）→ `80c0440ae`（12-31，`3.5.1`） | 2 | 代码新候选 0（STA1N 换域名与 README 横幅本仓均不适用）；issue `#2506–#2522` 侧 **P2×1（`#2522`）+ P3×1（`#2517`）** |
+| L3Hub | `350226522b3f` → `1ca52633f1`（12-31） | 12（12） | `328a27822` 本地工具目录 lazy → 本仓不同构免疫 + 判据；`6ede7c324` Unicode 大小写偏移 → 判据；`1ca52633f` Room 新列声明末尾 → 判据；其余 per-conversation 文件夹绑定/子代理 turn-based 重构与任务树/注入控制/摘要搜索观察 → 无新候选 |
+| Eta（链重排） | `28c4cdd5a7f1`（**锚点非祖先**，merge-base `ff71595cbd8e`）→ `fbeb93f09d`（12-31，`v4.0.5`） | 按 `ff71595c..origin/main` 13（13） | `228138f4` `show_image` 展示图与 `read_image` 读图职责分离（判据/观察，本仓工具输出图片已可卡片展示）；`50486a19` GUI Agent 跨轮视觉上下文缓存（判据：未变截图句柄复用省视觉 token）；其余模型预设精简/v4.0.4 重打/引导页/Miuix 与构建环境不适用 → 无新候选 |
+| Kelivo | `3ef8fec56737` | 0 | 零新增 |
+| NMoi | `7b05098695cb` → `aa1d6cec5c`（12-30） | 15（15） | D644 Vertex 多端点/API 路径/模型级覆盖、D646 服务账号换 token（PEM 先解 DER 本仓已有等价）、D645 子代理三工具与 job 表去冗余字段（判据）→ 无新候选 |
+| software-agent-sdk | `de083aaac0ff` | 0 | 零新增 |
+| OpenHands | `0451ea0a9d61` | 0 | 零新增 |
+| billion-context | `8faf5d9ba6f6` → `a1e66d5a70`（12-31） | 129（110） | TurnStrategy 回合对齐折叠、移除最近消息保护 `cbd9a701d`（自研代理内核演进/激进折叠对照）；`878e7f235` 未变历史保持 wire 字节形状、`140234ca0` 压力分组按 token 非 chars、`4988b0a32` 已覆盖区间作 ref-map hole → 判据 3 条，不搬代码 |
+| BiliPai | `c4e5bdbaa6ce` → `10742da314`（12-31，`v0.16.2`） | 46（46） | `ca64bd38c` 主线程阻塞看门狗、`f183450ce` WebView Cookie 刷盘与弹窗生命周期 → 判据 2 条；其余播放器/弹幕/直播/BPX/订阅分类/液态玻璃 Dock/AI 伴读不适用 → 无新候选 |
+| archify | `4e9bcf344738` | 0 | 零新增 |
+| dsh-go | `8d197d8a9f0f` → `f23b35dda1`（12-31） | 1（1） | 主机切换与会话恢复/设备操作与伙伴交互大合并 PR（Flutter 多端运行时专属）→ 不适用（主机切换需保留会话上下文判据） |
+| 华灯（`rikkahub-sillytavern-android`） | `7c55768aaf6a` → `35bfcd6d16`（12-30） | 4（4） | **`b2dd7dea6` 流式未知/畸形 annotation 容错 → 新候选 P2（部分同构）**；`35bfcd6d1` PPTX 页码数值排序 → **本仓已有等价**；`950485999` 搜索随协程取消请求 → 核出本仓 `Call.await()` 缺取消联动，**新候选 P3**；`d9ec4ded1` 卡片 span 重叠观察 |
+| Cuplivo | `59b564124b96` → `8a46981b53`（12-31） | 12（11） | 本轮祖先关系正常未再重写；WebView 插件 conversation slots、draft 挂载丢弃、render await 上界 → 异步桥接判据 1 条（已并入 §二）；其余 Flutter 插件产品特性/Windows 触控板修复不适用 |
+| SillyTavern | `6b64ca89ea8f`（`staging`） | 0 | 零新增 |
+| RP-Hub | `639b1309a381` → `1a51cdb061`（12-29） | 1（1） | STA1N 换 `cdn.sta1n.cn`（本仓无源不适用）+ 旧 URL 识别别名（判据已入 §二） |
+| 零新增其余 13 源 | 见 20.3（连同 Kelivo/SDK/OpenHands/archify/ST 共 **15 源零新增**） | 0 | — |
+
+**总评**：上游代码提交新候选 **0**；上游 issue 侧新候选 **2**（P2×1 `#2522`、P3×1 `#2517`，明细在 upstream-analysis §3）；peer 侧新候选 **2**（**华灯 `b2dd7dea6` 流式/非流式 annotation 畸形字段容错 P2**、**搜索 `Call.await()` 协程取消联动 `call.cancel()` P3**，均为 1 小时级小件，可打包半天内落地）；已有等价 **3 类**（华灯 PPTX 数值排序、NMoi PEM 解 DER、Eta 展示图承载）+ 不同构免疫 **1 类**（L3Hub `LocalToolOption.all`）+ 判据 **约 10 条**（核心 6 条已沉淀进 §二）；24 个 peer 克隆中有增量 **9 源**（约 243 非合并，含 Eta 重排后新段口径）、零新增 **15 源**；锚点失效重建 **1 源（Eta）**；Cuplivo 本轮锚点正常。
+
+### 20.2 peer 新候选与重点核对（对照本仓 HEAD `cc21a7f0fe`）
+
+- **新候选 P2-A：华灯 `b2dd7dea6` 流式 `parseAnnotations` 畸形字段容错（约 1 小时，可与下面 P3-B 打包半天）**
+  - 华灯改动：`ChatCompletionsStreamDecoder.parseAnnotations` 对非 object 元素用 `jsonObjectOrNull ?: return@mapNotNull null`；`type` 改 `annotation["type"]?.jsonPrimitiveOrNull?.contentOrNull`；`title`/`url` 改 `jsonObjectOrNull`/`jsonPrimitiveOrNull`；未知或缺失 type 一律 `else -> null`，不再 `error(...)`。
+  - **本仓现状（部分同构，未完全覆盖）**：
+    - 流式 `ai/src/main/java/app/androidrik/ai/provider/providers/openai/ChatCompletionsStreamDecoder.kt:265-280`：已对未知字符串 `type` 走 `else -> Log.w + null`（这一半已有），**但**第 266-267 行 `annotation = element.jsonObjectOrNull` 后未判空（元素为字符串/`null` 时 `annotation?.get("type")` 为 null 触发 `error("type is null")`），且 `type` 缺失/`null`/非 primitive（如 `"type":{}` 时 `.jsonPrimitive` 抛 `IllegalArgumentException`）都会直接炸掉整轮流；`annotation["url_citation"]?.jsonObject` 与 `title`/`url` 的 `.jsonPrimitive` 在字段类型漂移时同样抛异常。
+    - 非流式 `ChatCompletionsAPI.kt:1040-1053` 有完全相同的 `element.jsonObjectOrNull`（已安全）后 `annotation["type"]?.jsonPrimitive?.contentOrNull ?: error("type is null")` 与 `title`/`url` `.jsonPrimitive` 裸取（非流式会抛异常导致整次非流式回复失败）。
+  - **修法**：两处统一改全链 `jsonObjectOrNull` / `jsonPrimitiveOrNull`（`element.jsonObjectOrNull ?: return@mapNotNull null`、`type` 可空后 `when(type)` 未知/缺失走 `else -> null` 并保留日志，`url_citation` 内部字段全部 `OrNull` 兜底 `""`）；保留本仓 12-29 落地的并行工具槽位隔离逻辑不动。补测试：含 `{}`、`{"type":{}}`、`null`/字符串元素、`url_citation.title` 为数字/对象、正常 `url_citation` 混合的流式 delta 与非流式 message——断言文本与非 `stop` 结束原因不丢、合法引用保留、脏项跳过。现有测试目录尚无 `ChatCompletionsStreamDecoderNullTest.kt`（仅 `ImageTest`/`ToolSlotTest`），可新建独立测试类避免与并行改动冲突。
+
+- **新候选 P3-B：搜索 `Call.await()` 补协程取消联动（华灯 `950485999` 触发核对，约 1 小时）**
+  - 华灯 `950485999 fix(search): cancel requests with their coroutine` 修复搜索请求不随协程取消的问题。
+  - **本仓核对**：共享扩展 `Call.await()`（[SearchService.kt:520](../../search/src/main/java/app/androidrik/search/SearchService.kt)）用了 `suspendCancellableCoroutine` + `enqueue`，**未写 `continuation.invokeOnCancellation { cancel() }`**——协程取消时 HTTP 请求仍在后台继续跑完（占连接、带宽与配额）。该扩展被 Brave、Doubao、Firecrawl、Grok、Jina、Kimi、LinkUp、Metaso、Ollama、AnySearch 等十余个搜索服务共用，一处修复全部受益。
+  - 另 Bocha、Zhipu、Exa、DeepSeek 等少数路径直接调阻塞 `newCall(request).execute()`（如 `BochaSearchService.kt:74`、`ZhipuSearchService.kt:73`），若处于 `withContext(Dispatchers.IO)` 中同样不会随取消中断阻塞 IO。
+  - **修法**：`Call.await()` 第一行加 `continuation.invokeOnCancellation { cancel() }`（注意在 `enqueue` 前注册，防协程进入即已取消的竞态）；把阻塞 `.execute()` 的搜索源改为走统一 `Call.await()`（或至少包 `withContext` + 取消关 call）。补单测：取消 `launch { call.await() }` 后断言底层 OkHttp `Call.isCanceled()` 为 true。注意 okhttp MockWebServer 单测确认断开时取消语义。
+
+- **本仓已有等价（peer 侧 3 类）**
+  - **华灯 `35bfcd6d1` PPTX 页码数值排序**：本仓 `PptxParser.kt:488-492` `slideEntries` 已 `sortedBy { entry.name.substringAfterLast("slide").substringBefore(".xml").toIntOrNull() ?: Int.MAX_VALUE }`，并专门注释修复了 `substringAfter("slide")` 误命中目录名 `slides/` 的陷阱，比华灯 fallback 更完善。
+  - **NMoi D646 Vertex PEM 先解 DER 再交密钥构造**：本仓 `ai/.../providers/vertex/ServiceAccountTokenProvider.kt:134-140` 已实现 PEM 去头尾换行后 `Base64.getDecoder().decode` 得 DER，再交 `PKCS8EncodedKeySpec(der)`，无 Rust `ring` 字节格式坑。
+  - **Eta `228138f4` `show_image` 图片展示承载**：Eta 区分 `show_image`（把本地图片作为卡片展示给用户）与 `read_image`（把图片读入模型视觉上下文）。本仓没有 `read_image` 工具（模型看图走消息 Image 附件），且 MCP/工具输出图片已落盘并经 `ToolUI`/`ChatMessageTools` 卡片展示；独立的 `show_image` 小工具列为观察不列候选。
+
+- **不同构免疫（L3Hub `328a27822`）**
+  - L3Hub 的坑是 `sealed class LocalToolOption` 的 `companion object` 里直接 `val all = listOf(JavascriptEngine, TimeInfo, ...)`，外部先初始化子类（如 `Assistant` 默认参数引用 `TimeInfo`）时触发父类 `<clinit>` 提前执行 `all` 列表初始化，读到尚未赋值的子类 `INSTANCE` 从而混入 `null`。
+  - **本仓不同构**：`app/.../data/ai/tools/local/LocalToolOption.kt` 是带 `@SerialName` 的 `@Serializable sealed class`，**没有 `companion object`、没有 `all` 字段**；UI 目录 `thinConfigurableTools` 是 `ChatConfigSheet.kt` 顶层私有 `val`（仅在界面组合初始化时求值），与 `Assistant` 默认列表之间不构成 `<clinit>` 环。仅记 §二 通用判据防未来新增 companion 目录时踩雷。
+
+- **其余 peer 判据补充（已在 §二 或此处留痕）**
+  - **BC `878e7f235`/`140234ca0`**：折叠重组后未变历史消息保持原 wire 字节形状（按消息 id 连续性分组 run），否则前缀缓存全废；折叠压力分组按 **token** 计量而非字符数（`140234ca0`）。BC `cbd9a701d` 直接移除最近消息保护区属其代理内核激进演进，本仓保留最近消息保护更稳，作对照观察。
+  - **BiliPai `ca64bd38c`/`f183450ce`**：主线程阻塞看门狗（本仓有 PerfOverlay 指标面板但无独立主线程阻塞检测/反馈分享闭环，记设计参照）；WebView Cookie 同步写盘离主线程、弹窗 WebView 生命周期与宿主解绑（防泄漏与刷盘卡顿）。
+  - **NMoi D645/D644**：子代理 job 表去掉无人读的字段（后台账本只存消费方实际读取字段，减少膨胀与旧快照误导）；Vertex 多端点/模型级 API 路径覆盖（本仓 Vertex 已支持服务账号与自定义 baseUrl，模型级路径覆盖属小配置项，观察）。
+  - **L3Hub 子代理线与文件夹绑定**：`5f19b4199` turn-based 子代理工具替代 delegation + `300bd419c` 子代理任务树 + `1b5b58e7f` 会话级工作区文件夹绑定 + `7d7574190` 背景取色按 map 可见性——本仓子代理体系自研，均作观察不跟。
+  - **Cuplivo / dsh-go / Eta 其余**：Cuplivo WebView 插件 `conversation slots` 与迟草稿挂载（核心判据「异步 await 设上界、迟到按版本丢弃」已入 §二）；dsh-go `f23b35dda` 主机切换恢复会话（多平台 Flutter 客户端专属，判据：切换后端/主机时显式校验会话所属 hostId 防串会话）；Eta `50486a19` 跨轮视觉上下文缓存（多轮 GUI 截图未变复用句柄，省视觉 token，`phone_use` 可对照观察）。
+
+### 20.3 零新增的 15 源锚点（下轮核对用）
+
+| 来源（本地目录名） | 当前 tip（本轮复核零新增） | 跟踪 ref |
+|---|---|---|
+| Kelivo（`kelivo`） | `3ef8fec56737` | `origin/master`（`gh-proxy.com` 镜像 URL 直连 fetch 通过） |
+| software-agent-sdk（`software-agent-sdk`） | `de083aaac0ff` | `origin/main` |
+| OpenHands（`OpenHands`） | `0451ea0a9d61` | `refs/remotes/origin/main`（origin 仍为 `ghfast.top`，本轮用官方 URL 显式 refspec 直写该 ref） |
+| archify（`archify`） | `4e9bcf344738` | `origin/main` |
+| SillyTavern（`SillyTavern`） | `6b64ca89ea8f` | `refs/remotes/upstream/staging`（官方 `staging` 直取） |
+| Miffan（`Miffan`） | `702c19a83545` | `origin/master` |
+| purrcat（`purrcat`） | `0f891251eee0` | `origin/main` |
+| MineChat（`MineChat`） | `32d4b05962a1` | `origin/main` |
+| bigeye（`bigeye`） | `18382b0902a0` | `origin/main` |
+| agentd（`agentd`） | `eb554bfa9b04` | `origin/main` |
+| senera（`senera`） | `614b11176b0e` | `origin/main` |
+| Yuihub（`Yuihub`） | `08825f5a74e1` | `origin/master` |
+| rikkahub-agent（`rikkahub-agent-src`） | `a88f5854b4d2` | `origin/master` |
+| SoLab（`solab-open-source-2.3`） | `72d28b149f7d` | `origin/master` |
+| Rikkahub-DC（`Rikkahub-DC`，#21，本轮新纳入常规复检） | `3a1dfbd99f` | `origin/master` |
+
+（`L3Hub`、`Eta`、`NMoi`、`billion-context`、`BiliPai`、`dsh-go`、`华灯`、`Cuplivo`、`RP-Hub` 9 源本轮有增量，下轮按 20.1 新 tip 核对。）
+
+### 20.4 异常与方法论
+
+- **Eta 分支历史重排（锚点第 2 次异常，类型不同于 Cuplivo 清空重写）**：旧锚点 `28c4cdd5a7f1` 不再是 `origin/main`（`fbeb93f09d`）祖先，`merge-base` 为 `ff71595cbd8e`（2026-12-29 16:21 +0800）。12-29 已评的 `92147219`/`8dee21e3`/`23fe1c48` 在新链中仍位于 `ff71595c` **之前**（committer date 显示为重排提交日期），`ff71595c` 之后的首条为 12-29 20:44 的 `228138f4`（`show_image`）。故本轮增量取 `ff71595cbd8e..origin/main`（13 非合并）而非盲用旧锚点差集，避免把已评过的 `show_image` 之前内容重复计入。下轮锚点直接用新 tip `fbeb93f09d`，若再非祖先先 `merge-base` 定位最近已评提交。
+- **BiliPai 直连 TLS 握手失败**：`git -c http.proxy= fetch origin` 报 `schannel: failed to receive handshake`，改 `git -c http.proxy= fetch https://gh-proxy.com/https://github.com/jay3-yy/BiliPai.git +refs/heads/main:refs/remotes/origin/main` 一次通过并更新 `origin/main`（**不改 `origin` URL 配置**）。
+- **OpenHands / SillyTavern 免改 remote 配置**：本轮 OpenHands 用 `git fetch https://github.com/OpenHands/OpenHands.git +refs/heads/main:refs/remotes/origin/main --filter=blob:none`（官方 URL 直连成功），不再像前两轮临时 `remote set-url` 再恢复；SillyTavern 同样用官方 URL + `+refs/heads/staging:refs/remotes/upstream/staging` 显式 refspec，两个仓库的 `remote.origin.url` 均保持原值未动。
+- **只 fetch 不动工作树**：所有 peer fetch 均用 `git -C <clone> fetch` 或显式远端 ref 更新 `refs/remotes/...`，未执行 `pull`/`merge`/`checkout`，未触碰各克隆当前检出的分支（例如 `nmoi` 本地检出 `toolchain/agp9-neomix` 保持不变）。

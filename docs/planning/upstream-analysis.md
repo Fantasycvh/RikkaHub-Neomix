@@ -10,6 +10,8 @@
 
 > **本仓说明**：本文写于私有开发仓的开发过程中，恢复时已按本仓实际改写——提交短哈希已重映射到本仓历史中的对应提交（映射不上的说明该提交未随本仓发布）；`<work>` / `<device>` / `<tmp>` 等尖括号串是路径与设备信息的占位符。本仓基线 = 上游 `2c980642`（RikkaHub `2.4.5`），此后对上游修复/功能按需**人工评估吸收**（不做 ff-only 同步、改动不回推上游）；包名 `app.androidrik.rikkahub`、显示名 **Neomix**、发布分支 `master`、**已发首个正式版 `v1.0.27`**（当前源码 `1.0.28-beta.27 (331)`（预发布）；**自 `beta.7` 起随 release 提供 arm64-v8a APK 资产**，更早版本仅 tag、无资产；tag 触发的 CI 发版流水线自 `beta.14` 起启用）。
 
+> **同步点（2026-12-31 更新）**：已评估到上游 **`80c0440ae`**（2026-12-31 16:50 +0800，`versionName` 仍 `3.5.1`）。12-30 已吸收至 `d5ff9163d` 之后代码仅 **2 提交**（`7e8ec7057` STA1N 换域名——本仓无内置 STA1N 源，不适用；`80c0440ae` README 赞助位改顶部横幅——不适用），**代码提交新候选 0**。issue 扫描新增 **`#2506–#2522`**（17 个，其中 5 个已 closed）：**新候选 2**——**P2×1**（`#2522` 编辑历史消息覆盖输入框未发送草稿、且持久化草稿同步覆盖原草稿）与 **P3×1**（`#2517` 长文件按需读取增加开关）；**不同构免疫/反向印证 1**（`#2518` 自定义 `LocalClipboard` 触发系统选择工具栏崩溃，反证本仓 12-30 不跟 `090f23017` 正确）+ **已有等价/已闭环 4**（含 `#2508` 世界书 sticky、`#2513` 软链删除已随 12-30 P0 落地）+ 观察若干。peer 24 克隆复检与 peer 侧候选见 [peer-verdicts §二十](../research/peer-verdicts-2026-11-08.md)。本轮**只评不施**，仅回写评估文档（未提交）。
+
 > **同步点（2026-12-30 更新）**：已评估并分批吸收至上游 **`d5ff9163d`**（`versionName` `3.5.1`），补记前批 `4da52bd79..fa19282c3`（3 提交）与本批 `fa19282c3..d5ff9163d`（8 提交）。前批已吸收 `a676fe05c`（`214b313844`）与 `e9ced3b54` + `fa19282c3`（`ce8c690734`）；本批按 **P0 → P2 → P3** 分批落地 **4 条**：**P0** `5b0ce0008`（`287145bab6` 软链安全递归删除 + 本地 `SkillDirectoryScan`/`GroupWorkspaceStore`/`StorageUsageManager.deleteTree` 悬空软链补漏）、**P2** `94a1c7f2e`（`58eb8cf6f4` 工作区文件链接与图片三后端打开 + `WorkspaceFilePathTest`）、**P2/P3** `7c4d608b1`（`3daa192038` 云沙箱交互式终端，`AGENTS.md` 与 `LeasedTerminalTransport` / `SandboxSessions` 既有加固融合）、**P3** `c8a5486ce`（`b9dd2d68a6` 创建分支可选从上次压缩处开始，双轨检查点与稀疏/完整路径迁移适配）。**不跟/免疫/不适用 4 条**：`090f23017`（本地结构化引用与 `BetterText` 原生菜单选区已领先）、`1b76bd44d`（本地 `WorkspaceDetailVM.init` 已无条件 `loadWorkspace()` 免疫 `#2510`）、`f7f429f41` / `d5ff9163d`（版本号 `3.5.0` / `3.5.1` bump）。见「2026-12-30 同步与分批吸收」。
 
 > **同步点（2026-12-29 更新）**：已评估到上游 **`4da52bd79`**（2026-12-29 17:05 +0800，`versionName` 仍 `3.4.1`），`ad431bc5b` 之后新增 **14 提交**（逐条见「2026-12-29 同步」）；issue 扫描新增 **#2496–#2505**。本轮**新候选 6**（**P2×4**：压缩流式化与失败错误卡常驻 `179cf36be`+`26c320077`、请求体流式 JSON 编码与节点分批写 `7b028a40c`、上传文件按内容嗅探 `f9b7ba02c`（回应 `#2469/#2492`）、长附件按需读取 `194e83f1b`；**P3×2**：Google 工具 schema 白名单 `559c1dafc`、提供商列表类别筛选 `db68fa6d4`）+ **需拍板 2**（云沙箱工作区 `439e2fd5e`+`a8857476b`、快速模型自动审批 `4da52bd79`）+ **不跟 1**（新希望商业推荐位 `051cadede`）+ **已有等价 1**（skill-creator 远端规避 `4768fe365`）。本轮**只评不施**；peer 侧复检见 [peer-verdicts §十九](../research/peer-verdicts-2026-11-08.md)。
@@ -3088,6 +3090,73 @@ issue 的两个场景都能在本仓代码里找到对应逻辑：
 | `090f23017` | 选择文字引用回复（ActionMode 拦截 `LocalClipboard` + 输入框上方 quoted block） | **不跟（本仓领先）** | 本仓已有结构化 `UIMessageAnnotation.QuotedMessage`、`BetterText` 原生 `BetterSelectionTextToolbar` 划选引用、引用角标跳转与独立测试 |
 | `1b76bd44d` | 终端一直显示加载中（`#2510`，在 `WorkspaceDetailVM.init` 无条件调用 `loadWorkspace()`） | **不同构免疫** | 本仓 `WorkspaceDetailVM.init` 本就无条件调用 `loadWorkspace()`，不存在该回归 |
 | `f7f429f41` / `d5ff9163d` | `chore: bump version to 3.5.0` / `3.5.1` | **不适用** | 版本号独立维护 |
+
+## 2026-12-31 同步与 issue 复检（`d5ff9163d..80c0440ae` 2 提交 + issue `#2506–#2522`）
+
+> 范围：上游 `upstream/master` 由本地旧 ref `4da52bd79` 拉取至 **`80c0440aed5c3b706207de818f2ecb0eeb95f70d`**（2026-12-31 16:50 +0800，`versionName` 仍 `3.5.1`）。12-30 已评估并分批吸收至 `d5ff9163d`（见「2026-12-30 同步与分批吸收」），故代码增量区间取 `d5ff9163d..80c0440ae`（2 提交，无 tag 变化）。issue 扫描接 12-29 的 `#2505` 覆盖 **`#2506–#2522`**（共 17 个新 issue，含 `#2510/#2513/#2514` 等 12-30 已处理/免疫项）。评估时本仓 HEAD `cc21a7f0fe`，工作树干净。**本轮只评不施**（只 fetch 本地克隆、回写评估文档，未改源码、未提交）。
+
+### 1. 代码提交逐条判决（2 提交）
+
+| 提交 | 内容 | 判决 |
+|---|---|---|
+| `7e8ec7057` | `chore(provider)`：内置与推荐提供商 STA1N 的 API 地址、官网链接与 README 赞助链接由 `https://sta1n.ai` 统一改为 `https://cdn.sta1n.cn`（提交说明明示「已保存的 baseUrl 不会随升级更新，老用户仍走旧域名」） | **不适用**：全仓 `.kt`/`.xml` 检索无 `sta1n`，本仓未内置 STA1N 源，也无 `RECOMMENDED_PROVIDERS` 推荐位（沿用 12-29 不跟商业推荐位结论）。旁注：RP-Hub 同日 `1a51cdb` 也换该域名但额外加了旧 URL 兼容别名，值得作为内置源换域名的通用判据（见 peer-verdicts §二） |
+| `80c0440ae` | `docs(readme)`：MIYU's AI 赞助位改为顶部横幅 | **不适用**：赞助位/文档排版调整 |
+
+### 2. issue `#2506–#2522` 判决
+
+| issue | 状态 | 判决与依据 |
+|---|---|---|
+| `#2506` 离线端侧 ASR（TinyASR） | open | 观察（语音模块自研）：本仓 speech 模块自研 ASR/TTS 链，端侧小模型离线 ASR 未立项，不主动跟 |
+| `#2507` 选中部分文字提问（引用提问） | closed | **已有等价**：本仓已有结构化引用 `UIMessageAnnotation.QuotedMessage`、`pendingQuote` 与划选引用 `onQuoteSelection`（见 [ChatPage.kt](../../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatPage.kt)），上游 3.5.x 对应功能已于此前实现并关单 |
+| `#2508` 世界书 Sticky（关键词触发后保持 N 轮） | open | **已有等价**：本仓世界书条目已有 `sticky: Int = 0`（[Assistant.kt:868](../../app/src/main/java/app/androidrik/rikkahub/data/model/Assistant.kt)），由 `WorldBookTiming` 维护保持条数，`elapsed <= sticky` 内无须再次命中关键词且不扩大 `scanDepth`，另有 `cooldown` 冷却 |
+| `#2509` 长按选中已完成回复后滚动聊天列表卡顿 | open | 观察（本仓 12-30 已吸收同域修复）：本仓 12-30 已吸收 `e9ced3b54`+`fa19282c3` Markdown 划选防持续重组与 BetterText 块级选区（本仓提交 `ce8c690734`）；上游此 issue 是否被同一修复覆盖待上游后续修复对照，本仓建议真机做一次「长按选区滚动多段落含表格回复」验证，不单列候选 |
+| `#2510` 3.5.0 SSH 工作区终端停在「正在加载工作区…」 | closed | **不同构免疫**（同 12-30 `1b76bd44d`）：本仓 `WorkspaceDetailVM.init` 无条件调用 `loadWorkspace()`，不存在该回归 |
+| `#2511` 从会话底部向上翻阅卡顿（历史会话首次 / 流式每次） | open | 观察：报告未选中文字，首次卡顿与流式期间每次卡顿未给火焰图；本仓 `ChatList` 采用显式「加载更早」按钮 + 稳定 key，不与上游自动补页完全同构。记判据：长列表上翻卡顿需先分离首帧布局/图片解码与流式重组，凭本仓真机帧耗再议 |
+| `#2512` 日历工具补修改/删除/周期事件（`calendar_update`/`calendar_delete`） | open | 观察：本仓已有 `Calendar` 本地工具（查询/创建），补按事件 id 修改/删除属小功能扩展；删除需预览与审批。未拍板不立项，记需求信号 |
+| `#2513` 开机批量删除 `/sdcard` 目录（7657 条删除事件） | closed | **已闭环（12-30 P0）**：上游根因为目录清理跟随软链误删共享存储（`5b0ce0008`），本仓已于 12-30 吸收为 `287145bab6`（`FileDeletion.deleteRecursivelyNoFollow()` + 本地 Skill/群工作区/存储用量删除补漏） |
+| `#2514` 3.5.0 本地工作区终端打不开（一直加载） | closed | **不同构免疫**：同 `#2510`/`1b76bd44d`（12-30 已核实本仓 init 路径无条件加载） |
+| `#2515` MCP 服务器支持手动自定义图标 | open | 观察：上游维护者此前拒绝自动抓 favicon（`#1973` closed），本 issue 仅求手动图标；属 UI 个性化小特性，未立项 |
+| `#2516` 工作区可用但无法通过 UI 打开（一直「正在打开工作区」） | open | 观察（同终端打开链）：与 `#2510`/`#2514` 同属工作区终端入口打开态；本仓打开链与上游 3.5.0 不同构，保留观察不列候选 |
+| `#2517` 希望为长文件按需读取功能添加开关 | open | **P3 新候选 1**（见 §3.2）：本仓 12-29 落地的长附件按需读取对超过 2 万字符文档**强制**只注入预览，上游 3.5.x 同样强制并收到用户反对意见，本仓一并补齐开关最省事 |
+| `#2518` `ask_user` 表单输入框长按/选词唤起工具栏崩溃 | open | **不同构免疫 + 反向印证不跟 `090f23017` 正确**：崩溃栈 `IllegalArgumentException: Extracting native reference is only supported from androidx.compose.ui.platform.AndroidClipboard instances` 源于把自定义 `Clipboard` 包装塞进 `LocalClipboard`（上游 `090f23017` ActionMode 拦截路径即此写法，本仓 12-30 判「不跟」）。本仓全仓无 `LocalClipboard provides`、无自定义 `Clipboard` 实现类，`ask_user` 表单走原生文本输入，不触发该崩溃 |
+| `#2519` MCP Custom Timeout（自定义 MCP 超时） | open | 观察（小缺口，记需求信号）：本仓外层工具执行超时硬编码 `mcpTimeoutMillis = 180_000L`（[ChatToolFactory.kt:596](../../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/ChatToolFactory.kt)），底层 MCP `RequestOptions(timeout = 120.seconds)` 亦写死（`McpSessionRegistry.kt:213`）。慢工具/长任务 MCP 确有超时不可配痛点，但涉及工具超时预算协调，暂列观察不单独立项 |
+| `#2520` 「做梦」功能单独指定模型 | closed | **已有等价**：本仓记忆整理已有独立模型设置 `memoryConsolidationModelId`（[Settings.kt:115](../../app/src/main/java/app/androidrik/rikkahub/data/datastore/Settings.kt)，key `memory_consolidation_model`），与对话主模型解耦 |
+| `#2521` SSH 工作区 `sudo` 密码安全输入（一次性弹窗 `sudo -S` / 环境变量） | open | 观察（安全方向判据，需拍板才立项）：痛点真实——密码写进 shell 命令会进入对话历史与模型请求。本仓 SSH shell 工具支持密码经 stdin 传入的基础设施未接交互弹窗；建议记安全判据：凭据不拼进 `command`、不落对话与上下文，优先环境变量/交互式 stdin 通道。是否立项需拍板 |
+| `#2522` Keep current message after editing（编辑历史消息保留当前已输入内容） | open | **P2 新候选 1**（见 §3.1）：本仓完全同构，且比上游描述多一层持久化草稿污染 |
+
+### 3. 本轮新候选（均来自 issue 反馈核对；评估时均未实施）
+
+#### 3.1 P2 编辑历史消息保留并恢复原未发送草稿（`#2522`）
+
+- **本仓同构证据**（精确到当前 HEAD `cc21a7f0fe`）：
+  1. [ChatPage.kt:1921-1924](../../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatPage.kt) `onEdit` 直接执行 `inputState.editingMessage = it.id; inputState.setContents(it.parts)`，`onEditSegment`（:1927）同理。
+  2. [ChatInputState.kt:121-135](../../app/src/main/java/app/androidrik/rikkahub/ui/hooks/ChatInputState.kt) `setContents` 调 `setMessageText(text)` 把输入框文本直接替换为被编辑消息正文，原输入框中未发送的文本/附件/引用在内存态被覆盖。
+  3. 持久化层二次放大：`toDraft()`（`ChatInputState.kt:226-250`）把 `textContent.text` 写进 `ChatDraft.text`（此时已是被编辑消息正文），`ChatPage.kt:431-433` 的 `snapshotFlow { inputState.toDraft() }` 触发 `ChatVM.onInputDraftChanged` → `chatDraftStore.save`（`ChatVM.kt:385-389`），把被编辑消息正文**写入 `chat_drafts.json` 覆盖原草稿**。
+  4. `exitEditingMode()`（`ChatInputState.kt:80-84`）只清编辑元数据（`clearEditingFields`），**保留 `textContent` 里被编辑的文本**，既不恢复原草稿，也不把编辑内容与普通草稿分开。
+- **修法建议（约 0.5 天）**：
+  - 在 `EditingDraftState` 增加 `previousDraft: ChatDraft? = null`（可空默认 null 向后兼容，注意避免嵌套 `editing` 自引用——保存前把 `previousDraft.copy(editing = null)` 快照存进去），或仅在 `ChatInputState` 内存暂存 + `toDraft` 中写入该字段。
+  - 从非编辑态首次进入编辑态（`editingMessage == null` → 非 null）时快照原草稿存入 `editing.previousDraft`；连续切换编辑目标（`editingMessage` 从 A 换到 B）保留最初 `previousDraft` 不覆盖。
+  - 取消编辑（`exitEditingMode` / 编辑目标被删除走 `reconcileDeletedEditingTarget`）恢复 `previousDraft` 并清空 `editing`；编辑提交（`ChatVM.kt:376` 附近成功后走清空分支）按产品口径清空编辑态文本并恢复原未发送草稿（推荐恢复原草稿，与「编辑一条、下一条接着写」心智一致，或产品拍板清空）。恢复时 `snapshotFlow` 自然触发一次 `onInputDraftChanged` 把持久化草稿写回正确值。
+  - 单测：`ChatInputState` 进入编辑覆盖→退出恢复原草稿；连续切换两条编辑目标不覆盖首次快照；草稿 JSON 序列化/反序列化（旧数据无 `previousDraft` 兼容）；`ChatVM` 提交编辑后不残留原草稿污染。
+
+#### 3.2 P3 长文件按需读取增加开关（`#2517`）
+
+- **本仓落点**：`DocumentAsPromptTransformer.kt:81` `previewOnly = canReadMore && text.length > MAX_INLINE_DOCUMENT_CHARS`（`DocumentTools.kt:24` 常量 `20_000`），`canReadMore` 由 `TransformerContext.canReadDocuments` 决定。目前一旦开启按需读取能力，长文档**无开关强制只发预览**。
+- **修法建议（约 0.5 天）**：新增全局开关（如 `Settings.documentOnDemandRead: Boolean = true`，走 `SettingsPreferencesCodec` + `BackupContentFilter` 标准三件套，默认 `true` 保持现有行为），置于模型/上下文或文件设置页；开关关闭时 `canReadDocuments = false`（不注册 `read_document` 工具且 `DocumentAsPromptTransformer` 全量注入，走原有截断上限），`TransformerContext` 实参与预览同步透传。补 codec 往返测试与 transformer 开关两态测试。
+- **上游侧动向观察**：上游截至 `80c0440ae` 尚未实现该开关（issue 仍 open），属本仓可先行补齐的反馈项。
+
+### 4. 已有等价与免疫汇总（本轮不新增候选的部分）
+
+- 已有等价：`#2508` 世界书 sticky（`Assistant.kt:868` + `WorldBookTiming`）；`#2507` 划选/引用提问（`QuotedMessage` + `onQuoteSelection`）；`#2520` 整理模型独立（`memoryConsolidationModelId`）。
+- 已闭环：`#2513` 软链误删共享存储（12-30 P0 `287145bab6`）。
+- 不同构免疫：`#2518` 自定义 `LocalClipboard` 崩溃（本仓未引入上游 `090f23017` 的 `LocalClipboard` 包装，原生输入框不受影响）；`#2510`/`#2514` 终端停在加载中（`WorkspaceDetailVM.init` 无条件 `loadWorkspace()`）。
+- STA1N 换域名（代码提交 `7e8ec7057`、peer RP-Hub `1a51cdb`）：本仓无 STA1N 源，均不适用。
+
+### 5. 异常与同步方法说明
+
+- 上游 `rikkahub` 克隆 `upstream` remote 为 `git@github.com:rikkahub/rikkahub.git`，本轮 `git -c http.proxy= fetch upstream master` 一次通过，`refs/remotes/upstream/master` 从 `4da52bd79` 推进到 `80c0440ae`。12-30 专项同步时该本地 remote-tracking ref 未推进，已在文档头部把口径补齐（12-30 评估吸收到 `d5ff9163d` 的事实不变）。
+- peer 24 个克隆就地 fetch（仅更新远端跟踪引用，不 checkout、不动任何克隆本地分支与工作树）：BiliPai 直连报 `schannel: SSL/TLS connection failed`，改用 `https://gh-proxy.com/https://github.com/jay3-yy/BiliPai.git` + 显式 refspec 拉取成功（未改 origin 配置）；OpenHands 直接用官方 URL + 显式 refspec 更新 `refs/remotes/origin/main`，**无需再临时改 `origin` URL**（origin 保持 `ghfast.top` 原配置）；SillyTavern 直取官方 `staging` 写入 `refs/remotes/upstream/staging`。
+- Eta 旧锚点 `28c4cdd5a7f1` 非新 tip 祖先（分支历史重排，`merge-base` 为 `ff71595cbd8e`），本轮按重排后 `ff71595cbd8e..origin/main` 区间评估增量并重建锚点（见 peer-verdicts 20.4）。Cuplivo 本轮 `59b564124b` 为 `8a46981b53` 祖先，未再发生历史重写。
 
 ## 关联
 

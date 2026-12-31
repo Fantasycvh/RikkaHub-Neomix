@@ -40,6 +40,8 @@
 
 > **2026-12-29 全量同步（上游 14 提交 + issue #2496–#2505 + 23 克隆复检）**：上游 `ad431bc5b..4da52bd79`（仍 `3.4.1`）。新候选 **6**（P2×4：压缩流式化与错误卡常驻 `179cf36be`+`26c320077`、请求体流式 JSON 编码与节点分批写 `7b028a40c`、上传内容嗅探 `f9b7ba02c`（关闭 `#2469/#2492`）、长附件 `read_document` 按需读取 `194e83f1b`；P3×2：Google 工具 schema 白名单 `559c1dafc`、提供商类别筛选 `db68fa6d4`）；需拍板 **2**（云沙箱工作区 `439e2fd5e`+`a8857476b`、快速模型自动审批 `4da52bd79`）；不跟 1（新希望商业推荐位）；已有等价 1（skill-creator 远端规避）。peer 侧 12 源有新增共 423 条（374 非合并）、11 源零新增：**peer 新候选 1**（Kelivo `59739c507` 并行工具调用共享 stream index 隔离 P2），NMoi D630/D631/D641/D642 与 Eta MCP 图片展示主体已有等价，判据约 9 条（含 NMoi D629/D640 观察、BiliPai UI 性能、SillyTavern 过期保存/向量索引/重定向硬化）；Cuplivo 锚点再次失效已按 `59b564124b96` 重建。本轮**只评不施**，明细见 [peer-verdicts §十九](peer-verdicts-2026-11-08.md) 与 [upstream-analysis 12-29 节](../planning/upstream-analysis.md)。
 
+> **2026-12-31 全量同步（上游 `d5ff9163d..80c0440ae` 2 提交 + issue `#2506–#2522` + 24 个 peer 克隆复检）**：上游 tip `80c0440ae`（`3.5.1`），代码 2 提交均为不适用（本仓无 STA1N 源），代码新候选 0；issue 侧新候选 **2**——P2 `#2522` 编辑历史消息覆盖未发送草稿且污染持久化草稿（本仓已核实同构）、P3 `#2517` 长文件按需读取增加开关；`#2518` 自定义 `LocalClipboard` 崩溃反向印证 12-30 不跟 `090f23017` 正确，`#2508` sticky/`#2520` 独立整理模型已有等价。peer 复检 24 克隆（常规 23 + 新增 `Rikkahub-DC`），9 源有增量、15 源零新增（Eta 链重排按 merge-base 后区间核对）；peer 新候选 **2**（P2 华灯 `b2dd7dea6` 流式/非流式 annotation 畸形字段容错、P3 搜索 `Call.await()` 取消联动），已有等价 3 类、判据约 10 条。判决汇总见 [peer-verdicts §二十](peer-verdicts-2026-11-08.md)，上游与 issue 明细见 [upstream-analysis 12-31 节](../planning/upstream-analysis.md)。本轮**只评不施**。
+
 **怎么读这份文档**：
 
 1. 要**做事** → 直接看 §三「落地顺序与状态」（唯一口径的当前状态）。
