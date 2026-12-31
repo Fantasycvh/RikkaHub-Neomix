@@ -236,6 +236,7 @@
 - **2026-12-24 同步（上游 6 提交 3.4.1 + 23 克隆复检）**：上游同步点 `3a6ee1224`（tag `3.4.1` = `52656fa1f`）：候选 5（**P1** `a09e4dc54` 数据库损坏不删库 + FTS 仅损坏重建，本仓 requery 工厂仍默认删库；**P3×4** `8248807a0` S3 自定义 path（#2478）、`#2486` 透明度滑条小数逗号 locale、`#2484` Gemini schema 剥离 `deprecated`、`411cda2ca`+`52656fa1f` web 文件夹滚轮与发送后置顶（#2433））、已有等价 1（`3a6ee1224` OpenRouter admission 429 重试，Fixes #2477）、不适用 2；issue #2479–#2486（`#2482` 强化 P2 `#2464`；`#2480`/`#2481`/`#2483` 观察；`#2485` Ateve 搜索源不跟/待拍板）。peer 15 源约 510 条（437 非合并）、8 源零新增，无新 peer 候选（L3Hub `d2e70bd65` 为 DB 同族旁证）。明细见 §十七与 upstream-analysis 12-24 节。
 - **2026-12-27 全量同步（上游 20 提交 + issue #2485–#2495 + 23 克隆复检）**：上游同步点 `ad431bc5b`（版本仍 `3.4.1`）：新候选 **5**（P2 `ded60289b` DiffView 超长行截断、P2 `#2494` Web 公式 `<` remend 截断（本仓实测复现，`remend@1.5.3` 实测已修）、P2 `0fd273067` 子集 MCP 改 URL 清 OAuth、P3 `b9d502933` 残件 Temperature/TopP 逗号输入、P3 `9c2afcaa0` AnySearch）；需拍板 **4**（ChatGPT SIWC 三包、`ad431bc5b` 多工作区绑定、MCP 技能 SEP-2640、`#2488` 工作区 API Key 保险库），`#2469` 白名单拍板项获 `#2492`（`.eml`）强化。peer 新候选 **0**；nmoi 历史重写已按新根重建锚点。本轮**只评不施**，明细见 §十八与 `upstream-analysis.md` 12-27 节。
 - **2026-12-29 全量同步（上游 14 提交 + issue #2496–#2505 + 23 克隆复检）**：上游 `ad431bc5b..4da52bd79`（仍 `3.4.1`）。新候选 **6**：P2×4（`179cf36be`+`26c320077` 压缩流式化与失败错误卡常驻、`7b028a40c` 请求体流式 JSON 编码与节点分批写、`f9b7ba02c` 上传文件按内容嗅探（关闭 `#2469/#2492`）、`194e83f1b` 长附件 `read_document` 按需读取）；P3×2（`559c1dafc` Google 工具 schema 白名单、`db68fa6d4` 提供商列表类别筛选）。需拍板 **2**（`439e2fd5e`+`a8857476b` 云沙箱工作区、`4da52bd79` 快速模型自动审批）；不跟 1（`051cadede` 新希望商业推荐位）；已有等价 1（`4768fe365` skill-creator 远端规避）。peer 23 克隆 12 源有新增共 423 条（374 非合并）、11 源零新增：**peer 新候选 1**（Kelivo `59739c507` 并行工具调用共享 stream index 隔离 P2），已有等价/判据若干（Eta MCP 图片展示主体已有等价；NMoi D630/D631/D641/D642 本仓已有等价）；Cuplivo 锚点再次失效已重建。本轮**只评不施**，明细见 §十九与 `upstream-analysis.md` 12-29 节。
+- **2026-12-31 晚 全量台账源码销账回写（以本条、各节回写块与 §二十一为当前状态口径，覆盖历史「未实施/只评不施/仍开」快照）**：12-31 四项候选（含上游 `#2522`/`#2517`）已全部实施并本地提交（`2ef669ff48`/`9773f8579d`/`9171484858`/`06f9678306`，文档归档 `5d090d8e5c`，均未 push）。历史 peer/上游已落地但台账未销的集中核销：12-29 peer 唯一新候选 Kelivo 共享 stream index 已由 `bd67c360d6`（+`f3ecc43817`）落地；12-20 与 12-27 上游侧候选及 12-20 peer P3 三件全部落地；L3Hub #10 SSH 凭据清理已由 `a67a95c89e`（`SshCredentialSanitizer`）落地；Eta 首轮 5 项中 #23/#25/#26 已落地（`9db3cceffb`/`a6ab803625`/`997066840d`）、#22 请求侧已有等价（`ToolResultBalancingTransformer` `506f869012`），**只剩 #24 敏感工具身份级瞬态化仍开**；§14.2 #1 代理字符已落地 `f232a63ed3`、#2 已有等价。上游侧 `#2497` 图片搜索（`c7bbbd7661`，更正原「未接」误判）、`#2469`/`#2492` 白名单（`c099d38624` 内容嗅探）、`#2464`/`#2482`（`6e5531d4b2`）亦均已落地销账（见 upstream-analysis 文首总回写）。peer 侧剩余真候选收敛为：Eta #24 敏感工具瞬态化（需拍板）与出站/落盘敏感过滤脱敏（需拍板）两项；明细见 §二十一。
 
 ## 五、本轮增量判决（2026-11-08：NMoi 173 提交 + BiliPai 108 提交）
 
@@ -586,6 +587,8 @@ arm64 debug）走查通知权限卡与世界书编辑对话框，logcat 无新�
 ### 12.1 候选池（按建议顺序，均未实施、待拍板）
 
 > **2026-12-05 落地回写**：第 1/2/3/4/5 项、第 6 项的「轮中引导 / 截断超窗压缩重试 / 路径掩盖」、第 7 项的 `list_agents` / 应用锁 / UI 缩放 / 设置字段守卫 / Sheet 统一退场均已落地（`2defc143d1`、`80a7bf684b`、`c700abf3d4`、`77a460298c`、`e8724fb8db`、`b21e2fe7f1`、`101ea9cad1`）；**未做只剩联网隔离 seccomp**（产品决定）。下文保留评估当时的原始候选描述。
+>
+> **2026-12-31 晚补记销账**：第 3 项左半「SSH 凭据解不开时清理」（后续挂账代号「L3Hub #10 SSH 凭据清理」，12-05 回写仅覆盖了右半 SSH 写工具）已由 `a67a95c89e`（12-25）落地——新增 `SshCredentialSanitizer.dropUnreadable` 剔除当前设备 Keystore 解不开的 SSH 密文并标记需重输，接入备份恢复链与 `WorkspaceSshEditorPage` 引导。至此 L3Hub 首轮 SSH 凭据挂账关闭；联网隔离 seccomp 仍为产品决定未做。
 
 1. **多态列表逐条宽容解码**（P2，~2–3 小时）：fork `SettingsFields.kt:82 decodeListLenient` + `SettingsLenientDecodeTest`；本仓 `PreferencesStore.kt:776` 整体解码，一条未知提供商 `type` 即整份设置解码失败、启动卡死。只取逐条解码，「失败退回默认值」不跟。
 2. **Shell 命令分档免审批**（P2，~0.5–1 天）：fork `WorkspaceCommandPolicy`（167 行纯函数 + 单测）READ_ONLY 免审批 / DANGEROUS 强制确认 / 不确定一律审批；本仓只有布尔覆盖（`WorkspaceTools.kt:109`）。同时关掉 NMoi ③「命令内容级判定」与 PurrCat blocked-first 两条旧挂账的放行半边。
@@ -628,7 +631,9 @@ arm64 debug）走查通知权限卡与世界书编辑对话框，logcat 无新�
 
 总评：**候选 5（P2×3 + P2/P3×1 + P3×1）/ 设计参照 8 组 / 已有等价 20 类 / 不跟 8 类 / 判据 8 条**。产品轴相反（系统助手 + 设备 Agent vs 聊天工作台），可借的全部落在运行时纪律。
 
-### 13.1 候选池（按建议顺序，均未实施）
+### 13.1 候选池（评估快照；实施状态见下方 12-31 回写，5 项中仅 #3 仍开）
+
+> **2026-12-31 晚落地回写（回源码与提交核实）**：#1 中断补桩**请求侧已有等价**（`ToolResultBalancingTransformer` `506f869012` 合成 `do not re-run it automatically, ask the user first` 结果，差异仅在持久化落库）；#2 签名回合禁压缩**已落地 `9db3cceffb`**（加固 `7572e79410`）；**#3 敏感工具身份级瞬态化仍未实施（唯一仍开项，需拍板）**；#4 单闹钟调度**已落地 `a6ab803625`**（全局单 PendingIntent 最近到期点覆盖重排）；#5 关闭思考剥离覆盖键**已落地 `997066840d`**（`stripReasoningOverrides` + `CustomBodyReasoningStripTest`）。
 
 1. **中断工具批次补桩**（P2，~半天，纯逻辑）：`model/AgentToolBatchRecovery.kt` 扫描 transcript，给「有 `tool_calls`、无对应 tool 结果」的调用补 `{ok:false, code:"TOOL_INTERRUPTED", 不要自动重放}`；本仓 `AgentRunReconciler` 只把 run 标 `INTERRUPTED`，会话里留断口。与 `ToolResultBalancingTransformer`（配平）不重叠。
 2. **签名工具回合禁止压缩**（P2，~2–3 小时，纯逻辑）：`model/SignedToolContext.kt` + `AgentContextSession.compact()`——Anthropic/Gemini 签名未回传时自动压缩跳过、强制压缩抛 `*_THINKING_CONTEXT_LOCKED`；本仓现有守卫只保 tool call↔result 配对，不含签名时序。
@@ -697,6 +702,8 @@ arm64 debug）走查通知权限卡与世界书编辑对话框，logcat 无新�
 **总评：吸收 0 / 新候选 5（均 P3）/ 判据 4 / 已有等价 ~10 / 零新增 7 源 / 未复检 1 源（SillyTavern）。**
 
 ### 14.2 候选池（P3，标题级证据，落地前回源码）
+
+> **2026-12-31 晚核对**：#1 会话代理字符容错**已落地 `f232a63ed3`**（`SurrogateUtils` 编码清洗 + `decodeSqliteJson` 有界无歧义修复，会话解码已接入）；#2 Google 目录缺字段防御**已有等价**（`ModelCatalog.kt:212` `supportedGenerationMethods` 缺失时 `.orEmpty()` 不抛异常）。#3 状态栏回顶、#4 热力图按天筛选、#5 LaTeX 装饰表格源码核实仍未做，维持 P3 观察不列当前活跃候选。
 
 1. **会话代理字符解码容错**：上游 `fix(db)`「落单代理字符导致会话打不开」——坏 UTF-16 代理项让整条会话反序列化失败。本仓会话解码是否有同族兜底待核；建议按「逐条宽容解码」思路只跳过坏字段，不丢整条会话（与 L3Hub #2 同族，可合并立项）。
 2. **Google 模型目录缺字段防御**：上游 `fix(google)`「模型列表缺少 `supportedGenerationMethods` 时崩溃」。本仓 `GoogleProvider` 解析远端目录时可对照，缺字段降级为空能力而不是抛异常。
@@ -804,6 +811,8 @@ purrcat `0f891251ee`（12-09）、Miffan `f4bbedf70d`（12-08）、MineChat `32d
 
 评估当日（12-12）用户拍板后落地 2 条：候选 1（同 id `tool_call_id`，兼容优先的做法）与候选 2（`BackupForegroundService` 改 `stopSelf(startId)`）；候选 3（任务清单回执瘦身）暂缓。提交 `14ef95ce4b` + `46a4f79ae3`（候选 1）与 `72bcc2ee1b`（候选 2），已推送并随 `1.0.28-beta.29` 发布；验证记录见 upstream-analysis 12-12「落地回写」。核实到的旧挂账销账（ASR 录音常亮、后台任务完成通知模型、Web LaTeX、sandbox 链接、Phone Use 截图遮蔽、L3Hub 首轮 11 条）见 upstream-analysis 12-12 节「销账」。仍未动的旧候选：Eta 首轮 #22（中断工具批次补桩）/#23（签名工具回合禁止压缩）/#24（敏感工具身份级瞬态化）——本轮 grep 仍为 0 命中。#25（AlarmManager 单闹钟调度）基本已有：[ScheduledTaskAlarms.kt](../../app/src/main/java/app/androidrik/rikkahub/service/ScheduledTaskAlarms.kt)（10-30 起的三档降级梯子，主档 `setAlarmClock` 不占 while-idle 配额）；与 Eta 的差别是本仓按任务各排一个闹钟，不是全应用只排最近一个，降级到 while-idle 档时多任务仍会抢配额，列观察。
 
+> **2026-12-31 晚更正（覆盖上方旧述）**：上述 Eta 旧候选后续均已处理——#22 请求侧已由 `ToolResultBalancingTransformer`（`506f869012`）合成「不自动重跑」结果覆盖（持久化回写未做，降为可选差异）；#23 已由 `9db3cceffb` 落地；#25 已由 `a6ab803625` 改为**全局单一 PendingIntent**（`earliestArmTarget` 选最近到期点覆盖重排，不再是按任务各排一个）；另 §13.1 第 5 项思考覆盖键剥离已由 `997066840d` 落地。Eta 首轮真正仍开的只剩 #24 敏感工具身份级瞬态化。
+
 ### 15.8 异常与方法论
 
 - **SillyTavern 克隆的 remote 名不是 `upstream`**：`git remote -v` 只有以 URL 命名的 remote 和已失效的 SSH `origin`，但 `refs/remotes/upstream/staging` 存在。按 ref 而不是按 remote 名取：`git -C SillyTavern -c http.proxy= -c https.proxy= fetch --no-tags https://github.com/SillyTavern/SillyTavern.git +refs/heads/staging:refs/remotes/upstream/staging`。
@@ -839,6 +848,8 @@ purrcat `0f891251ee`（12-09）、Miffan `f4bbedf70d`（12-08）、MineChat `32d
 **总评：评估时吸收 0 / 候选 8（均 P3：上游 5 + L3Hub 1 + NMoi 1 + Eta 1）/ 需拍板 2（自研悬浮窗替换 FloatingX、出站/落盘敏感凭据处理）/ 已有等价 9 类 / 判据记账 7 条 / 不适用与观察若干 / 零新增 9 源 / 锚点失效 1 源（Cuplivo，已按新链重建）。**
 
 ### 16.2 候选池（均 P3，落地前回源码）
+
+> **2026-12-31 晚销账回写：8 个候选全部已落地**——#1 HTTP/1.1 `6a4582876c`；#2 `/tmp` 1777 与 #3 proot `.105` 一并落地 `d8cd94848f`；#4 导出图思考链缩放 `e7b19646dc`；#5 Codex `0.177.4` `c2c3398256`；#6 SavedState 闸门 `8dad2e6c43`；#7 `reasoningTokens` `7530f0c06e`；#8 瞬态错误文案 `4ea122e441`。§16.3 需拍板中悬浮窗已落地 `61d87656e3`（已有内联销账）；**仅剩「出站敏感文本过滤 / 明文凭据原地脱敏」未拍板未实施**。
 
 1. **强制 HTTP/1.1 开关**（上游 `a257c2561`，约 30 行 + 2 个字符串键×3 语）。[DataSourceModule.kt:288-300](../../app/src/main/java/app/androidrik/rikkahub/di/DataSourceModule.kt#L288) 的 `OkHttpClient.Builder` 链无 `protocols`，[SettingPreferencesNetworkPage.kt](../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesNetworkPage.kt) 无开关。上游键名 `network_force_http1`，存 SharedPreferences，client 启动即构建所以需重启生效。注意本仓该 builder 还挂了 `SettingsProxySelector` / 代理认证 / `SocksCredentialRegistry`（两层代理，见 [design-proxy-two-layer.md](../design/completed/design-proxy-two-layer.md)），开关只是追加 `.protocols(listOf(Protocol.HTTP_1_1))`，不动代理链；若仓库另有手写 `OkHttpClient`（WebDAV / TTS / MCP 等不挂 DI 的覆盖面在代理设计稿里列过）需一并核。动因 #2456 与本仓 12-12 已判的 #2450「IOException 重试」是同一代理 HTTP/2 大请求重置问题的兜底与根因两面。
 2. **`/tmp` 粘滞位**（上游 `5ba269024`，约 15 行 + 2 个单测）。[RootfsPatcher.kt:249-262](../../workspace/src/main/java/app/androidrik/workspace/RootfsPatcher.kt#L249) `ensureTempDirs` 只设 `setReadable/setWritable/setExecutable(true, false)`，无粘滞位；上游对 `tmp` / `var/tmp` 设 `unix:mode = 0b001_111_111`（1777），`runCatching` 跳过宿主侧解析不到的绝对路径软链接。注释给的理由：无粘滞位的 `/tmp` 会被 Claude Code 等判为不安全而拒绝在里面建 socket。每次开终端/跑命令都会经过这里，已有工作区无需重装；`Files.setAttribute` 需 API 26+，本仓已满足。
@@ -974,6 +985,8 @@ Miffan `702c19a8`（12-20）、purrcat `0f891251`（12-09）、MineChat `32d4b05
 - **已有等价**：① 本仓覆盖恢复不整目录清工作区；③ 换库前 A 档 `safety_backup`（VACUUM INTO）+ 旧库三件套 `restore_applied/` 回滚；④ `RikkaHubApp.doBoot` 仅在 Application 启动执行一次。
 - 验证：JVM 相关 7 个测试类全绿；真机 `DatabaseFingerprintInstrumentedTest` **OK (1 test)**（摘要稳定/写入变化/与 merge 基准一致），回归 `MessageIndexCorruptionTest` **OK (1 test)**；普通 `:app:assembleDebug` 已重建。
 
+> **2026-12-31 晚收尾销账**：17.2 候选 5 中「文件夹栏滚轮」已按 17.7 落地、「发送后置顶」维持拍板不移植；此前挂账的既有 P2 `#2464`（及 12-24 强化的 `#2482`）已于 12-25 由 `6e5531d4b2` 落地（附 `GoogleSearchTraceReplayTest`）；`#2478` S3 路径已由 `d0dd1bcdb3` 落地（每设备不同 `path` 即实现设备隔离）；`#2469`/`#2492` 已由 `c099d38624` 落地。12-24 轮上游侧候选全部闭环。
+
 ## 十八、2026-12-27 全量克隆同步轮判决（上游 20 提交 + 23 克隆复检）
 
 > 范围：`<work>\projects` 本地克隆逐仓就地 `git fetch`（`-c http.proxy=` 直连；OpenHands 临时改官方 URL 后恢复、SillyTavern 直取官方 staging URL，见 18.4）。计数取「12-24 新 tip..当前 tip」总数，括号内 `--no-merges`。证据级别：上游 20 提交逐条读 diff/说明并回本仓代码核对；L3Hub、Eta、Kelivo 为标题级 + 关键提交 diff/stat 级并回本仓代码核对（Eta `9e87d42d`/`269500b0`、Kelivo `2c9c19d30`）；NMoi 因历史重写按新链提交说明与日期核对；其余为标题级。上游 20 提交与 issue #2485–#2495 明细见 [upstream-analysis「2026-12-27 同步」](../planning/upstream-analysis.md)，本节不重复。**本轮只评不施**（未改源码、未提交）。
@@ -998,6 +1011,8 @@ Miffan `702c19a8`（12-20）、purrcat `0f891251`（12-09）、MineChat `32d4b05
 **总评**：上游侧新候选 **5**（P2 `ded60289b` DiffView 截断、P2 `#2494` Web `<` remend 截断、P2 `0fd273067` 子集 MCP 改 URL 清 OAuth；P3 Temperature/TopP 逗号输入、P3 AnySearch）+ 需拍板 **4**（SIWC 三包、多工作区、MCP 技能 SEP-2640、`#2488` 密钥保险库）+ `#2469` 拍板项获 `#2492` 强化；**peer 侧新候选 0**；已有等价/主体等价（peer 侧）3 类；判据记账 6 条；零新增 **13 源**；锚点失效重建 **1 源（nmoi）**。本轮**只评不施**。
 
 ### 18.2 peer 已有等价与判据核对（对照本仓最新 HEAD）
+
+> **2026-12-31 晚回写**：本轮 peer 侧新候选为 **0**，无 peer 候选挂账；上游侧新候选 5 与需拍板中的 3 项后续均已落地（`ef5f82e0fe`/`28a0e14a9d`/`d9e8648a19`/`3e67c182b0`/`31df575925`；`1da6f23bd6`/`aba5430bcb`/`41900b8f47`+`70b33a25df`），`#2488` Key 保险库拍板不做。
 
 - **Eta `9e87d42d`（启动认领时推进 `next_run_at` 消 5 秒重复触发）→ 已有等价**：本仓 `ScheduledTaskDAO.kt:82` 的 `claim(id, seen, advanced, claimedAt)` SQL 为 `WHERE id=:id AND enabled=1 AND next_run_at=:seen` 原子更新 `next_run_at`（ONCE 走 `claimOnce` 认领即 `enabled=0`，`:85-89`），`ScheduledTaskExecutor.kt:89-91` 先 `taskRepository.claim(task)` 未认领成功直接跳过——多入口并发触发只会执行一次，覆盖 Eta 修复语义。
 - **Eta `269500b0`（损坏/不可读 SKILL.md 隔离不阻断对话）→ 主体已有等价**：本仓 `SkillDirectoryScan.kt` `parseSkillDir` 对 `readText()` 与解析包了 `try/catch(Exception)` 返回 `Result.failure(ReadFailed)` 并打 `Log.w`（`:80-86`），`listInvalidSkillDirsIn` 单独列出不可识别目录，单个坏 skill 不阻断扫描。小差异记判据：严格有界 UTF-8、符号链接拦截（`isSymbolicLink`）、内置 skill 损坏时 `unlink` 自愈与同名 ZIP 原位覆盖提示；本仓未做这几项强化，但无「阻断对话」缺陷，不单列候选。
@@ -1064,7 +1079,9 @@ Miffan `702c19a8`（12-20）、purrcat `0f891251`（12-09）、MineChat `32d4b05
 
 ### 19.2 peer 新候选与判据核对（对照本仓最新 HEAD）
 
-- **Kelivo `59739c507`（并行工具调用共享 stream index 隔离）→ 新候选 P2**
+> **2026-12-31 晚回写**：下方唯一 peer 新候选 Kelivo `59739c507` 已于 12-29 落地 `bd67c360d6`（+ 加固 `f3ecc43817`）并销账；上游 6 候选 + 2 拍板亦当日全部落地（见 upstream-analysis 12-29 节回写）。同轮 issue `#2497` 图片搜索经核实已于 12-26 `c7bbbd7661` 落地（更正原「未接」误判），`#2469`/`#2492` 已由 `c099d38624` 落地关闭。
+
+- **Kelivo `59739c507`（并行工具调用共享 stream index 隔离）→ 新候选 P2（✅ 已于 12-29 落地 `bd67c360d6` + 加固 `f3ecc43817`，销账）**
   - 上游问题：OpenAI 兼容网关可让并行工具调用共用同一个流式 `index`；后续参数分片不带 vendor id，只凭 index 归属。Kelivo 此前 `_toolIdsByIndex` 首见 id 即绑定 index，第二个调用复用同 index 后，前一个调用的后续参数会被拼到后一个调用上（或反），静默损坏工具参数。
   - Kelivo 修法：`_slotByWireIndex` 与 `_slotByVendorId` 双映射、本地 slot 编号与 wire index 脱钩；已知 vendor id 优先按 id 续接同名调用，处理 id 迟到/轮换（`firstVendorId` 保留与旧 id 清理）；完整快照（非流式/整包）对账冲突时抛 `ToolCallInterruption.invalidArguments()`；测试 176 行。
   - 本仓现状：`ai/src/main/java/app/androidrik/ai/provider/providers/openai/ChatCompletionsStreamDecoder.kt:52-99` 仍 `toolIdsByIndex[index]` + `toolId = id ?: getOrPut(index)`，后续无 id 分片会落到最后一次写入 index 的 id；同一 index 被网关并行复用时参数错配。适配约 0.5 天（解码器改双映射 + 快照对账 + 单测）。
@@ -1143,14 +1160,14 @@ Miffan `702c19a8`（12-20）、purrcat `0f891251`（12-09）、MineChat `32d4b05
 
 ### 20.2 peer 新候选与重点核对（对照本仓 HEAD `cc21a7f0fe`）
 
-- **新候选 P2-A：华灯 `b2dd7dea6` 流式 `parseAnnotations` 畸形字段容错（约 1 小时，可与下面 P3-B 打包半天）**
+- **新候选 P2-A：华灯 `b2dd7dea6` 流式 `parseAnnotations` 畸形字段容错（约 1 小时，可与下面 P3-B 打包半天）** ✅ **已实施 `9171484858`（12-31 本地提交，未 push）**
   - 华灯改动：`ChatCompletionsStreamDecoder.parseAnnotations` 对非 object 元素用 `jsonObjectOrNull ?: return@mapNotNull null`；`type` 改 `annotation["type"]?.jsonPrimitiveOrNull?.contentOrNull`；`title`/`url` 改 `jsonObjectOrNull`/`jsonPrimitiveOrNull`；未知或缺失 type 一律 `else -> null`，不再 `error(...)`。
   - **本仓现状（部分同构，未完全覆盖）**：
     - 流式 `ai/src/main/java/app/androidrik/ai/provider/providers/openai/ChatCompletionsStreamDecoder.kt:265-280`：已对未知字符串 `type` 走 `else -> Log.w + null`（这一半已有），**但**第 266-267 行 `annotation = element.jsonObjectOrNull` 后未判空（元素为字符串/`null` 时 `annotation?.get("type")` 为 null 触发 `error("type is null")`），且 `type` 缺失/`null`/非 primitive（如 `"type":{}` 时 `.jsonPrimitive` 抛 `IllegalArgumentException`）都会直接炸掉整轮流；`annotation["url_citation"]?.jsonObject` 与 `title`/`url` 的 `.jsonPrimitive` 在字段类型漂移时同样抛异常。
     - 非流式 `ChatCompletionsAPI.kt:1040-1053` 有完全相同的 `element.jsonObjectOrNull`（已安全）后 `annotation["type"]?.jsonPrimitive?.contentOrNull ?: error("type is null")` 与 `title`/`url` `.jsonPrimitive` 裸取（非流式会抛异常导致整次非流式回复失败）。
   - **修法**：两处统一改全链 `jsonObjectOrNull` / `jsonPrimitiveOrNull`（`element.jsonObjectOrNull ?: return@mapNotNull null`、`type` 可空后 `when(type)` 未知/缺失走 `else -> null` 并保留日志，`url_citation` 内部字段全部 `OrNull` 兜底 `""`）；保留本仓 12-29 落地的并行工具槽位隔离逻辑不动。补测试：含 `{}`、`{"type":{}}`、`null`/字符串元素、`url_citation.title` 为数字/对象、正常 `url_citation` 混合的流式 delta 与非流式 message——断言文本与非 `stop` 结束原因不丢、合法引用保留、脏项跳过。现有测试目录尚无 `ChatCompletionsStreamDecoderNullTest.kt`（仅 `ImageTest`/`ToolSlotTest`），可新建独立测试类避免与并行改动冲突。
 
-- **新候选 P3-B：搜索 `Call.await()` 补协程取消联动（华灯 `950485999` 触发核对，约 1 小时）**
+- **新候选 P3-B：搜索 `Call.await()` 补协程取消联动（华灯 `950485999` 触发核对，约 1 小时）** ✅ **已实施 `06f9678306`（12-31 本地提交，未 push；含 `common.http` 同根 `await` 与 Bocha/Zhipu/Exa/DeepSeek 阻塞 `.execute()` 一并改异步及取消异常透传）**
   - 华灯 `950485999 fix(search): cancel requests with their coroutine` 修复搜索请求不随协程取消的问题。
   - **本仓核对**：共享扩展 `Call.await()`（[SearchService.kt:520](../../search/src/main/java/app/androidrik/search/SearchService.kt)）用了 `suspendCancellableCoroutine` + `enqueue`，**未写 `continuation.invokeOnCancellation { cancel() }`**——协程取消时 HTTP 请求仍在后台继续跑完（占连接、带宽与配额）。该扩展被 Brave、Doubao、Firecrawl、Grok、Jina、Kimi、LinkUp、Metaso、Ollama、AnySearch 等十余个搜索服务共用，一处修复全部受益。
   - 另 Bocha、Zhipu、Exa、DeepSeek 等少数路径直接调阻塞 `newCall(request).execute()`（如 `BochaSearchService.kt:74`、`ZhipuSearchService.kt:73`），若处于 `withContext(Dispatchers.IO)` 中同样不会随取消中断阻塞 IO。
@@ -1200,3 +1217,32 @@ Miffan `702c19a8`（12-20）、purrcat `0f891251`（12-09）、MineChat `32d4b05
 - **BiliPai 直连 TLS 握手失败**：`git -c http.proxy= fetch origin` 报 `schannel: failed to receive handshake`，改 `git -c http.proxy= fetch https://gh-proxy.com/https://github.com/jay3-yy/BiliPai.git +refs/heads/main:refs/remotes/origin/main` 一次通过并更新 `origin/main`（**不改 `origin` URL 配置**）。
 - **OpenHands / SillyTavern 免改 remote 配置**：本轮 OpenHands 用 `git fetch https://github.com/OpenHands/OpenHands.git +refs/heads/main:refs/remotes/origin/main --filter=blob:none`（官方 URL 直连成功），不再像前两轮临时 `remote set-url` 再恢复；SillyTavern 同样用官方 URL + `+refs/heads/staging:refs/remotes/upstream/staging` 显式 refspec，两个仓库的 `remote.origin.url` 均保持原值未动。
 - **只 fetch 不动工作树**：所有 peer fetch 均用 `git -C <clone> fetch` 或显式远端 ref 更新 `refs/remotes/...`，未执行 `pull`/`merge`/`checkout`，未触碰各克隆当前检出的分支（例如 `nmoi` 本地检出 `toolchain/agp9-neomix` 保持不变）。
+
+## 二十一、2026-12-31 晚 全量台账销账回写（源码 + git 历史逐项核对）
+
+> 本轮只核源码与提交历史做台账销账，不改历史评估快照、不改业务源码。上游 issue 与 `upstream-analysis` 侧的逐项总表见 [upstream-analysis 文首「2026-12-31 晚 台账销账总回写」](../planning/upstream-analysis.md)；本节汇总 peer 侧与跨文档旧挂账的最终销账口径。
+
+### 21.1 已落地 / 已有等价（销账）
+
+| 旧挂账 / 原候选 | 当前核实结论与提交 |
+|---|---|
+| 12-31 peer 新候选 2（华灯 annotation 容错 P2、搜索 `Call.await()` 取消联动 P3）+ 上游 issue 候选 2（`#2522`、`#2517`） | **全部已实施并本地提交（未 push）**：`9171484858`（含非流式与流式两处、混合畸形测试）、`06f9678306`（另修 `common.http` 同根 `await` 与 Bocha/Zhipu/Exa/DeepSeek 阻塞 `.execute()`）、`2ef669ff48`、`9773f8579d`；评估文档归档 `5d090d8e5c` |
+| 12-29 peer 唯一新候选：Kelivo `59739c507` 并行工具共享 stream index 隔离（§19.2 P2） | **已落地 `bd67c360d6`（12-29）**（槽位与 wire index 解耦），同日加固 `f3ecc43817`（连续匿名工具调用隔离与历史 ID 映射保留） |
+| 12-20 peer P3 三件（§16.2 #6/#7/#8）与上游侧 5 个 P3 + 需拍板悬浮窗 | 全部已落地：SavedState `8dad2e6c43`、`reasoningTokens` `7530f0c06e`、瞬态文案 `4ea122e441`；上游侧 `6a4582876c` / `d8cd94848f` / `e7b19646dc` / `c2c3398256`、悬浮窗 `61d87656e3` |
+| 12-27 上游侧 5 候选与 3 项拍板大特性（§十八） | 全部已落地（见 §18.2 回写块），peer 侧本轮新候选为 0；`#2488` Key 保险库拍板不做 |
+| L3Hub #10「SSH 凭据解不开时清理」（§12.1 第 3 项左半，长期挂账） | **已落地 `a67a95c89e`（12-25）**：`SshCredentialSanitizer.dropUnreadable` 在备份恢复/Keystore 密钥失效解不开密文时剔除目标与跳板凭据并回报重输，`WorkspaceSshEditorPage` 提供重输引导 |
+| Eta 首轮 §13.1 #2（即旧编号 #23）签名工具回合禁止压缩 | **已落地 `9db3cceffb`（12-20）**，后续 `7572e79410` 修复「签名工具与最终答复同消息」误锁 |
+| Eta 首轮 §13.1 #4（旧编号 #25）AlarmManager 单闹钟调度 | **已落地 `a6ab803625`（12-20，提交说明即标注 Eta 首轮候选）**：全局单一 `PendingIntent`（固定 request code）+ `earliestArmTarget` 选最近到期点覆盖重排 + `setAlarmClock`/`setExactAndAllowWhileIdle`/`setAndAllowWhileIdle` 降级。§15.7 旧文「本仓按任务各排一个闹钟」系当日晚些时候提交前的快照，已更正 |
+| Eta 首轮 §13.1 #5（思考关闭剥离 custom body 覆盖键） | **已落地 `997066840d`（12-20）**：`Request.kt` `stripReasoningOverrides` 递归清理 `thinking`/`thinking_budget`/`enable_thinking`/`reasoning_*` 等覆盖键并保留结构化输出与工具参数，附 `CustomBodyReasoningStripTest` |
+| Eta 首轮 §13.1 #1（旧编号 #22）中断工具批次补桩 | **请求侧已有等价（核心风险销账）**：`ToolResultBalancingTransformer`（`506f869012`）对无结果调用合成 `"do not re-run it automatically, ask the user first"`（`_meta.synthesized=true`）防拒收与模型自动重跑副作用工具；差异仅在「不写回持久会话」，持久化补桩降为可选增强 |
+| §14.2 #1 会话代理字符容错、#2 Google 目录缺 `supportedGenerationMethods` 防御 | #1 **已落地 `f232a63ed3`**（`SurrogateUtils` 写库前 `replaceLoneSurrogates` + `decodeSqliteJson` 有界无歧义修复，已接入会话节点/字段解码）；#2 **已有等价**（`ModelCatalog.kt:212` `(row["supportedGenerationMethods"] as? JsonArray).orEmpty()` 安全降级） |
+| 12-12 搁置的需拍板「IM 模式首页」 | **已落地** `9d9d3f6892`（阶段 1，12-20）+ `6463d14820`（阶段 2 预览列与宽屏双栏，DB v91） |
+
+### 21.2 核实后仍开（未实施 / 未拍板 / 暂缓 / P3 观察）
+
+1. **敏感工具身份级瞬态化**（Eta 首轮 #24 / §13.1 #3，P2）：仍未实施，需拍板敏感工具清单与默认开关（这是 Eta 首轮 5 项里唯一仍开的正式候选）。
+2. **出站敏感文本过滤 / 落盘明文凭据原地脱敏**（§16.3，L3Hub `6fc592b62` + NMoi `64871d9`）：仍未拍板未实施（改用户数据策略风险高）。
+3. **百炼 `fun-asr-realtime` 经典 DashScope 协议**（上游 `#2460`）：未实施，需真实 API Key 联调（详见 upstream-analysis C 节）。
+4. **大依赖批升级**：12-09 挂账未做，需按当前版本矩阵重评。
+5. **用户拍板暂缓 / 产品决定不做（非默认待办）**：TodoWrite 回执瘦身（12-12 候选 7，暂缓）；L3Hub 联网隔离 seccomp（产品决定未做）；`#2488` API Key 保险库与 Thinking Machines 图标（已明确不做/跳过）。
+6. **P3 观察小件（源码核实未做，不主动推）**：§14.2 #3 状态栏回顶按前台页分派、#4 用量热力图按天筛选、#5 LaTeX 装饰表格/盒子；以及 MCP 自定义超时（`#2519`）、MCP 手动图标（`#2515`）、日历改/删（`#2512`）、端侧离线 TinyASR（`#2506`）、持久化版 `TOOL_INTERRUPTED` 补桩等。
