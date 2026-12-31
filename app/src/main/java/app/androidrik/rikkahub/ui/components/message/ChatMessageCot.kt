@@ -144,6 +144,7 @@ fun List<UIMessagePart>.groupMessageParts(
     if (role != MessageRole.ASSISTANT) {
         this.fastForEachIndexed { index, part ->
             if (part is UIMessagePart.Text && part.text.isBlank()) return@fastForEachIndexed
+            if (part is UIMessagePart.Notice && part.text.isBlank()) return@fastForEachIndexed
             if (part is UIMessagePart.Reasoning && part.reasoning.isBlank()) return@fastForEachIndexed
             result.add(MessagePartBlock.ContentBlock(part, index))
         }
@@ -151,6 +152,7 @@ fun List<UIMessagePart>.groupMessageParts(
     }
 
     this.fastForEachIndexed { index, part ->
+        if (part is UIMessagePart.Notice && part.text.isBlank()) return@fastForEachIndexed
         when (part) {
             is UIMessagePart.Reasoning -> {
                 // Signature-only parts are still required for replay. Skip the card, keep the

@@ -92,6 +92,7 @@ import app.androidrik.rikkahub.ui.components.message.tools.ToolDisplayNameSpec
 import app.androidrik.rikkahub.ui.components.message.tools.localizedToolDisplayName
 import app.androidrik.rikkahub.ui.components.message.tools.resolveToolDisplayName
 import app.androidrik.rikkahub.ui.components.message.MessagePartBlock
+import app.androidrik.rikkahub.ui.components.message.ReadOnlyMessageStep
 import app.androidrik.rikkahub.ui.components.message.ThinkingStep
 import app.androidrik.rikkahub.ui.components.message.groupMessageParts
 import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
@@ -502,8 +503,8 @@ private fun ExportedChatMessage(
     val messageTimestamp = remember(message, messageDisplayConfig) {
         resolveExportMessageTimestamp(message, messageDisplayConfig)
     }
-    val showModelLabel = message.role == MessageRole.ASSISTANT &&
-        ((prevMessage?.role == MessageRole.USER && exportLabel.label.isNotBlank()) || message.groupSpeakerId != null)
+    val showModelLabel = message.semanticRole == MessageRole.ASSISTANT &&
+        ((prevMessage?.semanticRole == MessageRole.USER && exportLabel.label.isNotBlank()) || message.groupSpeakerId != null)
     // 导出完整展示显式步骤；与聊天页共用正文归属规则，不根据工具位置猜测过程解说。
     val groupedParts = remember(message.parts, message.annotations, message.role) {
         message.readableExportParts().groupMessageParts(role = message.role)
@@ -697,7 +698,9 @@ private fun ExportedChatMessage(
                                 }
                             }
 
-                            else -> {}
+                            is UIMessagePart.Tool, is UIMessagePart.ServerTool, is UIMessagePart.Reasoning ->
+                                ReadOnlyMessageStep(part, expandReasoning = options.expandReasoning)
+                            is UIMessagePart.ToolCall, is UIMessagePart.ToolResult, is UIMessagePart.Search -> Unit
                         }
                     }
                 }

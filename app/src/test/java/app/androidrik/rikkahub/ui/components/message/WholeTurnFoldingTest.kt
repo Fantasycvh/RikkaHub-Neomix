@@ -545,6 +545,8 @@ class WholeTurnFoldingTest {
         // 不静默丢弃：分组只允许「归位」（正文 / 思考链步骤 / 图表块），不允许让任何非空分片消失
         val parts = listOf(
             text("intro"),
+            text("intro"),
+            tool("chart_display", output = """{"success":true}"""),
             reasoning("think"),
             tool("generate_image"),
             tool("workspace_shell"),
@@ -557,8 +559,8 @@ class WholeTurnFoldingTest {
             text("answer"),
         )
 
-        for (role in listOf(MessageRole.ASSISTANT, MessageRole.USER)) {
-            val blocks = parts.groupMessageParts(role = role, wholeTurnFolding = true)
+        for (role in MessageRole.entries) for (fold in listOf(true, false)) {
+            val blocks = parts.groupMessageParts(role = role, wholeTurnFolding = fold)
             val rendered = blocks.flatMap { block ->
                 when (block) {
                     is MessagePartBlock.ContentBlock -> listOf(block.part)
@@ -573,9 +575,18 @@ class WholeTurnFoldingTest {
                     }
                 }
             }
-            assertEquals("role=$role 分组不得增删分片数量", parts.size, rendered.size)
-            assertEquals("role=$role 分组后分片集合必须与输入一致", parts.toSet(), rendered.toSet())
+            assertEquals("role=$role fold=$fold 分组必须保留原顺序和重复分片", parts, rendered)
         }
+    }
+
+    @Test
+    fun `blank notices do not split thinking steps or create empty cards`() {
+        val blank = UIMessagePart.Notice("n1", "  ")
+        for (role in MessageRole.entries) {
+            assertTrue(listOf(blank).groupMessageParts(role).isEmpty())
+        }
+        val chain = listOf(tool("first"), blank, tool("second")).groupMessageParts().onlyThinking()
+        assertEquals(2, chain.steps.size)
     }
 
     private fun MessagePartBlock.ThinkingBlock.tools() =

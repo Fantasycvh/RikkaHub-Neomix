@@ -788,6 +788,25 @@ private fun rememberMessageCitationClick(parts: List<UIMessagePart>): (String) -
     }
 }
 
+/** Imported non-assistant steps stay in the body. Never offer approval or execution for these records. */
+@Composable
+internal fun ReadOnlyMessageStep(part: UIMessagePart, expandReasoning: Boolean) {
+    val label = when (part) {
+        is UIMessagePart.Reasoning -> stringResource(R.string.deep_thinking)
+        is UIMessagePart.Tool -> stringResource(R.string.chat_message_tool_call_label, part.toolName)
+        is UIMessagePart.ServerTool -> stringResource(R.string.chat_message_tool_call_label, part.toolName)
+        else -> error("Expected a reasoning or tool step")
+    }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = appSkinRoundedShape(12f)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium)
+            if (expandReasoning && part is UIMessagePart.Reasoning) {
+                Text(part.reasoning, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class, FlowPreview::class)
 @Composable
 private fun MessagePartsBlock(
@@ -977,7 +996,10 @@ private fun MessagePartsBlock(
             }
 
             is MessagePartBlock.ContentBlock -> key(block.index) {
+                @Suppress("DEPRECATION")
                 when (val part = block.part) {
+                    is UIMessagePart.Tool, is UIMessagePart.ServerTool, is UIMessagePart.Reasoning ->
+                        SelectionContainer { ReadOnlyMessageStep(part, expandReasoning = true) }
                     is UIMessagePart.Notice -> Surface(color = MaterialTheme.colorScheme.secondaryContainer,
                         shape = appSkinRoundedShape(12f), modifier = Modifier.fillMaxWidth()) {
                         SelectionContainer { Text(part.text, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall) }
@@ -1169,9 +1191,7 @@ private fun MessagePartsBlock(
                         }
                     }
 
-                    else -> {
-                        // Skip unknown part types (e.g., deprecated ToolCall, ToolResult, Search)
-                    }
+                    is UIMessagePart.ToolCall, is UIMessagePart.ToolResult, is UIMessagePart.Search -> Unit
                 }
             }
         }
