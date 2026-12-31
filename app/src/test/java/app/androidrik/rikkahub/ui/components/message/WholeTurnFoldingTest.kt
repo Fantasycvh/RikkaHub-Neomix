@@ -540,6 +540,44 @@ class WholeTurnFoldingTest {
         }
     }
 
+    @Test
+    fun `grouping never drops a non blank content part`() {
+        // 不静默丢弃：分组只允许「归位」（正文 / 思考链步骤 / 图表块），不允许让任何非空分片消失
+        val parts = listOf(
+            text("intro"),
+            reasoning("think"),
+            tool("generate_image"),
+            tool("workspace_shell"),
+            serverTool("web_search"),
+            UIMessagePart.Notice("n1", "external task result"),
+            UIMessagePart.Image(url = "https://example.com/a.png"),
+            UIMessagePart.Document(url = "https://example.com/a.pdf", fileName = "a.pdf"),
+            UIMessagePart.Audio(url = "https://example.com/a.mp3"),
+            UIMessagePart.Video(url = "https://example.com/a.mp4"),
+            text("answer"),
+        )
+
+        for (role in listOf(MessageRole.ASSISTANT, MessageRole.USER)) {
+            val blocks = parts.groupMessageParts(role = role, wholeTurnFolding = true)
+            val rendered = blocks.flatMap { block ->
+                when (block) {
+                    is MessagePartBlock.ContentBlock -> listOf(block.part)
+                    is MessagePartBlock.ChartBlock -> listOf<UIMessagePart>(block.tool)
+                    is MessagePartBlock.ThinkingBlock -> block.steps.map { step ->
+                        when (step) {
+                            is ThinkingStep.ReasoningStep -> step.reasoning
+                            is ThinkingStep.ToolStep -> step.tool
+                            is ThinkingStep.ServerToolStep -> step.tool
+                            is ThinkingStep.NarrationStep -> step.text
+                        }
+                    }
+                }
+            }
+            assertEquals("role=$role 分组不得增删分片数量", parts.size, rendered.size)
+            assertEquals("role=$role 分组后分片集合必须与输入一致", parts.toSet(), rendered.toSet())
+        }
+    }
+
     private fun MessagePartBlock.ThinkingBlock.tools() =
         steps.filterIsInstance<ThinkingStep.ToolStep>()
 }
