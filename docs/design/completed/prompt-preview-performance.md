@@ -184,7 +184,8 @@ ChatService 入口使用 settings/conversation/plugins/MCP 状态的引用快照
 
 ⇒ 这台设备上 `java.util.regex` 的 `Matcher` 本身极慢，与模式复杂度和构建类型都无关。token 计数是所有预算判定的公共底座，这一层慢会拖慢预览、上下文占用条、自动压缩、记忆注入。
 
-**改动**：`ByteLevelBpe.nextPieceEnd` 手写实现 cl100k 的 7 条预分词规则（缩写 / 可选前缀+字母串 / 1–3 位数字 / 空格+符号串+换行 / 空白+换行 / 空白不后接非空白 / 空白兜底），按**码点**遍历（补充平面字符与正则一致）；`count` / `encode` / 易变区段切分全部改走它。`\p{L}` / `\p{N}` / `\s` 的语义逐项对应 Java 正则（`\p{N}` 是 Number 大类、`\s` 用本仓展开的 Unicode 空白集、``/`
+**改动**：`ByteLevelBpe.nextPieceEnd` 手写实现 cl100k 的 7 条预分词规则（缩写 / 可选前缀+字母串 / 1–3 位数字 / 空格+符号串+换行 / 空白+换行 / 空白不后接非空白 / 空白兜底），按**码点**遍历（补充平面字符与正则一致）；`count` / `encode` / 易变区段切分全部改走它。`\p{L}` / `\p{N}` / `\s` 的语义逐项对应 Java 正则（`\p{N}` 是 Number 大类、`\s` 用本仓展开的 Unicode 空白集、`
+`/`
 ` 单列）。
 
 **正确性**：新增 `ByteLevelBpePreTokenParityTest`，把片段边界与正则逐段对拍——30+ 条固定边界向量 + 6 万条随机语料（含 CJK、韩文、假名、阿拉伯数字、罗马数字、上标、emoji ZWJ 序列、组合符、各类空白），另有 `count == encode.size` 随机校验；原 `ByteLevelBpeVolatileSpansTest`（500 组随机）继续通过。

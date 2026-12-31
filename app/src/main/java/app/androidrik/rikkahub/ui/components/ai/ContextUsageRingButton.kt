@@ -40,7 +40,7 @@ data class ContextUsage(
  * 已使用上下文占用：**圆环 + 环内整数百分比**；点击打开上下文容量面板。
  * 达到窗口 80%（CONTEXT_USAGE_WARNING_RATIO）变红警告——阈值与面板、标题旁读数共用同一常量。
  *
- * 只保留圆环形态（原「细条 + 百分比」已移除，见 `docs/roadmap.md` 2026-10-21 条目）；
+ * 只保留圆环形态（原「细条 + 百分比」已移除，见 `docs/planning/roadmap.md` 2026-10-21 条目）；
  * 精确数值在标题旁读数与面板里，圆环内只给整数。
  */
 @Composable

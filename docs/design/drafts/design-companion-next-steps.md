@@ -7,16 +7,16 @@
 
 | 方向 | 已实现范围 | 对应记录 |
 | --- | --- | --- |
-| 可视记忆与跟进 | 卡片、搜索/类型过滤、变化时间线、待办的一次性授权跟进；有忙闲检查、免打扰、额度与过期机制 | [首批闭环](design-memory-follow-up-loop.md)，`5d89c94640` |
-| 记忆星图 | 卡片/时间线/星图切换，按类型组织、缩放平移、选择、编辑与跟进入口；连线仅表示分类归属 | [星图实现](design-memory-star-map.md)，`db1076172b` |
-| 多助手群聊 | 2–8 位成员，点名、依次回复、单独发言、成员排序、身份快照、停止/重试/续写和导出身份 | [群聊首版](design-group-chat.md)，`ad3e647c90`、`3e5371fde5` |
+| 可视记忆与跟进 | 卡片、搜索/类型过滤、变化时间线、待办的一次性授权跟进；有忙闲检查、免打扰、额度与过期机制 | [首批闭环](../completed/design-memory-follow-up-loop.md)，`5d89c94640` |
+| 记忆星图 | 卡片/时间线/星图切换，按类型组织、缩放平移、选择、编辑与跟进入口；连线仅表示分类归属 | [星图实现](../completed/design-memory-star-map.md)，`db1076172b` |
+| 多助手群聊 | 2–8 位成员，点名、依次回复、单独发言、成员排序、身份快照、停止/重试/续写和导出身份 | [群聊首版](../completed/design-group-chat.md)，`ad3e647c90`、`3e5371fde5` |
 | 通用主动任务基础设施 | 已有定时/随机调度、任务管理、通知、运行记录及记忆同步相关能力；扩展应复用现有执行层 | [AI 管理任务](../completed/design-proactive-task-management.md)、[随机触发与记忆同步](../completed/design-scheduled-random-trigger-and-memory-sync.md) |
 
 当前群聊关闭私聊记忆、私聊技能及私聊工作区继承；G05 提供独立公开群记忆，G06 提供明确授权的内置搜索、时间、群记忆读写、MCP、群技能、独立群文件工作区、隔离系统 Shell 和可安装镜像的离线 Linux/Python。G03 已支持手动及轮前自动压缩。G01 已增加独立群列表和详情，删除创建助手时保留群。
 G02 已补齐本群模型/思考、温度、top-p、maxTokens 覆盖，修改不写回助手全局；G04 已增加多成员点名和独立发言顺序。
-新增参数和发言计划的范围见 [G02/G04 实施记录](design-group-chat-g02-g04.md)。
-公开记忆的来源、版本与权限设计见 [G05/G06 实施记录](design-group-chat-g05-g06.md)。
-后续 MCP 授权与连接复用范围见 [G06 MCP 实施记录](design-group-chat-g06-mcp.md)。
+新增参数和发言计划的范围见 [G02/G04 实施记录](../completed/design-group-chat-g02-g04.md)。
+公开记忆的来源、版本与权限设计见 [G05/G06 实施记录](../completed/design-group-chat-g05-g06.md)。
+后续 MCP 授权与连接复用范围见 [G06 MCP 实施记录](../completed/design-group-chat-g06-mcp.md)。
 主动跟进绑定单个助手、记忆库、事项和接收会话，不能据此推导出已支持自主安排、重复追问或群内跟进。
 星图不含实体关系推断；节点大小是重要度，不是可信度。
 
@@ -32,7 +32,7 @@ G02 已补齐本群模型/思考、温度、top-p、maxTokens 覆盖，修改不
 | V04 | 后台、熄屏与时间变化 | 在现有调度机制下验证 Doze、进程重启、时区切换、过期和重复触发；记录实际延迟，不宣称所有 ROM 准点 | **已通过（PJX110 实测，已修复免打扰 5 秒自旋与重启/时区重排）**：授 `SCHEDULE_EXACT_ALARM` 时 Deep Doze 闹钟唤醒延迟 `5140ms`（含 `5000ms` 缓冲，实偏 `140ms`）；未授权限时退化不精确档并在醒来/冷启补跑（约 `+90s`）；并发去重、过期跳过与冷启恢复通过。其他 ROM 不宣称准点。见 [V01–V05 验收记录](../verification/companion-v01-v05-device-acceptance-2026-12-01.md) |
 | V05 | 星图无障碍与规模体验 | 真机 TalkBack、较大字体、低性能设备与大量记忆；检查点击目标、文字替代列表、缩放/筛选中间帧和布局稳定性 | **已通过（PJX110 实测，已修复 2.0x 大字体卡片按钮裁切；低端机与人工 TalkBack 朗读留待补测）**：单库满载 200 条记忆（JVM 覆盖 600 条）实测 `gfxinfo` Janky `3.95%`、P95 `15ms`，`1.5x/2.0x` 大字体与 Android 无障碍树遍历及文字替代路径均通过。见 [V01–V05 验收记录](../verification/companion-v01-v05-device-acceptance-2026-12-01.md) |
 
-已完成的真机范围见 [V01–V05 验收记录](../verification/companion-v01-v05-device-acceptance-2026-12-01.md)、[群聊验收](../verification/group-chat-device-acceptance-2026-12-01.md)、[首批闭环](design-memory-follow-up-loop.md)和[星图验证](design-memory-star-map.md)。
+已完成的真机范围见 [V01–V05 验收记录](../verification/companion-v01-v05-device-acceptance-2026-12-01.md)、[群聊验收](../verification/group-chat-device-acceptance-2026-12-01.md)、[首批闭环](../completed/design-memory-follow-up-loop.md)和[星图验证](../completed/design-memory-star-map.md)。
 通用调度文档中的延期验收继续沿原记录跟踪，不能由本轮群聊验收代替。
 
 ## 二、多助手群聊扩展
@@ -46,8 +46,8 @@ G02 已补齐本群模型/思考、温度、top-p、maxTokens 覆盖，修改不
 | G03 | 已实现，范围见验收记录 | 群公开摘要、空闲手动压缩、按本轮成员最小预算的轮前自动压缩；复用原检查点 | 摘要输入隔离、分支/撤回、旧回复重试、续写、失败/停止和恢复见 [G03 验收记录](../verification/group-chat-g03-device-acceptance-2026-12-02.md) |
 | G04 | 已实现并验收 | 多成员点名、选择子集与独立顺序，保留一位/全员模式；生成中可调整之后发送的选择 | 入队冻结成员、顺序与参数；停止/失败不启动后续成员；每次执行指定的一轮；[G02/G04 验收](../verification/group-chat-g02-g04-device-acceptance-2026-12-02.md) |
 | G05 | 首批已实现并验收 | 会话独立公开记忆、人工管理、带公开来源且需审批的模型写入、版本检查与变化恢复；不做后台自动提取 | 私聊/全局记忆隔离、来源变更拒绝、冷启、归档/备份/LAN 往返见 [G05/G06 验收](../verification/group-chat-g05-g06-device-acceptance-2026-12-03.md) |
-| G06 | 内置工具、MCP、群技能、文件空间、隔离系统 Shell 及离线 Linux/Python 已实现 | 群及成员许可取交集；MCP 逐工具审批；技能按包指纹只读；群文件按会话隔离、读写分权、写入审批及 SHA-256 冲突保护；Linux 采用受信离线镜像、独立 LINUX 许可、逐次审批与临时客体；正式 NETWORK、持久磁盘、后台任务及文件同步待做 | 内置工具见 [G05/G06 验收](../verification/group-chat-g05-g06-device-acceptance-2026-12-03.md)，MCP 见 [MCP 验收](../verification/group-chat-g06-mcp-device-acceptance-2026-12-03.md)，技能和文件空间见 [两批验收](../verification/group-chat-g06-skills-workspace-device-acceptance-2026-12-03.md)，Shell 见 [真机验收](../verification/group-chat-g06-shell-device-acceptance-2026-12-03.md)，Linux 见 [正式接入设计](design-group-chat-g06-linux.md) 和 [本机验收](../verification/group-chat-g06-linux-integration-2026-12-04.md)（`6be4fb6ce9`、`fb57315760`）；生产运行器未提供网络桥，原型 HTTPS 不替代正式联网验收；聊天模型接口使用设备本地 fixture，不扩大为线上模型/第三方 MCP 验收 |
-| G07 | 首版已实现并完成 PJX110 设备验收（本地夹具） | 可切换的有界轮询（`ROUND_ROBIN`）与群成员主持人模式（`MODERATED`），保留原有点名/依次/多成员点名与单独发言；四维硬预算（发言次数、总请求数、总 Token、最长活跃时长，等待审批暂停计时）；状态栏实时进度与停止/结束说明，消息持久化轻量 `GroupTurnDecision` 注解；受控自由发言留待后续批次 | 轮数、总请求/Token/活跃时长硬上限，主持人严格 JSON 校验（最多 1 次纠正重试，拒绝同名猜测），停止/插队/出错/工具拒绝立即终止整场讨论，重启不自动续跑；设计见 [G07 实施设计](design-group-chat-g07.md)，PJX110 真机本地夹具与冷启验收见 [G07 验收记录](../verification/group-chat-g07-device-acceptance-2026-12-03.md)（线上真实模型接口与受控自由发言待后续） |
+| G06 | 内置工具、MCP、群技能、文件空间、隔离系统 Shell 及离线 Linux/Python 已实现 | 群及成员许可取交集；MCP 逐工具审批；技能按包指纹只读；群文件按会话隔离、读写分权、写入审批及 SHA-256 冲突保护；Linux 采用受信离线镜像、独立 LINUX 许可、逐次审批与临时客体；正式 NETWORK、持久磁盘、后台任务及文件同步待做 | 内置工具见 [G05/G06 验收](../verification/group-chat-g05-g06-device-acceptance-2026-12-03.md)，MCP 见 [MCP 验收](../verification/group-chat-g06-mcp-device-acceptance-2026-12-03.md)，技能和文件空间见 [两批验收](../verification/group-chat-g06-skills-workspace-device-acceptance-2026-12-03.md)，Shell 见 [真机验收](../verification/group-chat-g06-shell-device-acceptance-2026-12-03.md)，Linux 见 [正式接入设计](../completed/design-group-chat-g06-linux.md) 和 [本机验收](../verification/group-chat-g06-linux-integration-2026-12-04.md)（`6be4fb6ce9`、`fb57315760`）；生产运行器未提供网络桥，原型 HTTPS 不替代正式联网验收；聊天模型接口使用设备本地 fixture，不扩大为线上模型/第三方 MCP 验收 |
+| G07 | 首版已实现并完成 PJX110 设备验收（本地夹具） | 可切换的有界轮询（`ROUND_ROBIN`）与群成员主持人模式（`MODERATED`），保留原有点名/依次/多成员点名与单独发言；四维硬预算（发言次数、总请求数、总 Token、最长活跃时长，等待审批暂停计时）；状态栏实时进度与停止/结束说明，消息持久化轻量 `GroupTurnDecision` 注解；受控自由发言留待后续批次 | 轮数、总请求/Token/活跃时长硬上限，主持人严格 JSON 校验（最多 1 次纠正重试，拒绝同名猜测），停止/插队/出错/工具拒绝立即终止整场讨论，重启不自动续跑；设计见 [G07 实施设计](../completed/design-group-chat-g07.md)，PJX110 真机本地夹具与冷启验收见 [G07 验收记录](../verification/group-chat-g07-device-acceptance-2026-12-03.md)（线上真实模型接口与受控自由发言待后续） |
 
 实施依赖与约束：
 
@@ -61,13 +61,13 @@ G02 已补齐本群模型/思考、温度、top-p、maxTokens 覆盖，修改不
 ## 三、主动消息与跟进扩展
 
 通用任务系统已经存在。以下 P 项是本轮条目跟进体验的增量，不另建第二套调度器或待办状态。
-2026-12-04 已按用户“暂存后开始实施”推进 P01/P02 与 M01，范围和兼容语义见 [本批实现](design-proactive-memory-extension.md)；原始源码落点与待定项保留于 [实施准备](design-proactive-memory-extension-preparation.md)。本批 M01 只展示已有审计与适用范围，未新增原聊天来源采集。
+2026-12-04 已按用户“暂存后开始实施”推进 P01/P02 与 M01，范围和兼容语义见 [本批实现](../completed/design-proactive-memory-extension.md)；原始源码落点与待定项保留于 [实施准备](design-proactive-memory-extension-preparation.md)。本批 M01 只展示已有审计与适用范围，未新增原聊天来源采集。
 对应 JVM、隔离真机及构建边界见 [本批验收](../verification/proactive-memory-extension-2026-12-04.md)。
 
 | 编号 | 建议阶段 | 扩展范围 | 验收目标 |
 | --- | --- | --- | --- |
-| P01 | 已实现，验证见本批记录 | 复用任务列表，增加跟进专用过滤、跨助手汇总、按日期查看和接收会话/事项/运行记录入口 | 同一任务及账本；坏载荷可见；按稳定助手/记忆库/条目 ID 直达；[本批实现](design-proactive-memory-extension.md) |
-| P02 | 已实现，验证见本批记录 | 自定义日期/分钟、同日/跨夜整点允许时窗，以及未触发任务的单次延后一小时；事务内暂停与版本保护 | 旧授权载荷兼容；夏令时/时区语义明确；暂停后旧执行不能重排；已触发授权不能重新启用；[本批实现](design-proactive-memory-extension.md) |
+| P01 | 已实现，验证见本批记录 | 复用任务列表，增加跟进专用过滤、跨助手汇总、按日期查看和接收会话/事项/运行记录入口 | 同一任务及账本；坏载荷可见；按稳定助手/记忆库/条目 ID 直达；[本批实现](../completed/design-proactive-memory-extension.md) |
+| P02 | 已实现，验证见本批记录 | 自定义日期/分钟、同日/跨夜整点允许时窗，以及未触发任务的单次延后一小时；事务内暂停与版本保护 | 旧授权载荷兼容；夏令时/时区语义明确；暂停后旧执行不能重排；已触发授权不能重新启用；[本批实现](../completed/design-proactive-memory-extension.md) |
 | P03 | 之后 | 从聊天或记忆生成“建议跟进事项”草稿，附来源和建议理由，由用户选择是否安排 | 候选不等于已授权；可修改问题、时间、对象和接收位置；无可靠来源时不凭空补事实，不绕过条目级跟进授权 |
 | P04 | 之后 | 明确授权的多次跟进策略，以及跨助手的汇总、冷却和打扰控制 | 能一键停止整条策略；完成/取消立即终止；沿用单次去重、每日额度和过期保护，再协调通用任务配额 |
 | P05 | 在 G05/群级授权设计后 | 向群聊发起公开事项跟进，指定发言成员和本轮接收成员 | 群事项与私人事项区分；私人内容进入群前明确选择公开副本；默认不因一次跟进唤起全员多轮生成 |
@@ -82,7 +82,7 @@ M01 已在分类星图基础上增加留存证据展示；M02–M05 仍是后续
 
 | 编号 | 建议阶段 | 尚未实现的扩展 | 验收目标 |
 | --- | --- | --- | --- |
-| M01 | 已实现已有审计/范围展示；原聊天来源采集待后续 | 卡片、详情和星图按需打开条目证据，查看库范围、留存审计及读取归因；按库/条目查询并复核归属 | 无来源显示未记录，不补造原消息链接；查看不增加计数或业务版本；[本批实现](design-proactive-memory-extension.md) |
+| M01 | 已实现已有审计/范围展示；原聊天来源采集待后续 | 卡片、详情和星图按需打开条目证据，查看库范围、留存审计及读取归因；按库/条目查询并复核归属 | 无来源显示未记录，不补造原消息链接；查看不增加计数或业务版本；[本批实现](../completed/design-proactive-memory-extension.md) |
 | M02 | 之后 | 可编辑的人工关系边与关系类型，例如关联事项、同一话题、前后依赖 | 关系有稳定 ID、来源与修改记录；删除/恢复、撤销、导出及同步不留下悬空边；分类线与关系线清楚区分 |
 | M03 | 在 M02 后按需评估 | 模型提出关系或聚类候选，先预览再采纳 | 有依据且可拒绝；建议与已确认关系分开；重要度、相似度、置信度不混成一个指标，不补造历史事实 |
 | M04 | 之后 | 可切换的时间、主题或事务进度布局，以及星图图片/矢量导出 | 筛选、主题和布局切换不丢选择；导出能区分真实关系与分类归属，中文标签完整可读 |
@@ -95,10 +95,10 @@ M02/M03 若新增持久化数据，需要一起设计备份恢复与 LAN 同步�
 ## 五、建议推进顺序
 
 2026-12-01 更新：`8e264a2f03` 已补齐 V01–V05 在上表注明范围内的验收和相关修复。
-代码落点、兼容策略与分批验收见 [G01–G03 实施记录](design-group-chat-next-phase.md)；G01–G03 已实现。
-2026-12-02 已补齐 G02 生成参数并实现 G04，见 [本批实施记录](design-group-chat-g02-g04.md)。
-2026-12-03 已实现 G05 公开记忆及 G06 内置工具首批，见 [实施记录](design-group-chat-g05-g06.md)。
-同日后续已实现 G06 的逐工具 MCP 授权，见 [MCP 实施记录](design-group-chat-g06-mcp.md)。
+代码落点、兼容策略与分批验收见 [G01–G03 实施记录](../completed/design-group-chat-next-phase.md)；G01–G03 已实现。
+2026-12-02 已补齐 G02 生成参数并实现 G04，见 [本批实施记录](../completed/design-group-chat-g02-g04.md)。
+2026-12-03 已实现 G05 公开记忆及 G06 内置工具首批，见 [实施记录](../completed/design-group-chat-g05-g06.md)。
+同日后续已实现 G06 的逐工具 MCP 授权，见 [MCP 实施记录](../completed/design-group-chat-g06-mcp.md)。
 
 1. 保留现有验收证据及明确未覆盖的协议/机型边界；后续改动涉及的用例随批次重跑，不重复把整组 V01–V05 列为未完成前置任务。
 2. G01 生命周期、G02 群内参数、G03 手动/自动压缩与 G04 子集/顺序已完成；后续随受影响路径回归，不再列为待实现项。
@@ -108,7 +108,7 @@ M02/M03 若新增持久化数据，需要一起设计备份恢复与 LAN 同步�
 
 ## 六、每项完成时回填
 
-2026-12-04 已完成 G06 手机本地离线 Linux 正式接入，见 [实现与边界](design-group-chat-g06-linux.md) 和 [验收记录](../verification/group-chat-g06-linux-integration-2026-12-04.md)。主动消息与可视化记忆在 [准备清单](design-proactive-memory-extension-preparation.md) 后按用户要求实施 P01/P02/M01，见 [本批实现](design-proactive-memory-extension.md)；自动追问策略和关系推断仍未并入。
+2026-12-04 已完成 G06 手机本地离线 Linux 正式接入，见 [实现与边界](../completed/design-group-chat-g06-linux.md) 和 [验收记录](../verification/group-chat-g06-linux-integration-2026-12-04.md)。主动消息与可视化记忆在 [准备清单](design-proactive-memory-extension-preparation.md) 后按用户要求实施 P01/P02/M01，见 [本批实现](../completed/design-proactive-memory-extension.md)；自动追问策略和关系推断仍未并入。
 
 记录“实现提交、状态和范围、迁移/兼容策略、JVM 与设备用例、真实接口覆盖、尚未覆盖项”，并同步更新上表。
 验证用例应包括改名/删助手、分支与重试、暂停/停止、重启、导入恢复及不同界面选择的状态保持。

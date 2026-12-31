@@ -1,6 +1,6 @@
 # 原生库 16 KB 内存页对齐与 TikZ 加载收口设计稿
 
-日期：2026-11-27。状态：P1/P2/P3 曾实施；**2026-12-26 包 5（T1，#2475）已物理移除原生 TikZ 编译链**（`libtex_poc.so`、ICU78、`libc++_shared.so`、CMake 桥、TeX bundle/字体、`:texcompile` 服务与 `tools/tex-poc/` 全部删除，被移除目录最后完整存在于 `eaa06c4ec1`）。当前有效的原生门禁仅为 ELF 16 KB 对齐、同 ABI `DT_NEEDED` 闭包，以及拒绝已退役 TeX 库（见下文 P3 第 4 项修订）。验收：[实施记录](../verification/native-16kb-alignment.md)。关联：[dsh-Go §7.1 16 KB 实证候选](../../references/other%20projects/dsh-go.md)、[TikZ Tectonic 复盘 §8.4](../../tikz-rendering-tectonic-postmortem.md)、[peer-verdicts §六](../../peer-verdicts-2026-11-08.md)。
+日期：2026-11-27。状态：P1/P2/P3 曾实施；**2026-12-26 包 5（T1，#2475）已物理移除原生 TikZ 编译链**（`libtex_poc.so`、ICU78、`libc++_shared.so`、CMake 桥、TeX bundle/字体、`:texcompile` 服务与 `tools/tex-poc/` 全部删除，被移除目录最后完整存在于 `eaa06c4ec1`）。当前有效的原生门禁仅为 ELF 16 KB 对齐、同 ABI `DT_NEEDED` 闭包，以及拒绝已退役 TeX 库（见下文 P3 第 4 项修订）。验收：[实施记录](../verification/native-16kb-alignment.md)。关联：[dsh-Go §7.1 16 KB 实证候选](../../references/other-projects/dsh-go.md)、[TikZ Tectonic 复盘 §8.4](../../research/tikz-rendering-tectonic-postmortem.md)、[peer-verdicts §六](../../research/peer-verdicts-2026-11-08.md)。
 
 ## 一、实施前问题与全仓实测快照
 
@@ -34,7 +34,7 @@
 | C2 | `7f3fb912f6`（mupdf 接管 SVG）+ `393e3a7915`（拆出 `ExportTikz.kt`） | `:document` 同时含双 ABI MuPDF，而 TeX 和 SVG 桥仅有 arm64。导出未命中缓存时只判断 `MupdfSvgBridge.available`，其探测当前即会先尝试加载 MuPDF，再加载桥；若误产出 x86_64 桥，还会通过守卫并无谓启动缺少 TeX 库的 `:texcompile`。 | **桥接 target 限定 arm64；导出先检查 TeX 随包存在，再检查转换端，避免无 TeX 的 ABI 因本功能加载 MuPDF 或启动服务**。 |
 | C3 | `959f50fb62`（引入 Tectonic + ICU 78） | 仓内 `libc++_shared.so` 为 NDK r27c（Clang 18），而 `libicuuc78.so` 为 Termux Clang 21 编译，二者在 `:texcompile` 进程内共享同一份 `libc++_shared.so`；`libicuuc78.so` / `libicudata78.so` 已是 16 KB 合格件（内部 `DT_SONAME` 仍为 `.so.78`，Bionic 按文件名命中）。 | **`pdf2svg_bridge` 必须声明为纯 `C` 工程（不引入其他 NDK 的 `libc++_shared.so`）；不动仓内 `libicuuc78.so` / `libicudata78.so` / `libc++_shared.so` / `libmupdf_java.so`**。 |
 | C4 | `dfbfe222e4`（`:texcompile` 私有进程隔离）+ `6d196c64b6`（首帧同步读缓存） | 编译虽隔离在 `:texcompile` 子进程，但 `TikzJax.kt:78` 在主进程 Compose 组合期调 `TectonicNative.available` → 直接触发主线程 `System.loadLibrary("tex_poc")`，导致主进程无谓加载 TeX/ICU 动态库（文件总体积约 50 MB，不等于实际 RSS）（缓存命中时甚至根本不编译）。 | 将「随包存在探测」（主进程免 `dlopen`）与「实际加载执行」（`:texcompile` 子进程 `dlopen`）拆开；Graphite2 静态化另作独立优化，不作为对齐修复的前置条件。 |
-| C5 | 上游 `815e9c20b`（纯 Kotlin PDF 替换 mupdf） | 本仓 `libpdf2svg_bridge.so` 运行期强绑定 `libmupdf_java.so` 导出的 37 个 `fz_*` C 符号（见 `docs/upstream-analysis.md`）。 | 维持不跟上游删 `libmupdf_java.so`；桥接层 `DT_NEEDED` 必须保持裸名 `libmupdf_java.so`（禁带相对路径 `/`）。 |
+| C5 | 上游 `815e9c20b`（纯 Kotlin PDF 替换 mupdf） | 本仓 `libpdf2svg_bridge.so` 运行期强绑定 `libmupdf_java.so` 导出的 37 个 `fz_*` C 符号（见 `docs/planning/upstream-analysis.md`）。 | 维持不跟上游删 `libmupdf_java.so`；桥接层 `DT_NEEDED` 必须保持裸名 `libmupdf_java.so`（禁带相对路径 `/`）。 |
 
 ---
 

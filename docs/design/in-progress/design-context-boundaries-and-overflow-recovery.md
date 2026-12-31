@@ -2,7 +2,7 @@
 
 > 状态：**阶段一、阶段二均已实现并提交**（2026-11-21，`470253ee4e` 共享安全切点 + `e8b9a1fed5` 超窗反应式兜底，见 §7/§8；拍板见 §6，原讨论稿 2026-11-18）。
 > 剩余挂账只有真机验证：真实供应商超窗实弹、旧数据遗留配对在压缩/物理清理下的表现（JVM 已覆盖，`ContextOverflowRecoveryTest` 七用例）。
-> 对应 [同类项目台账 §三 #19、#20](../../peer-apps-benchmark.md)。
+> 对应 [同类项目台账 §三 #19、#20](../../research/peer-apps-benchmark.md)。
 
 ## 1. 目标与现状
 
@@ -10,9 +10,9 @@
 
 | 参考 | 对本仓的启发 |
 |---|---|
-| [OpenHands](../../references/other%20projects/openhands.md) | 先求合法切点，再按预算挑选。服务商确认超窗后，可以用新投影恢复当前生成步骤。 |
-| [Yuihub §四.8 B](../../references/other%20projects/yuihub.md) | 工具输出限幅和卸载已接入，可先释放工具结果占用。已有文件投影可以保留回读方式。 |
-| [billion-context](../../references/other%20projects/billion-context.md) | 检查点推进时应考虑实际节省和缓存前缀稳定性。出站体积与 token 容量分别计量。 |
+| [OpenHands](../../references/other-projects/openhands.md) | 先求合法切点，再按预算挑选。服务商确认超窗后，可以用新投影恢复当前生成步骤。 |
+| [Yuihub §四.8 B](../../references/other-projects/yuihub.md) | 工具输出限幅和卸载已接入，可先释放工具结果占用。已有文件投影可以保留回读方式。 |
+| [billion-context](../../references/other-projects/billion-context.md) | 检查点推进时应考虑实际节省和缓存前缀稳定性。出站体积与 token 容量分别计量。 |
 | [NMoi D143 在本仓的评估 §1.5](../completed/design-auto-compaction.md) | 普通会话窗口优先从真实用户消息开始。中途续跑按工具批次的完成状态选边界。 |
 
 当前 `CompressionPlanner.estimateCompressionPlan` 按 token 和保留条数切分，`limitContext` 有独立的切点回退逻辑。`balancedForRequest()` 在发送前能补缺失工具结果、移除孤儿结果，已经失去的真实结果无法靠配平恢复。自动压缩覆盖轮间和工具批次结束后的主动检查，读取 `autoCompressEnabled`，默认关闭。服务商拒绝请求后的路径目前交给通用错误处理和备用模型策略。
@@ -60,7 +60,7 @@
 
 ## 4. 摘要质量后续
 
-默认摘要已有八段，工具、文件与媒体痕迹也已有确定性附录。可以在既有结构内补任务状态迁移，要求保留有明确来源的任务 ID、最后确认状态、验证结果和下一步。检查点之后仍可能需要一手证据时，优先保留已有可回读句柄。用连续两次压缩的同一任务对比续跑行为，观察是否丢失用户纠正、把已完成的任务标成待办，或重复执行工具。 [多步压缩设计](../in-progress/design-multi-pass-compression.md) · [Senera 分层上下文 §7.4](../../references/other%20projects/senera.md)
+默认摘要已有八段，工具、文件与媒体痕迹也已有确定性附录。可以在既有结构内补任务状态迁移，要求保留有明确来源的任务 ID、最后确认状态、验证结果和下一步。检查点之后仍可能需要一手证据时，优先保留已有可回读句柄。用连续两次压缩的同一任务对比续跑行为，观察是否丢失用户纠正、把已完成的任务标成待办，或重复执行工具。 [多步压缩设计](../in-progress/design-multi-pass-compression.md) · [Senera 分层上下文 §7.4](../../references/other-projects/senera.md)
 
 ## 5. 验收
 

@@ -2,7 +2,7 @@
 
 日期：2026-12-04。核对基线：`fb57315760`。本轮核对既有规划和实际代码，整理范围、依赖及验收准备；未修改业务行为、调度授权或数据库。本文件不将候选功能记为已实现，也不将待定事项作为已确认的架构决策。
 
-规划来源：[后续扩展总表](design-companion-next-steps.md)、[主动跟进首批闭环](design-memory-follow-up-loop.md)、[可切换记忆星图](design-memory-star-map.md)。
+规划来源：[后续扩展总表](design-companion-next-steps.md)、[主动跟进首批闭环](../completed/design-memory-follow-up-loop.md)、[可切换记忆星图](../completed/design-memory-star-map.md)。
 
 ## 当前基线
 

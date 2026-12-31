@@ -1,7 +1,7 @@
 # 导航统计（P0-4 埋点）设计稿
 
 > 状态：**M1 已提交（559c4cf6d）+ release R8 路由名混淆修复待提交**（2026-11-22）——debug 变体真机验证通过；release 首装实测发现 `Screen::class.simpleName` 被 R8 混淆成 crc/esc 等短名（debug 不混淆未暴露），修复 = `app/proguard-rules.pro` 对 Screen 类族 keepnames + build.gradle.kts release 挂载，重装重验通过（新链路记录正确类名，旧混淆名历史数据已 Reset 清零）。
-> 上游：[ui-simplification-proposal.md](../../ui-simplification-proposal.md)（P0-4）· [design-ui-overhaul-research.md](design-ui-overhaul-research.md)
+> 上游：[ui-simplification-proposal.md](../../research/ui-simplification-proposal.md)（P0-4）· [design-ui-overhaul-research.md](../completed/design-ui-overhaul-research.md)
 > 硬约束：不引入遥测/上报（Firebase 已移除，纯本地统计）；不动 IME 宿主拓扑；LayoutInspector 坑照旧。
 
 ---

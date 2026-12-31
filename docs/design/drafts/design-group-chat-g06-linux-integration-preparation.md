@@ -1,6 +1,6 @@
 # G06 本地 Linux 正式接入：实施准备
 
-日期：2026-12-04。核对基线：`708b8d1ef6`。用户已选择继续“G06 本地 Linux 正式接入”。本文保留最初准备时的差距清单；后续已实现离线镜像安装与群 Linux 工具，当前行为以 [正式接入设计](design-group-chat-g06-linux.md) 为准，网络、持久磁盘与后续资源验证仍按独立阶段推进。
+日期：2026-12-04。核对基线：`708b8d1ef6`。用户已选择继续“G06 本地 Linux 正式接入”。本文保留最初准备时的差距清单；后续已实现离线镜像安装与群 Linux 工具，当前行为以 [正式接入设计](../completed/design-group-chat-g06-linux.md) 为准，网络、持久磁盘与后续资源验证仍按独立阶段推进。
 
 ## 目标与既有约束
 
@@ -11,7 +11,7 @@
 5. 网络必须有正式群/成员许可及目的地址策略，默认关闭；原型的固定测试映射不直接作为通用网络入口。
 6. 停止、超时、删除群和撤权必须结束对应执行；接入 G07 时沿用整场讨论的活跃时长与请求预算，重启不静默恢复命令。
 
-来源：[原型设计及下一批正式接入范围](design-group-chat-g06-local-linux-prototype.md)、[Shell 实施与边界](design-group-chat-g06-shell.md)、[G07 实施设计](design-group-chat-g07.md)。
+来源：[原型设计及下一批正式接入范围](../completed/design-group-chat-g06-local-linux-prototype.md)、[Shell 实施与边界](../completed/design-group-chat-g06-shell.md)、[G07 实施设计](../completed/design-group-chat-g07.md)。
 
 ## 已核对的代码入口
 
@@ -56,6 +56,6 @@
 - 网络批次：区分设备本地 fixture、真实公网 HTTPS 和真实聊天模型接口，分别记录，不互相替代覆盖声明。
 - 提交按上述功能边界拆分；每批同步实现状态、验证结果、未覆盖范围与产物信息。
 
-初版准备清单形成时尚未修改生产代码、生成镜像或启动设备测试。随后用户要求“暂存后继续”，本机已完成独立 UID WebView 与进程外 JavaScriptSandbox 的候选验证：前者无法初始化，后者可运行真实 Linux/Python，最终两次就绪约 32.5/34.4 秒，停止和新客体文件隔离通过。详见 [运行器候选验证](../verification/group-chat-g06-linux-runtime-candidate-2026-12-04.md)。这些耗时属于旧候选镜像，不能作为更新后 6.12.120 内核的性能结论。生产镜像管理、临时客体运行器与群工具已由后续实现接通，详情见 [正式接入设计](design-group-chat-g06-linux.md) 和 [验收记录](../verification/group-chat-g06-linux-integration-2026-12-04.md)。
+初版准备清单形成时尚未修改生产代码、生成镜像或启动设备测试。随后用户要求“暂存后继续”，本机已完成独立 UID WebView 与进程外 JavaScriptSandbox 的候选验证：前者无法初始化，后者可运行真实 Linux/Python，最终两次就绪约 32.5/34.4 秒，停止和新客体文件隔离通过。详见 [运行器候选验证](../verification/group-chat-g06-linux-runtime-candidate-2026-12-04.md)。这些耗时属于旧候选镜像，不能作为更新后 6.12.120 内核的性能结论。生产镜像管理、临时客体运行器与群工具已由后续实现接通，详情见 [正式接入设计](../completed/design-group-chat-g06-linux.md) 和 [验收记录](../verification/group-chat-g06-linux-integration-2026-12-04.md)。
 
-现有 `docs/design/drafts/design-phoneuse-display-keepalive.md` 与 `gradlew-wsl` 保持原样。
+现有 `docs/design/completed/design-phoneuse-display-keepalive.md` 与 `gradlew-wsl` 保持原样。

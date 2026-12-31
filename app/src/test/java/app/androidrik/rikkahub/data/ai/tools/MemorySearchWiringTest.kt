@@ -11,7 +11,7 @@ import org.junit.Test
  * 模型会收到「查不到任何记录」的空结果，看起来像「记忆库里真的没有」，而不是像坏了。
  * 判据本身有单测（[MemoryRepositoryTest]），这里只钉「有没有接上」。
  *
- * 背景（真机度量，`docs/peer-apps-benchmark.md` §11.3 E）：注入是预算截断的，50 条库 /
+ * 背景（真机度量，`docs/research/peer-apps-benchmark.md` §11.3 E）：注入是预算截断的，50 条库 /
  * 8000 token 下 **23 条完全不出现**；换清单层判据不改覆盖度 ⇒ 检索是唯一的取回通道，
  * 所以它断掉的代价比一般工具高。
  */

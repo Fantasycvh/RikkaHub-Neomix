@@ -1,6 +1,6 @@
 # G06 隔离群 Shell 验收
 
-日期：2026-12-03；基线：`8bc13462da`。实现与使用边界见 [隔离群 Shell](../drafts/design-group-chat-g06-shell.md)。
+日期：2026-12-03；基线：`8bc13462da`。实现与使用边界见 [隔离群 Shell](../completed/design-group-chat-g06-shell.md)。
 
 ## 设备与范围
 

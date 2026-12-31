@@ -153,7 +153,7 @@
 
 ## 8、2026-11-03 增量判据（billion-context B9）
 
-> 来源：[`billion-context.md` §11.4 J](../../references/other%20projects/billion-context.md)。**判据补记，未落地**。
+> 来源：[`billion-context.md` §11.4 J](../../references/other-projects/billion-context.md)。**判据补记，未落地**。
 
 - **预算单位要补一条「HTTP 体字节」口径**（`6e39a65d5` #3701 / `c7c5b68ff` #3909 / #4079）：本仓预算全是 token 口径（`estimateTokenCount` + `ContextBudgetGuard`），但 base64 图片/大附件会让实际请求体远超 token 估算 ⇒ 413 / WS `1009` 循环。应在**最后一个发送点**按字节预算做降级（图片降采样/剥离）并给用户可见说明；「可证明注定失败的请求不出门」。
 - 与 §3 A4（载荷计量）同族：A4 只提到「协议信封/标记/模板开销」，字节口径是其下的硬约束；建议 A4 落地时同时产出「token 估算 vs 实际 body 字节」的对照日志，先度量再定阈值。

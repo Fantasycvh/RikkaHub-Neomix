@@ -1,6 +1,6 @@
 # Markdown 第二轮深化 · 第五批验收
 
-2026-12-30，基线 `d22ed2ae0a`。对应[第五批规划](../drafts/plan-enhanced-markdown-batch5-2026-12-29.md)。
+2026-12-30，基线 `d22ed2ae0a`。对应[第五批规划](../completed/plan-enhanced-markdown-batch5-2026-12-29.md)。
 
 ## 交付范围
 

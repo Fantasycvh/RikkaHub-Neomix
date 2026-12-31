@@ -1,7 +1,7 @@
 # G06 MCP 逐工具授权验收
 
 日期：2026-12-03。实施基线：`634eb953b4`、`0f076f074f`。实现提交：`ad0e4c8c0c`。
-语义与边界见 [实施记录](../drafts/design-group-chat-g06-mcp.md)。
+语义与边界见 [实施记录](../completed/design-group-chat-g06-mcp.md)。
 
 ## 环境与覆盖
 

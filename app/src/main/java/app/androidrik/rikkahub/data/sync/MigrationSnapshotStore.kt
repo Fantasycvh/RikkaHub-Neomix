@@ -4,7 +4,7 @@ import java.io.File
 
 /**
  * DB **升级前**快照（借鉴 NMoi `65e13bf`「迁移前留一份副本」，台账
- * `docs/references/other projects/nmoi-agent.md` §13.4 候选 4）。
+ * `docs/references/other-projects/nmoi-agent.md` §13.4 候选 4）。
  *
  * 降级已有隔离重建（[DowngradeQuarantineStore]），但**升级路径**此前没有任何安全网：
  * Room 迁移链一旦中途失败，主库停在半迁移状态且无副本可回。本对象在 Room 打开前

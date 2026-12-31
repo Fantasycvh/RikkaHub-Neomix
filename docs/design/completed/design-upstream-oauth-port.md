@@ -335,7 +335,7 @@ chatgpt.com/backend-api/codex、grok 后端
 
 - 上游提交：`4b9ff1a99`（#1648 ai 重构）、`b6df5f044`（oauth 抽包）、`318cffef6`（#2186 订阅登录）、`5ad19405c`（评估时 HEAD）
 - 上游 PR：[#2186](https://github.com/rikkahub/rikkahub/pull/2186)、[#1752](https://github.com/rikkahub/rikkahub/pull/1752)（设备码血统，本仓现行方案参考）
-- 本仓：`docs/design/completed/design-codex-subscription-login.md`（现行方案设计 + 已落地记录）、`docs/upstream-analysis.md` §专项「OAuth 订阅登录（#2186）为何暂不吸收」
+- 本仓：`docs/design/completed/design-codex-subscription-login.md`（现行方案设计 + 已落地记录）、`docs/planning/upstream-analysis.md` §专项「OAuth 订阅登录（#2186）为何暂不吸收」
 
 ---
 

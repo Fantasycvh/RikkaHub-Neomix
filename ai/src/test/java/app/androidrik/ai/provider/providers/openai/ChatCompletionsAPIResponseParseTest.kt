@@ -23,7 +23,7 @@ import org.junit.Test
  * 实际照样抛 `JsonNull is not a JsonObject`。下面 `null url_citation` 那条正是这个形态。
  *
  * 与上游保持同一条线：**只跳过"元素/字段本身是 null"**；`type` 缺失、未知注解类型仍**响亮失败**，
- * 上游的修复也没动那两处（见 `docs/upstream-analysis.md` 2026-10-15 同步 C 节）。
+ * 上游的修复也没动那两处（见 `docs/planning/upstream-analysis.md` 2026-10-15 同步 C 节）。
  */
 class ChatCompletionsAPIResponseParseTest {
 

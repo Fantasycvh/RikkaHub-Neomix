@@ -1225,7 +1225,7 @@ data class SnapshotObjectRef(
   ⑦ `items` 含 DATABASE 时 `database != null`；⑧ 条目总数/总字节不超过上限（复用 2 GB/条、8 GB 总量思路，
   防止伪造清单把恢复撑爆）；⑨ `sections` 与派生统计一致（可选，用于提前发现清单截断）。
 - **清单本身没有签名**：与今天 v2 同信任级（篡改者需同时改对象才能通过内容哈希）。
-  加密/HMAC 是独立立项（`docs/upstream-analysis.md:1481`）。
+  加密/HMAC 是独立立项（`docs/planning/upstream-analysis.md:1481`）。
 
 ### 5.4 对象与 pack 格式
 

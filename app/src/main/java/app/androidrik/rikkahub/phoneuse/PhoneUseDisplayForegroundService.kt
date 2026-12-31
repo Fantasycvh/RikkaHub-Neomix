@@ -19,7 +19,7 @@ import app.androidrik.rikkahub.R
 private const val TAG = "PhoneUseDisplayFgs"
 
 /**
- * Phone Use 虚拟屏前台保活服务（见 `docs/design/drafts/design-phoneuse-display-keepalive.md`）。
+ * Phone Use 虚拟屏前台保活服务（见 `docs/design/completed/design-phoneuse-display-keepalive.md`）。
  *
  * - 跟随虚拟屏客观生命周期自动启停（非用户偏好开关）；
  * - 严格遵守 `startForegroundService()` + `stopSelf(startId)` 契约，避免快速启停竞态引发

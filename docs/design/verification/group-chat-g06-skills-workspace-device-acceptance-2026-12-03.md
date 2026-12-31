@@ -1,7 +1,7 @@
 # 群技能与独立文件工作区分批验收
 
 日期：2026-12-03。第一批技能实现提交 `ddec4bb72a`；第二批以此为基线。
-设计见 [群技能](../drafts/design-group-chat-g06-skills.md) 和 [独立文件工作区](../drafts/design-group-chat-g06-workspace.md)。
+设计见 [群技能](../completed/design-group-chat-g06-skills.md) 和 [独立文件工作区](../completed/design-group-chat-g06-workspace.md)。
 
 ## 环境与结果
 

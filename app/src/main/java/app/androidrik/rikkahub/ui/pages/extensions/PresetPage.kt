@@ -223,7 +223,7 @@ fun PromptPage(
  * 预设列表（「扩展管理」里提示词的中心页）。
  *
  * 对齐 ST 的 Prompt Manager 组织方式：**多个具名预设**，每个内含一串有序条目；
- * 打开某个预设进入详情编辑。见 `docs/peer-apps-benchmark.md` §6.7 ⑤。
+ * 打开某个预设进入详情编辑。见 `docs/research/peer-apps-benchmark.md` §6.7 ⑤。
  */
 @Composable
 internal fun PresetListScreen(

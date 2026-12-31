@@ -57,7 +57,7 @@ fun buildMemoryTools(
      * **检索**记忆库（内容 + 主题词匹配），返回按相关性排序的命中；无命中返回空表。
      *
      * 为什么需要：注入是**预算截断**的，真机 50 条库 / 8000 token 下 **23 条完全不出现**，
-     * 而换选取判据并不改变覆盖度（`docs/peer-apps-benchmark.md` §11.3 E）——
+     * 而换选取判据并不改变覆盖度（`docs/research/peer-apps-benchmark.md` §11.3 E）——
      * 把「不可见」变「可取回」只能靠按需检索。实现见 `MemoryRepository.searchMemories`。
      */
     onSearch: suspend (query: String, limit: Int) -> List<AssistantMemory> = { _, _ -> emptyList() },

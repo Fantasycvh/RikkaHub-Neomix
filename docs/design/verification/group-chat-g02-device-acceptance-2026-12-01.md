@@ -1,7 +1,7 @@
 # G02 群内成员参数覆盖验收
 
 日期：2026-12-01。实现前基线：`3ee272c602`；本记录对应 G02 首批实现与验收。
-对应 [G01–G03 实施记录](../drafts/design-group-chat-next-phase.md) 与 [后续规划](../drafts/design-companion-next-steps.md)。
+对应 [G01–G03 实施记录](../completed/design-group-chat-next-phase.md) 与 [后续规划](../drafts/design-companion-next-steps.md)。
 
 ## 实现范围
 

@@ -803,7 +803,7 @@ private fun String.sha256(): String {
 internal const val TASK_ANCHOR_MAX_CHARS = 400
 
 /**
- * 任务锚点（借鉴 NMoi D185「压缩摘要尾附当前任务」，台账 `docs/references/other projects/nmoi-agent.md`
+ * 任务锚点（借鉴 NMoi D185「压缩摘要尾附当前任务」，台账 `docs/references/other-projects/nmoi-agent.md`
  * §13.4 候选 3；nmoi 实现 `crates/core/src/anchor.rs`）。
  *
  * 为什么需要：压缩把早期历史折成摘要后，**用户最近一条指令可能恰好落在被摘要的区域**——

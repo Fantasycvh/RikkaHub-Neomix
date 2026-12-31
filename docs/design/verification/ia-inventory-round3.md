@@ -1,7 +1,7 @@
 # IA 盘点表 · 第三轮首批四页（2026-11-15）
 
-上游设计稿：[design-ui-round3-skins-geometry-motion.md](../drafts/design-ui-round3-skins-geometry-motion.md) §4 / §8.3
-范围：偏好设置索引 / 通用设置 / 显示设置 / 模型设置（**2026-11-15 历史时点快照**，表内行号与页面归属仅作追溯存档，不作现行依据；IA-RoundA 已于 2026-12-31 完成后续重组，现行页面归属以各 `*PageSpec.kt` 与 [IA-RoundA 验收记录](../drafts/design-settings-ia-round-a-2026-12-31.md) 为准）。
+上游设计稿：[design-ui-round3-skins-geometry-motion.md](../completed/design-ui-round3-skins-geometry-motion.md) §4 / §8.3
+范围：偏好设置索引 / 通用设置 / 显示设置 / 模型设置（**2026-11-15 历史时点快照**，表内行号与页面归属仅作追溯存档，不作现行依据；IA-RoundA 已于 2026-12-31 完成后续重组，现行页面归属以各 `*PageSpec.kt` 与 [IA-RoundA 验收记录](../completed/design-settings-ia-round-a-2026-12-31.md) 为准）。
 
 列说明：
 

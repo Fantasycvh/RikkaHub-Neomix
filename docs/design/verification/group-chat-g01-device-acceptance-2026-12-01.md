@@ -3,7 +3,7 @@
 日期：2026-12-01。基线：`8e264a2f03`。
 本地提交：准备文档 `1a21e4a0f5`、存储与生命周期保护 `b5f7acebc6`、独立群聊界面 `e04085c55a`；
 本记录与设备验收用例作为第四批提交，未推送。
-对应 [实施记录](../drafts/design-group-chat-next-phase.md) 与 [后续规划](../drafts/design-companion-next-steps.md)。
+对应 [实施记录](../completed/design-group-chat-next-phase.md) 与 [后续规划](../drafts/design-companion-next-steps.md)。
 
 ## 交付范围
 

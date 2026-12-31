@@ -115,10 +115,10 @@ class DocsStatusAuditTest(unittest.TestCase):
     def test_doc_level_ignore_skips_paths_but_keeps_links(self):
         self.write_ignore({
             "version": 1, "prefixes": [], "patterns": [],
-            "path_check_doc_ignore": ["docs/references/other projects/*"],
+            "path_check_doc_ignore": ["docs/references/other-projects/*"],
         })
         self.doc("见 `docs/guide/README.md`，另见 [死链](missing.md)",
-                 "docs/references/other projects/peer.md")
+                 "docs/references/other-projects/peer.md")
         self.assertEqual([k for k, _ in self.kinds()], ["L"])
 
     # ---- 退出码 ----

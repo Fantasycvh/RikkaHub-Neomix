@@ -1,6 +1,6 @@
 # 第七、八批可视化复核与修正
 
-2026-12-30 · 复核区间 `2c0b8462be..b647edcc46`。对照[第七批规划](../drafts/plan-enhanced-markdown-batch7-2026-12-30.md)及[第八批规划](../drafts/plan-enhanced-markdown-batch8-2026-12-30.md)。[第七批验收](markdown-second-round-batch7-2026-12-30.md)和[第八批验收](markdown-second-round-batch8-2026-12-30.md)分别记录当时的结果。下列修正基于两批提交后的工作树。
+2026-12-30 · 复核区间 `2c0b8462be..b647edcc46`。对照[第七批规划](../completed/plan-enhanced-markdown-batch7-2026-12-30.md)及[第八批规划](../completed/plan-enhanced-markdown-batch8-2026-12-30.md)。[第七批验收](markdown-second-round-batch7-2026-12-30.md)和[第八批验收](markdown-second-round-batch8-2026-12-30.md)分别记录当时的结果。下列修正基于两批提交后的工作树。
 
 ## 对照结果
 
@@ -30,4 +30,4 @@
 
 ## 后续批次
 
-原规划在第八批明确预留 P2 和 P3 图形，未固定后续编号。建议先完成[第九批统计图和评分](../drafts/plan-enhanced-markdown-batch9-2026-12-30.md)中的热力图与直方图，再做其余统计图和评分。随后按[第十批流向、层级和关系](../drafts/plan-enhanced-markdown-batch10-2026-12-30.md)复用本地交互能力。两份方案均为草案，没有提前向模型宣布新类型。
+原规划在第八批明确预留 P2 和 P3 图形，未固定后续编号。建议先完成[第九批统计图和评分](../completed/plan-enhanced-markdown-batch9-2026-12-30.md)中的热力图与直方图，再做其余统计图和评分。随后按[第十批流向、层级和关系](../completed/plan-enhanced-markdown-batch10-2026-12-30.md)复用本地交互能力。两份方案均为草案，没有提前向模型宣布新类型。

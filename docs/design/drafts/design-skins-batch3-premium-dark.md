@@ -4,7 +4,7 @@
 > 日期：2026-11-24
 > 配色：**低饱和浅蓝系**（按用户要求由初版深蓝紫修订）
 > 视觉稿：`原型/RikkaHub-UI第三批-高级感视觉对比稿.html`（**原型目录属私有开发仓产物，未随本仓发布**，仅作出处记录）
-> 上游：[UI 改造调研](design-ui-overhaul-research.md)、[第三轮几何/动效皮肤](design-ui-round3-skins-geometry-motion.md)、[第二批工程感/iOS 风](design-skins-batch2-engineering-ios.md)、[SaltUI 隔离 spike 方案](design-saltui-spike.md)
+> 上游：[UI 改造调研](../completed/design-ui-overhaul-research.md)、[第三轮几何/动效皮肤](../completed/design-ui-round3-skins-geometry-motion.md)、[第二批工程感/iOS 风](design-skins-batch2-engineering-ios.md)、[SaltUI 隔离 spike 方案](design-saltui-spike.md)
 > 约束沿用 AGENTS.md：皮肤 token 契约、IME 宿主规范、`supportingContent` 单子节点坑、长文本增量渲染、AMOLED 与低版本效果回落。
 > 两稿合并后的实施准备见 [§13](#13-结合-ui-改造调研的实施准备)。
 
@@ -630,7 +630,7 @@ ChatAppearancePreset("premium-dark", "浅蓝（渐变气泡）", ChatAppearance(
 | 形状、动效与材质 | 复用 `SmoothCornerShape`、`AppSkinMotion.STANDARD` 和现有聊天气泡几何。Hero 只用静态渐变和装饰绘制，兼顾 AMOLED、系统移除动画和低版本验证。输入栏形态、流式动效和大屏布局各走原提案。 |
 | 组件库 | SaltUI 的标题、副文案与整行点击组织可作参考，miuix 的分组节奏与曲率用现有 token 表达，iOS 控件细节沿已有 iOS 档评估。M1–M4 沿用 Material3 / AppSkin 与当前 Gradle 配置，选择性依赖按调研 §3.3 独立评估。 |
 
-历史候选状态以[调研稿页首](design-ui-overhaul-research.md)、[第三轮实施记录](design-ui-round3-skins-geometry-motion.md#9-m3m4-实施记录2026-11-15未提交)和[第二批设计状态](design-skins-batch2-engineering-ios.md)为准。Expressive 排版、值摘要、折叠段、动效 token 和气泡几何均有现成落点。第三轮的[设置页盘点表](../verification/ia-inventory-round3.md)供宿主回归时对照。
+历史候选状态以[调研稿页首](../completed/design-ui-overhaul-research.md)、[第三轮实施记录](../completed/design-ui-round3-skins-geometry-motion.md#9-m3m4-实施记录2026-11-15未提交)和[第二批设计状态](design-skins-batch2-engineering-ios.md)为准。Expressive 排版、值摘要、折叠段、动效 token 和气泡几何均有现成落点。第三轮的[设置页盘点表](../verification/ia-inventory-round3.md)供宿主回归时对照。
 
 ### 13.2 开工时的核对项
 

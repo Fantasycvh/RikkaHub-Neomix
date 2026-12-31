@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonElement
 /**
  * JSON 规则插件定义(第二期核心数据模型,借鉴 BiliPai 的 JSON 规则插件)。
  *
- * 与 BiliPai 的差异(见 `docs/PLUGIN_SYSTEM_DESIGN_DRAFT.md` §1.7):
+ * 与 BiliPai 的差异(见 `docs/research/PLUGIN_SYSTEM_DESIGN_DRAFT.md` §1.7):
  * - **没有** `type: feed|danmaku`,只有 [RuleTarget],对应本 fork 的两条转换管线;
  * - **能力不可省略**:由 [target] 推导(输入 → `PROMPT_TRANSFORM`,输出 → `OUTPUT_TRANSFORM`),
  *   安装时必须经用户确认(不能像 BiliPai 那样"是数据就免授权");

@@ -2,8 +2,8 @@
 
 > 状态：**M1–M3 已实施（2026-11-15），M4 真机验收中**
 > 实施记录：契约、CardGroup 三形态、两档 preset 与编辑器控件均已落地；编译/单测/IME 审计/APK 装机通过。真机确认点：工程感整组线框气质、iOS 分组分隔线缩进（56dp 固定）、iOS 浅色 `#FFFFFF` 底卡在深色模式的取舍。
-> 上游：[design-ui-round3-skins-geometry-motion.md](design-ui-round3-skins-geometry-motion.md)（第一批 squircle 现代旗舰 + 纸质感，2026-11-15 已实施）
-> 调研依据：[design-ui-overhaul-research.md](design-ui-overhaul-research.md) §3 趋势 5「Raw aesthetics / functional minimalism」、§4 compose-cupertino 评估（**只做风格参考，不引入库**）
+> 上游：[design-ui-round3-skins-geometry-motion.md](../completed/design-ui-round3-skins-geometry-motion.md)（第一批 squircle 现代旗舰 + 纸质感，2026-11-15 已实施）
+> 调研依据：[design-ui-overhaul-research.md](../completed/design-ui-overhaul-research.md) §3 趋势 5「Raw aesthetics / functional minimalism」、§4 compose-cupertino 评估（**只做风格参考，不引入库**）
 > 硬约束沿用调研稿 §6 与 AGENTS.md：IME 宿主规范、`supportingContent` 单子节点坑、皮肤契约（新 token 必须进 AppSkin，禁止绕过）、列表性能、布局稳定性。
 
 ---

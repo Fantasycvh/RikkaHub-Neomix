@@ -161,5 +161,5 @@ ui/pages/setting/
 ## 关联
 
 - [design-ui-yuihub-inspired.md](design-ui-yuihub-inspired.md)（设置首页内联搜索与抽屉入口的原始来源）
-- [design-settings-ia-round-a-2026-12-31.md](../drafts/design-settings-ia-round-a-2026-12-31.md)（IA-RoundA 搜索清债规格 §6、提交路线与实施验收记录）
-- [design-chat-config-consolidation.md](../drafts/design-chat-config-consolidation.md)（会话配置盒与「聊天与输入」开关归属）
+- [design-settings-ia-round-a-2026-12-31.md](design-settings-ia-round-a-2026-12-31.md)（IA-RoundA 搜索清债规格 §6、提交路线与实施验收记录）
+- [design-chat-config-consolidation.md](design-chat-config-consolidation.md)（会话配置盒与「聊天与输入」开关归属）

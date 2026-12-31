@@ -1,6 +1,6 @@
 # 世界书 sticky / cooldown 实施与验收记录
 
-依据：[设计稿](../drafts/design-worldbook-timing-state.md)。状态：**代码实施与核心验收完成**；JVM 回归和 7 项同包真机迁移/备份用例通过，普通 Debug 构建已恢复并通过 assembleDebug，APK 应用 ID 为 app.androidrik.rikkahub.debug；本轮安装的两个 backupverification 隔离测试包均已卸载，未覆盖用户原有应用。
+依据：[设计稿](../completed/design-worldbook-timing-state.md)。状态：**代码实施与核心验收完成**；JVM 回归和 7 项同包真机迁移/备份用例通过，普通 Debug 构建已恢复并通过 assembleDebug，APK 应用 ID 为 app.androidrik.rikkahub.debug；本轮安装的两个 backupverification 隔离测试包均已卸载，未覆盖用户原有应用。
 
 ## 已落地范围
 
@@ -26,7 +26,7 @@
 
 ## 设备测试启动方案
 
-复用 [同包宿主处理记录](../in-progress/design-chat-media-creation.md) 与 [构建模板](../../../scripts/verification/build_media_chat_host.py)，不修改正式 source set、manifest 或 release 依赖。此故障本仓已有多次记录，应优先检索仓内处理方案，而非反复安装跨包 runner。
+复用 [同包宿主处理记录](../completed/design-chat-media-creation.md) 与 [构建模板](../../../scripts/verification/build_media_chat_host.py)，不修改正式 source set、manifest 或 release 依赖。此故障本仓已有多次记录，应优先检索仓内处理方案，而非反复安装跨包 runner。
 
 首轮同包执行已真正进入 7 个用例：6 个通过，1 个备份 fixture 失败。原因是 ContextWrapper 未重写 applicationContext，DataStore 的 preferencesDataStoreFile 转到隔离包共享设置文件，导致损坏设置用例污染后续用例；已在测试 fixture 中让 applicationContext 指回自身，并增加设置文件必须位于各用例临时目录下的断言。正式设置实现未改动，修正后整组 7 项全部通过。
 

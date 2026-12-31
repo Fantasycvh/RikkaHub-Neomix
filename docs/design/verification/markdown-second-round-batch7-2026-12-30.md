@@ -1,6 +1,6 @@
 # Markdown 第二轮深化 · 第七批验收
 
-2026-12-30，基线 `2c0b8462be`。承接[第五批验收](markdown-second-round-batch5-2026-12-30.md)与[第六批验收](markdown-second-round-batch6-2026-12-30.md)，对应[第七批规划](../drafts/plan-enhanced-markdown-batch7-2026-12-30.md)，后续演进见[第八批规划](../drafts/plan-enhanced-markdown-batch8-2026-12-30.md)。
+2026-12-30，基线 `2c0b8462be`。承接[第五批验收](markdown-second-round-batch5-2026-12-30.md)与[第六批验收](markdown-second-round-batch6-2026-12-30.md)，对应[第七批规划](../completed/plan-enhanced-markdown-batch7-2026-12-30.md)，后续演进见[第八批规划](../completed/plan-enhanced-markdown-batch8-2026-12-30.md)。
 
 ## 交付范围与提交链
 

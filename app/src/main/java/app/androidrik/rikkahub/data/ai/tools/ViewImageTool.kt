@@ -10,7 +10,7 @@ import app.androidrik.ai.ui.UIMessagePart
 
 /**
  * view_image：模型按路径把一张已淘汰出上下文的图片**主动拉回**本次请求
- * （借鉴 NMoi D248「View-Image」工具，台账 `docs/references/other projects/nmoi-agent.md` §13.4 候选 1）。
+ * （借鉴 NMoi D248「View-Image」工具，台账 `docs/references/other-projects/nmoi-agent.md` §13.4 候选 1）。
  *
  * 与 [app.androidrik.rikkahub.data.ai.transformers.ContextImageEvictionTransformer] 配对：
  * 淘汰占位文本里带原始路径，模型调本工具传回该路径，结果以 Image part 回填工具输出——

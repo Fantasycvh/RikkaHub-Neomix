@@ -1,7 +1,7 @@
 # UI 第四轮改造设计稿：止血修复 / 对话主界面体验 / 设置与抽屉 IA 二次收敛 / 视觉与本地化收口
 
 > **状态**：**A–C 已实施；D 与旧生图 Stage 0 正在收口，真机验收分项记录**（2026-12-06）· 合并覆盖 **Batch A + B + C + D**，含 `ChatTopBar` 点击切助手/模型改法与旧版 `ImgGenPage` 分阶段退役条件；实施期按批次在头部与 §10 进度表回填提交号与验收记录（本次结果见[验收记录](../verification/ui-round4-2026-12-06.md)）。
-> **上游**：[UI 精简核查快照](../../ui-simplification-proposal.md) · [UI 改造调研](design-ui-overhaul-research.md) · [第三轮皮肤/几何/动效设计](design-ui-round3-skins-geometry-motion.md) · [第二批工程感/iOS 风](design-skins-batch2-engineering-ios.md) · [第三批浅蓝皮肤](design-skins-batch3-premium-dark.md) · [皮肤↔聊天绑定](design-skin-chat-binding.md) · [导航统计埋点](design-nav-stats.md) · [会话配置盒方案](design-chat-config-consolidation.md) · [统一媒体生成](../in-progress/design-unified-media-generation.md) · [超长文件周度基线](../verification/longfile-audit-2026-12-05.md)
+> **上游**：[UI 精简核查快照](../../research/ui-simplification-proposal.md) · [UI 改造调研](../completed/design-ui-overhaul-research.md) · [第三轮皮肤/几何/动效设计](../completed/design-ui-round3-skins-geometry-motion.md) · [第二批工程感/iOS 风](design-skins-batch2-engineering-ios.md) · [第三批浅蓝皮肤](design-skins-batch3-premium-dark.md) · [皮肤↔聊天绑定](../completed/design-skin-chat-binding.md) · [导航统计埋点](design-nav-stats.md) · [会话配置盒方案](../completed/design-chat-config-consolidation.md) · [统一媒体生成](../in-progress/design-unified-media-generation.md) · [超长文件周度基线](../verification/longfile-audit-2026-12-05.md)
 > **硬约束**：严格遵守 [AGENTS.md](../../../AGENTS.md) 全部红线——TextField/IME 宿主五条规范（`audit_ime_trap.py` `A=0, A'=0`）、`CardGroup` `supportingContent` 单子节点必须包 `Column`、架构与超长文件维护四纪律（纯拆分与功能变更分提交、characterization test 先行、超标文件不净增）、`MaterialExpressiveTheme` + `AppSkin` + `LocalMotionTokens` 单一主题权威、默认皮肤逐像素不变、旧 JSON/路由零破坏、长文本增量渲染优先。
 
 ---

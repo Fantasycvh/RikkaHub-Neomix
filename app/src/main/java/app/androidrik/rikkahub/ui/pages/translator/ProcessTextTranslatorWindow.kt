@@ -71,7 +71,7 @@ import kotlin.uuid.Uuid
  *
  * 与完整翻译页（[TranslatorPage]）共用 [TranslatorVM]，但按「弹窗即用即走」裁剪：
  * 进窗自动翻一次、结果区可再选中复制、模型/目标语言改动即时重翻；翻译历史照常留档。
- * 方案来源与取舍记录：docs/references/other projects/miffan.md（Miffan 同款 PROCESS_TEXT 路线）。
+ * 方案来源与取舍记录：docs/references/other-projects/miffan.md（Miffan 同款 PROCESS_TEXT 路线）。
  */
 @Composable
 fun ProcessTextTranslatorWindow(

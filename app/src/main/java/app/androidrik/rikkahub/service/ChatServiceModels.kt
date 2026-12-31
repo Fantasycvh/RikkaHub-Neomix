@@ -139,7 +139,7 @@ private val forkTitleSuffixRegex = Regex("""\((\d+)\)$""")
  * 更隐蔽的一层：空标题会让既有自动起名（`generateTitle` 仅在 `title.isBlank()` 时触发）在首条消息后
  * 把它改成一个**与源会话无关**的名字，「这是从哪条分出来的」这条线索就断了。
  *
- * **三处有意与上游不同**（fork 手工适配，见 `docs/upstream-analysis.md`）：
+ * **三处有意与上游不同**（fork 手工适配，见 `docs/planning/upstream-analysis.md`）：
  * 1. **源标题为空时保持为空**，不生成 `(1)`。上游写法在源标题为空时会产出 `"(1)"`——
  *    这既没有信息量，又因为「非空」导致自动起名**永远不再修正它**（`shouldGenerate` 要求 isBlank）。
  *    保持空白才能让自动起名在首条消息后正常命名。

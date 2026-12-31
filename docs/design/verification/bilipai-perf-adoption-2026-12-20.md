@@ -1,8 +1,8 @@
 # BiliPai 性能改进吸收真机验收报告 · 2026-12-20
 
 > **范围**：Batch 1–4（评估项 P1×3 + P2×3 + P3 #8 提前纳入 `B2-5`；Batch 5 保留 #7 / #9 / #10 按需观察）。
-> **来源评估**：[bilipai.md](../../references/other%20projects/bilipai.md)「2026-11-28 → 12-19 性能专项增量评估」
-> **排期设计**：[design-bilipai-perf-adoption-2026-12-20.md](../drafts/design-bilipai-perf-adoption-2026-12-20.md)
+> **来源评估**：[bilipai.md](../../references/other-projects/bilipai.md)「2026-11-28 → 12-19 性能专项增量评估」
+> **排期设计**：[design-bilipai-perf-adoption-2026-12-20.md](../completed/design-bilipai-perf-adoption-2026-12-20.md)
 
 ## 1. 设备与构建环境
 

@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
 /**
  * 跨应用划词翻译入口：接收系统的 ACTION_PROCESS_TEXT，以对话框样式窗口展示。
  * 用任务栈 Activity 而非悬浮窗/无障碍实现「跨应用划词」——不需要 draw-over-other-apps
- * 权限，方案来源与取舍记录见 docs/references/other projects/miffan.md。
+ * 权限，方案来源与取舍记录见 docs/references/other-projects/miffan.md。
  *
  * PROCESS_TEXT filter 原挂在 RouteActivity（划词会打开整个 App），迁移到本 Activity 后
  * RouteActivity 只保留 ACTION_SEND 入口。

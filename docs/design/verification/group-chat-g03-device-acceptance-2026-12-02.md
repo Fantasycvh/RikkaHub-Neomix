@@ -1,7 +1,7 @@
 # G03 群公开历史压缩验收
 
 日期：2026-12-02。实现前及验收基线：`2957e52852`（已包含 G02 提交及 IME 滚动协调修复）；本记录对应 G03 实现与验收。
-对应 [G01–G03 实施记录](../drafts/design-group-chat-next-phase.md)。
+对应 [G01–G03 实施记录](../completed/design-group-chat-next-phase.md)。
 
 ## 实现与决策
 

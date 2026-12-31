@@ -1,6 +1,6 @@
 # Markdown 结构化知识展示第二批验收
 
-2026-12-29 · Android 15 实体机 PJX110 · [第二批规划](../drafts/plan-enhanced-markdown-batch2-2026-12-29.md) · 实施起点 `f59f7fdb43`
+2026-12-29 · Android 15 实体机 PJX110 · [第二批规划](../completed/plan-enhanced-markdown-batch2-2026-12-29.md) · 实施起点 `f59f7fdb43`
 
 ## 交付与提交链路
 

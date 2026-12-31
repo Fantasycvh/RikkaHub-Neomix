@@ -200,7 +200,7 @@ internal class PromptInspectionController(
      * 不执行脚本等未审核为只读的输入插件、OCR 或工作区环境探测；省略项随结果返回。
      * 与真实发送共用 [buildInternalMessages] 与
      * 同一个 transformer 链、同一套工具装配（[chatToolFactory]），因此预览与实际请求一致
-     * ——避免预览自己另写一套组装而随时间漂移（`docs/peer-apps-benchmark.md` §6.7 ③）。
+     * ——避免预览自己另写一套组装而随时间漂移（`docs/research/peer-apps-benchmark.md` §6.7 ③）。
      *
      * 与 [handleMessageComplete] 的差异**仅**在于：不跑自动压缩（预览不产生副作用）、
      * 不注入重试/回退等生成期逻辑。

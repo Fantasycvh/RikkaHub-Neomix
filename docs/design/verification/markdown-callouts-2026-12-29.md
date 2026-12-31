@@ -1,6 +1,6 @@
 # Markdown 标注第一批验收
 
-2026-12-29 · Android 15 实体机 PJX110 · [第一批规划](../drafts/plan-enhanced-markdown-batch1-2026-12-29.md) · 实施起点 `08f2ace6bb`
+2026-12-29 · Android 15 实体机 PJX110 · [第一批规划](../completed/plan-enhanced-markdown-batch1-2026-12-29.md) · 实施起点 `08f2ace6bb`
 
 ## 交付边界
 

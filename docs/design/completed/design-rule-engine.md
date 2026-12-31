@@ -1,7 +1,7 @@
 # 探索/落地守卫 + 声明式规则引擎（设计稿）
 
 > 来源：bigeye（[suanrongqieqiezi/bigeye](https://github.com/suanrongqieqiezi/bigeye)）评估的两个候选
-> （`docs/peer-apps-benchmark.md` §11.1/§11.2）。本仓已吸收它的记忆那一支（分层注入 + 锚点纪律），
+> （`docs/research/peer-apps-benchmark.md` §11.1/§11.2）。本仓已吸收它的记忆那一支（分层注入 + 锚点纪律），
 > 本稿处理剩下的两个：**①「探索/落地」二分循环守卫**、**②声明式规则引擎**。
 > 用户对 ② 提出的方向是「用**尾部注入**来做」—— 本稿第 3 节直接回答。
 

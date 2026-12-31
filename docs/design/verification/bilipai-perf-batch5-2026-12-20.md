@@ -2,7 +2,7 @@
 
 > **范围**：Batch 5（评估项 P3 `#10` Kotlin Daemon GC 与空闲超时、`#9` 冷启 `postReadyInit` 错峰、`#7` 液态玻璃滚动降负与事件驱动温控/省电守卫 + `manual_perf_probe.py`）。至此 `2026-11-28 → 12-19` 评估中 10 项可执行/观察项已全部落地并完成真机验收。
 > **前序报告**：[bilipai-perf-adoption-2026-12-20.md](bilipai-perf-adoption-2026-12-20.md)（Batch 1–4，提交 `f8335b1b3a`–`8e1f1ea714`）
-> **来源评估**：[bilipai.md](../../references/other%20projects/bilipai.md) · **排期设计**：[design-bilipai-perf-adoption-2026-12-20.md](../drafts/design-bilipai-perf-adoption-2026-12-20.md)
+> **来源评估**：[bilipai.md](../../references/other-projects/bilipai.md) · **排期设计**：[design-bilipai-perf-adoption-2026-12-20.md](../completed/design-bilipai-perf-adoption-2026-12-20.md)
 
 ## 1. 改动摘要
 

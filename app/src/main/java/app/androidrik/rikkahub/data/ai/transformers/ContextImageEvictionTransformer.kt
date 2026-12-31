@@ -7,7 +7,7 @@ import app.androidrik.rikkahub.data.datastore.Settings
 import java.io.File
 
 /**
- * 上下文图片淘汰（借鉴 NMoi D248/D270/D272 判据，台账 `docs/references/other projects/nmoi-agent.md` §13.4 候选 1）。
+ * 上下文图片淘汰（借鉴 NMoi D248/D270/D272 判据，台账 `docs/references/other-projects/nmoi-agent.md` §13.4 候选 1）。
  *
  * 长会话带图只增不减：附件 Image part 随消息**永久重发**，上下文被历史图片撑爆。
  * 本转换器在**请求组装时**把最旧的图片换成一行占位文本（消息与落库不动——只影响本次请求，

@@ -162,7 +162,7 @@ data class ChainOfThoughtScheme(
 )
 
 /**
- * 皮肤档位 → 推荐聊天域方案（设计稿 `docs/design/drafts/design-skin-chat-binding.md`）。
+ * 皮肤档位 → 推荐聊天域方案（设计稿 `docs/design/completed/design-skin-chat-binding.md`）。
  * 绑定态下解析层实时生效（换肤即整套观感切换）；解绑态由用户覆写槽接管。
  * 纯静态数据放在 data 层，供解析与迁移共用；插件皮肤无条目 = 无推荐方案。
  */

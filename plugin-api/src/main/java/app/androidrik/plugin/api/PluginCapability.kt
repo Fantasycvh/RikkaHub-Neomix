@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 /**
  * 插件能力声明(借鉴 BiliPai `PluginCapability`)。
  *
- * 设计原则(见 `docs/PLUGIN_SYSTEM_DESIGN_DRAFT.md` §1.3):
+ * 设计原则(见 `docs/research/PLUGIN_SYSTEM_DESIGN_DRAFT.md` §1.3):
  * - 插件只声明**当前版本实际使用**的能力,宿主在插件中心展示;
  * - 能力是"授权"而非"提示":调用点必须显式校验(如 ChatService 只在持有
  *   [PROMPT_TRANSFORM] 时才把插件挂进输入管线),不能只靠安装期一次。

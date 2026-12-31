@@ -20,7 +20,7 @@
 | `perf/run_bench.sh` | **新增**：一台设备一条命令跑完 + 汇总 |
 | `perf/summarize.py` | **新增**：把 `*-benchmarkData.json` 汇总成表（P50/P90/P99 + 丢帧率） |
 
-设计参考 Miffan 的 `7442ea738` 系列（见 `docs/references/other projects/miffan.md` 的 2026-11-03→11-09
+设计参考 Miffan 的 `7442ea738` 系列（见 `docs/references/other-projects/miffan.md` 的 2026-11-03→11-09
 增量节），但受本仓约束改了两处关键设计，见下文「与参考实现的差异」。
 
 ## 首次运行清单（没有设备时请勿跳过）

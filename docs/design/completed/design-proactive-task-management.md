@@ -13,7 +13,7 @@
 > 「再移入隐藏」v1 不露入口（数据层支持，将来需要时挂会话列表菜单即可）。另立设计，不挂在
 > `design-scheduled-ai-tasks.md` 名下；该稿 §十 P3 只留指针。
 > 来源：设计稿 §十 P3 尾单（隐形会话「四两拨千斤」）、Yuihub 形态
-> （`docs/references/other projects/yuihub.md` 四.5：AI 可在对话中管理本助手的定时任务）、
+> （`docs/references/other-projects/yuihub.md` 四.5：AI 可在对话中管理本助手的定时任务）、
 > purrcat A4 的「主动 agent」分界。
 >
 > **一句话**：任务跑完的东西放哪（隐形会话）+ 谁来创建任务（AI 工具化管理），

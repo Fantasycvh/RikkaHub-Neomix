@@ -110,7 +110,7 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
  * 世界书注入的 token 预算设置卡。
  *
  * 0 = 不限制（默认，保持旧行为）。作用：命中条目超过预算时按 priority 降序裁剪，
- * 避免导入大型世界书后**静默**塞满上下文。见 `docs/peer-apps-benchmark.md` §6.2 ③。
+ * 避免导入大型世界书后**静默**塞满上下文。见 `docs/research/peer-apps-benchmark.md` §6.2 ③。
  */
 @Composable
 internal fun LorebookBudgetCard(

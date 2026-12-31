@@ -12,7 +12,7 @@
 
 ### 1.1 本仓现状核对与文档勘误
 
-[upstream-analysis.md](../../upstream-analysis.md#L2761-L2768) 此前将 `#2467` / `#2475` 备注为「本仓无内嵌 WebView 预览」，**该表述已过时**。当前仓库实际已具备内嵌预览与引用基础设施：
+[upstream-analysis.md](../../planning/upstream-analysis.md#L2761-L2768) 此前将 `#2467` / `#2475` 备注为「本仓无内嵌 WebView 预览」，**该表述已过时**。当前仓库实际已具备内嵌预览与引用基础设施：
 
 1. **全局预览开关（#2402）已落地**：`DisplaySetting.codeBlockAutoPreview`（默认 `true`，[DisplaySettings.kt](../../../app/src/main/java/app/androidrik/rikkahub/data/datastore/DisplaySettings.kt#L365)）与真机回归测试 [CodeBlockPreviewSettingsTest.kt](../../../app/src/test/java/app/androidrik/rikkahub/data/datastore/CodeBlockPreviewSettingsTest.kt) 均已存在。
 2. **HTML / SVG / Mermaid 内联渲染已存在**：[HighlightCodeBlock.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/HighlightCodeBlock.kt#L129-L227) 负责闭合后的 `html` / `svg` 代码块内联 `WebView` 预览，[Mermaid.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/Mermaid.kt#L107-L152) 单独负责 `mermaid` 渲染。
@@ -432,7 +432,7 @@ python -B scripts/test_audit_ime_trap.py
 python scripts/audit_docs_status.py
 ```
 
-**文档同步义务**：包 1 落地后登记 `#2255`；包 2–5 落地时同步更新 [upstream-analysis.md](../../upstream-analysis.md#L2761-L2768) 对 `#2467`/`#2475` 的状态记录，并在包 5（T1）更新 [design-native-16kb-alignment.md](design-native-16kb-alignment.md) 与存储管理文档。
+**文档同步义务**：包 1 落地后登记 `#2255`；包 2–5 落地时同步更新 [upstream-analysis.md](../../planning/upstream-analysis.md#L2761-L2768) 对 `#2467`/`#2475` 的状态记录，并在包 5（T1）更新 [design-native-16kb-alignment.md](design-native-16kb-alignment.md) 与存储管理文档。
 
 ---
 

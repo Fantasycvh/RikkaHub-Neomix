@@ -3,7 +3,7 @@
 > 状态：**Debug 对照页已实现。首轮验证见 §13。**
 > 日期：2026-11-24
 > 目标：在独立 debug fixture 中验证 SaltUI 的 `Item` / `ItemSwitcher` / `Switcher` 是否比现有 `CardGroup` 提供可感知收益，并同时验证主题、无障碍、动效、合规和包体边界。
-> 上游：[高级感皮肤设计稿](design-skins-batch3-premium-dark.md)、[UI 改造调研](design-ui-overhaul-research.md)
+> 上游：[高级感皮肤设计稿](design-skins-batch3-premium-dark.md)、[UI 改造调研](../completed/design-ui-overhaul-research.md)
 > 约束：Material3 / AppSkin 仍是唯一主题权威；不改默认皮肤、聊天管线、输入栏宿主或 Navigation3。
 
 ---

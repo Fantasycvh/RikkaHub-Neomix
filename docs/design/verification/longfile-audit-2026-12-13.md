@@ -2,7 +2,7 @@
 
 ## 2026-12-16 进度复核
 
-从 `749381a04c` 到 `1962cc82c5` 共 24 个本地提交，覆盖[前三轮 P1–P8](../design-longfile-architecture-2026-12-13.md)、[第四轮 P9–P14 及后续修复](../design-chatservice-responsibility-refactoring-2026-12-13.md)。按 `--threshold 801` 重扫，仍是原来 58 个路径。根据[长文件台账](../../../scripts/longfile_decisions.json)，6 个已开展拆分，6 个保留，46 个待裁决。原建议中还有 39 个拆分候选和 7 个暂留候选。
+从 `749381a04c` 到 `1962cc82c5` 共 24 个本地提交，覆盖[前三轮 P1–P8](../completed/design-longfile-architecture-2026-12-13.md)、[第四轮 P9–P14 及后续修复](../completed/design-chatservice-responsibility-refactoring-2026-12-13.md)。按 `--threshold 801` 重扫，仍是原来 58 个路径。根据[长文件台账](../../../scripts/longfile_decisions.json)，6 个已开展拆分，6 个保留，46 个待裁决。原建议中还有 39 个拆分候选和 7 个暂留候选。
 
 | 已拆分的入口 | 原行数 | 现行数 | 减少 | 已分离的职责 |
 |---|---:|---:|---:|---|

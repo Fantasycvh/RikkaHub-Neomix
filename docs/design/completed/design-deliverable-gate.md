@@ -9,7 +9,7 @@
 > 实际 `:1070 executedTools.isEmpty()` 是**待审批等待**出口（模型没有宣告结束），不是自然出口；
 > 实现只挂 `:756` 空工具分支，守卫测试已钉死。原 rev 1 草稿见文末附注。另立设计，不挂在
 > `design-scheduled-ai-tasks.md` 名下；该稿 §十 P3 只留指针。
-> 来源：`docs/purrcat-analysis.md` §五 A3（交付物契约）+ A1（收尾闸门），吸收语义、不吸收 PurrCat 的 YAML DSL。
+> 来源：`docs/research/purrcat-analysis.md` §五 A3（交付物契约）+ A1（收尾闸门），吸收语义、不吸收 PurrCat 的 YAML DSL。
 >
 > **一句话**：让「没真的交付就不许结束」从提示词自觉变成可判定的闸门——
 > 声明了交付物就查文件（确定性），没声明就出口自检（提示式），上限 3 次强制放行。

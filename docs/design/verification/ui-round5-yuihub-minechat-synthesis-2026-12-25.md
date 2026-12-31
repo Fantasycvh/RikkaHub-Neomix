@@ -1,6 +1,6 @@
 # UI 第五轮（Yuihub × MineChat 融合）收口验收报告 · 2026-12-25
 
-依据[第五轮融合设计稿](../drafts/design-ui-round5-yuihub-minechat-synthesis.md)。本报告汇总 Phase 1–4 本地提交成果与 Phase 5 收口核验、三语齐平、静态审计五件套及真机仪器测试证据。
+依据[第五轮融合设计稿](../completed/design-ui-round5-yuihub-minechat-synthesis.md)。本报告汇总 Phase 1–4 本地提交成果与 Phase 5 收口核验、三语齐平、静态审计五件套及真机仪器测试证据。
 
 ## 1. 提交台账
 

@@ -1,6 +1,6 @@
 # 第九批 9B、9C · 三种统计图与评分
 
-2026-12-30 · 接续 [9A 验收](markdown-batch9a-2026-12-30.md) 和 [第九批规划](../drafts/plan-enhanced-markdown-batch9-2026-12-30.md)。本次不含第十批。
+2026-12-30 · 接续 [9A 验收](markdown-batch9a-2026-12-30.md) 和 [第九批规划](../completed/plan-enhanced-markdown-batch9-2026-12-30.md)。本次不含第十批。
 
 ## 数据与呈现
 

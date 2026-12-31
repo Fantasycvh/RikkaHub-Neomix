@@ -250,7 +250,7 @@ import app.androidrik.rikkahub.utils.JsonInstant
         // 77→78：用量流水加媒体计费单位（usage_record.image_count / video_seconds，
         // NOT NULL + DEFAULT 0 ⇒ 免 spec）。媒体生成按张/秒计费、多无 TokenUsage，
         // 与 OCR 按页行同款绕开零 token 闸门；金额估算挂账（刊例价因供应商×模型而异）。
-        // 见 docs/design/drafts/design-interface-convergence-round2.md ①
+        // 见 docs/design/completed/design-interface-convergence-round2.md ①
         AutoMigration(from = 77, to = 78),
         // 78→79：compression_checkpoint 加 seq / batch_count（#2294 压缩摘要「#N · 本次 M 条」展示）。
         // 两列 NOT NULL + DEFAULT 0 ⇒ 免 spec；旧行全 0 = 无序号语义，UI 回退不带头文案。

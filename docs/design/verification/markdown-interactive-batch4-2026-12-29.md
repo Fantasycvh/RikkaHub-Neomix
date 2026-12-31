@@ -1,6 +1,6 @@
 # 增强型 Markdown 第四批验收
 
-2026-12-29 · [第四批规划](../drafts/plan-enhanced-markdown-batch4-2026-12-29.md) · [第三批验收](markdown-visualization-batch3-2026-12-29.md)
+2026-12-29 · [第四批规划](../completed/plan-enhanced-markdown-batch4-2026-12-29.md) · [第三批验收](markdown-visualization-batch3-2026-12-29.md)
 
 ## 交付与提交链
 

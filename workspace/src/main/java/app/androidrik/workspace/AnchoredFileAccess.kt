@@ -28,7 +28,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
  * 为什么不是 openat：Android 公开 API 没有 `openat`/`unlinkat`，只有 `android.system.Os`
  * 的 `open`/`lstat`/`fstat`。所以读/写（数据面）做到 fd 锚定；`move` / `delete` / `rename`
  * 这类**没有 fd 可用**的路径操作只能做「操作前逐级 lstat 复核 + 失败即拒绝」，把窗口压到
- * 极窄但仍非零。残余风险与依据写在 `docs/bug-audit-2026-10-27.md` 的 #4 条目里。
+ * 极窄但仍非零。残余风险与依据写在 `docs/research/bug-audit-2026-10-27.md` 的 #4 条目里。
  *
  * 非 Android 的 JVM（单测）没有 `Os`：`Os` 调用抛 "not mocked" ⇒ 退化为「canonical 路径
  * 复核」，语义与修复前一致。测试通过替换 [verifier] 来强制走拒绝路径。

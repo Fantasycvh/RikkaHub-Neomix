@@ -1,6 +1,6 @@
 # 增强型 Markdown 第三批验收
 
-2026-12-29 · [第三批规划](../drafts/plan-enhanced-markdown-batch3-2026-12-29.md) · [第二批验收](markdown-structured-batch2-2026-12-29.md)
+2026-12-29 · [第三批规划](../completed/plan-enhanced-markdown-batch3-2026-12-29.md) · [第二批验收](markdown-structured-batch2-2026-12-29.md)
 
 ## 使用方式和降级规则
 

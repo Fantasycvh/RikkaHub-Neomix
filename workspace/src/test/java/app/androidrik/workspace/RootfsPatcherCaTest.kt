@@ -8,7 +8,7 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * rootfs 的 **CA 证书离线兜底**（借自 Yuihub `8a3a37ac`，见 `docs/peer-apps-benchmark.md` §四.5）。
+ * rootfs 的 **CA 证书离线兜底**（借自 Yuihub `8a3a37ac`，见 `docs/research/peer-apps-benchmark.md` §四.5）。
  *
  * 背景：ubuntu-base 裸镜像不含 `ca-certificates`（真机核实：`etc/ssl` 目录**根本不存在**），
  * 于是容器内一切 https 都是**静默失败** —— git/pip/npm 报"证书验证失败"、curl 报 000。

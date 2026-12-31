@@ -1,6 +1,6 @@
 # G06 本机 Linux/Python 原型验收
 
-日期：2026-12-03；基线：`6e00ebea50`。本批按用户选择先验证手机本地隔离运行器。设计与正式接入剩余项见 [本机原型](../drafts/design-group-chat-g06-local-linux-prototype.md)。
+日期：2026-12-03；基线：`6e00ebea50`。本批按用户选择先验证手机本地隔离运行器。设计与正式接入剩余项见 [本机原型](../completed/design-group-chat-g06-local-linux-prototype.md)。
 
 ## 环境与范围
 

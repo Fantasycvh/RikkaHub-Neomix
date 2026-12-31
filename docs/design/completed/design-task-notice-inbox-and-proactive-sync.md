@@ -222,4 +222,4 @@ A/B 是本次缺口的核心；C 不依赖 Notice part；D 不能再按“零开
 - [Agent task runtime](../in-progress/design-agent-task-runtime.md)
 - [隐形会话与任务管理](design-proactive-task-management.md
 - [定时任务既有语义](../completed/design-scheduled-ai-tasks.md)
-- [上游评估台账](../../upstream-analysis.md)
+- [上游评估台账](../../planning/upstream-analysis.md)

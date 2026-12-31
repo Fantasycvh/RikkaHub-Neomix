@@ -121,7 +121,7 @@ const val DEFAULT_SUBAGENT_MAX_CONCURRENT_RUNS = 2
 const val DEFAULT_WORKSPACE_TASK_MAX_DURATION_MINUTES = 30
 
 /**
- * 上下文图片清单上限（借鉴 NMoi D248，台账 `docs/references/other projects/nmoi-agent.md` §13.4）。
+ * 上下文图片清单上限（借鉴 NMoi D248，台账 `docs/references/other-projects/nmoi-agent.md` §13.4）。
  * 请求窗口里保留的最近图片张数；超出的在**请求组装时**换成占位文本（可被 view_image 取回）。
  * 0 = 关闭淘汰（历史行为）。
  */

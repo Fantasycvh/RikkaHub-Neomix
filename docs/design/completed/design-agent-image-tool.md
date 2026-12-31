@@ -1,7 +1,7 @@
 # 设计：会话内 Agent 生图工具（上游 #2123）
 
 > 来源：上游 issue [#2123「允许 Agent 使用 toolcall 唤起图片生成模型生图」](https://github.com/rikkahub/rikkahub/issues/2123)（open）。
-> 评估见 `docs/upstream-analysis.md`「#2123 助手生图工具评估」。本文是**实施设计**。
+> 评估见 `docs/planning/upstream-analysis.md`「#2123 助手生图工具评估」。本文是**实施设计**。
 > 两位决策已由用户拍板：**产物形态 = 工具卡内显示**；**默认不审批 + 硬上限，同时保留
 > 助手级审批开关**（与 `memoryCreateApproval` 同型）。
 
@@ -149,7 +149,7 @@ issue 正文要的是一个本地工具（参数按 `MediaGenerationRequest`，�
 | 6 | `data/model/Assistant.kt` | `imageGenApproval: Boolean = false` + 序列化默认值（**必须**，否则老数据反序列化炸/丢设置） |
 | 7 | **单开一类**：`Screen.AssistantImage` + 路由 + `AssistantDetailPage` 分类项 + 新页 `AssistantImagePage.kt` | 审批开关 + **当前生图模型**（只读，与装配门控同源）。见下方 §5.1 |
 | 7b | `values*/strings.xml` × 6 | 文案走 locale-tui（本仓无 `<plurals>`，计数用 `%1$d`）；英文由工具写入，其余 5 语言手工补 |
-| 8 | `docs/roadmap.md` / `docs/upstream-analysis.md` | 落地记录 + #2123 小节标注已实施 |
+| 8 | `docs/planning/roadmap.md` / `docs/planning/upstream-analysis.md` | 落地记录 + #2123 小节标注已实施 |
 
 `ChatService` / `GenerationHandler` **不需要改**：审批走的是 `Tool.needsApproval` 既有通路。
 
@@ -223,7 +223,7 @@ JS 引擎/剪贴板/时间/朗读；本工具走的是设置里配置的**远程
 - **图生图/编辑**（`ImageEditParams` 已有）：需要"参考图"参数，而模型能拿到的是会话里图片的 url。
   放到第二批（届时定：只允许引用本会话出现过的 url，防模型编造任意路径）。
 - **视频**、**能力声明矩阵**（按接口实际支持动态给字段）：那是 mediagen 路线，**维持
-  `docs/upstream-analysis.md` 10-07 的「触发点立项」结论不变**——本设计刻意不依赖它。
+  `docs/planning/upstream-analysis.md` 10-07 的「触发点立项」结论不变**——本设计刻意不依赖它。
 - **把图片做成一等消息部件**：见 §3.1 末尾。
 - 生图进度（`partial_images` 流式预览）进卡片：v1 只收终态，不分心。
 

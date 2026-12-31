@@ -4,7 +4,7 @@
 > **一期实现**：`parseSillyTavernCharacterBook` + 卡内嵌书 DTO（`ExportSerializer.kt`）、`TavernCardImport` 结果类与解析接线（`AssistantImporter.kt`）、代码块导入 toast 带书信息（`HighlightCodeBlock.kt`）、`code_block_add_assistant_success_with_lorebook` 三语言；单测 `SillyTavernCharacterBookTest`（15 项）+ `AssistantImporterTest` 内嵌世界书 region（4 项）。
 > **二期实现**：`tavernCardSourceKey` 指纹 + `findCardDuplicate`/`upsertCardSourceRecord`/`commitCardImportExtras`（复用 `Settings.importedSources`，键空间 `card:` 前缀）；两入口共用 `CardDuplicateConfirmDialog`（文案复用对话导入通用键）；单测指纹 4 项 + upsert 1 项。实现期补充：`importAssistantFromJsonText` 一站式入口因「确认对话框无法阻塞 suspend」撤销，改为调用方编排（`parseAssistantFromJsonText` + 查重 + `appendAssistantWithLorebook`）。
 > **方向**：角色卡（chara_card_v2/v3）内嵌的 `data.character_book` 拆分为**独立世界书**，导入时**绑定到新导入的助手**（`assistant.lorebookIds`）。不把条目压进人设、不新建存储模型。
-> 关联：`AssistantImporter.kt`（卡解析）、`ExportSerializer.kt`（`parseSillyTavernLorebook` 及 ST 映射助手函数）、`PromptInjectionTransformer.kt`（注入链路，**零改动**）、`design-conversation-import-export.md` §十（去重机制原型）、`docs/peer-apps-benchmark.md` §6（ST 保真原则）。
+> 关联：`AssistantImporter.kt`（卡解析）、`ExportSerializer.kt`（`parseSillyTavernLorebook` 及 ST 映射助手函数）、`PromptInjectionTransformer.kt`（注入链路，**零改动**）、`design-conversation-import-export.md` §十（去重机制原型）、`docs/research/peer-apps-benchmark.md` §6（ST 保真原则）。
 
 ## 一、现状核实
 

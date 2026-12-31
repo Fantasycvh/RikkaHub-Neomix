@@ -1,6 +1,6 @@
 # 第九批 9A · 热力图和直方图
 
-2026-12-30 · 工作树基于 `2427fc0bb2`，对应[第九批规划](../drafts/plan-enhanced-markdown-batch9-2026-12-30.md)。这次覆盖 9A，不包含 9B、9C 或第十批。
+2026-12-30 · 工作树基于 `2427fc0bb2`，对应[第九批规划](../completed/plan-enhanced-markdown-batch9-2026-12-30.md)。这次覆盖 9A，不包含 9B、9C 或第十批。
 
 ## 入口与实际约束
 
