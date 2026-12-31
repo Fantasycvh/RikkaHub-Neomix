@@ -14,14 +14,11 @@ import app.androidrik.common.tokenizer.TokenizerRegistry
 /**
  * 工具 schema 在**实际发给 provider 时**占多少 token（用于排查"谁吃掉了上下文"）。
  *
- * 为什么要按 provider 分形状、而不是拿 `description.length` 粗算：四个 provider 下发的
- * tool schema **不是同一个东西**——OpenAI 用 `{type,function:{...}}` 包装、Claude 换成
- * `input_schema` 键、Google 用 `functionDeclarations` 并按白名单**剥掉** `enum`/`format`/`deprecated`/`$defs`
- * 等 Gemini Schema 不支持的字段，且前两者会经 [ensureArrayItems] 补 `items`。实测三者体积差在 10% 以内，
- * 但「精确」的定义必须绑定到具体 provider，否则数字不可解释。
+ * Chat Completions 用 `{type,function:{...}}` 包装，Responses 用扁平声明，Claude 用
+ * `input_schema`，Google 的 `functionDeclarations` 还会按白名单剥掉不支持的字段。
  *
  * 用途是**定位大头**（例如 MCP 服务器下发的几十个工具），不是计费级精确；字符→token
- * 仍用 `cjk/1.5 + other/4` 的启发式口径（与 `ContextLength` 一致）。
+ * 优先使用 tokenizer，不可用时按 `cjk/1.5 + other/4` 估算（与 `ContextLength` 一致）。
  */
 object ToolSchemaSize {
 
@@ -57,9 +54,12 @@ object ToolSchemaSize {
         providerType: ProviderSetting?,
         json: Json,
     ): JsonElement {
+        if (providerType is ProviderSetting.OpenAI && providerType.useResponseApi) {
+            return tool.responsesDeclaration(json, asSearch = tool.isDeferredToolSearch)
+        }
         val interactions = providerType is ProviderSetting.Google &&
             providerType.useInteractionsApi && providerType.supportsInteractionsApi
-        val schemaElement = runCatching {
+        fun schemaElement() = runCatching {
             val parameters = tool.parameters()
             if (providerType is ProviderSetting.Google && parameters == null) null else json.encodeToJsonElement(
                 InputSchema.serializer(),
@@ -71,55 +71,29 @@ object ToolSchemaSize {
             is ProviderSetting.Claude -> buildJsonObject {
                 put("name", tool.name)
                 put("description", tool.description)
-                put("input_schema", schemaElement ?: JsonObject(emptyMap()))
+                put("input_schema", schemaElement() ?: JsonObject(emptyMap()))
                 if (tool.deferLoading) put("defer_loading", true)
-            }
-            // OpenAI Responses API 与 Chat Completions 形状相同（都是 {type,function:{...}}）
-            // 账号类（P4 接入）里 ChatGPT 也走 Responses 形状；Grok 复用 OpenAI 兼容形状
-            is ProviderSetting.OpenAI -> if (providerType.useResponseApi && tool.isDeferredToolSearch) {
-                buildJsonObject {
-                    put("type", "tool_search")
-                    put("execution", "client")
-                    put("description", tool.description)
-                    put("parameters", schemaElement?.ensureArrayItems() ?: JsonObject(emptyMap()))
-                }
-            } else {
-                buildJsonObject {
-                    put("type", "function")
-                    put("function", buildJsonObject {
-                        put("name", tool.name)
-                        put("description", tool.description)
-                        put("parameters", schemaElement?.ensureArrayItems() ?: JsonObject(emptyMap()))
-                    })
-                }
-            }
-            is ProviderSetting.Account -> buildJsonObject {
-                put("type", "function")
-                put("function", buildJsonObject {
-                    put("name", tool.name)
-                    put("description", tool.description)
-                    put("parameters", schemaElement?.ensureArrayItems() ?: JsonObject(emptyMap()))
-                })
             }
             is ProviderSetting.Google -> buildJsonObject {
                 if (interactions) put("type", "function")
                 put("name", tool.name)
                 put("description", tool.description)
                 if (interactions) {
-                    schemaElement?.let { put("parameters", it.googleInteractionSchema()) }
+                    schemaElement()?.let { put("parameters", it.googleInteractionSchema()) }
                 } else {
-                    put("parameters", schemaElement?.googleFunctionSchema() ?: JsonNull)
+                    put("parameters", schemaElement()?.googleFunctionSchema() ?: JsonNull)
                 }
             }
-            // 未知/自定义类型：按最常见的 OpenAI 形状估（与 provider 默认 OpenAI 兼容一致）
-            null -> buildJsonObject {
+            // 普通 OpenAI 和未知类型采用 Chat Completions。
+            is ProviderSetting.OpenAI, null -> buildJsonObject {
                 put("type", "function")
                 put("function", buildJsonObject {
                     put("name", tool.name)
                     put("description", tool.description)
-                    put("parameters", schemaElement?.ensureArrayItems() ?: JsonObject(emptyMap()))
+                    put("parameters", schemaElement()?.ensureArrayItems() ?: JsonObject(emptyMap()))
                 })
             }
+            is ProviderSetting.Account -> tool.responsesDeclaration(json, asSearch = false)
         }
     }
 

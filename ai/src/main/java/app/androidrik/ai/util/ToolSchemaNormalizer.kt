@@ -1,5 +1,8 @@
 package app.androidrik.ai.util
 
+import app.androidrik.ai.core.InputSchema
+import app.androidrik.ai.core.Tool
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -38,6 +41,19 @@ private val googleSupportedKeywords = setOf(
 )
 
 private val interactionsUnsupportedKeywords = setOf("propertyNames", "deprecated")
+
+/** Responses 的顶层、additional_tools、延迟加载回放和预览共用扁平声明。 */
+internal fun Tool.responsesDeclaration(json: Json, asSearch: Boolean): JsonObject {
+    val schema = parameters() ?: InputSchema.Obj(properties = JsonObject(emptyMap()))
+    return buildJsonObject {
+        put("type", if (asSearch) "tool_search" else "function")
+        if (asSearch) put("execution", "client") else put("name", name)
+        put("description", description)
+        put("parameters", json.encodeToJsonElement(InputSchema.serializer(), schema).ensureArrayItems())
+        // 省略 strict 时 Responses 默认按严格模式处理，会把可选字段变成必填 (#1990)。
+        if (!asSearch) put("strict", false)
+    }
+}
 
 /**
  * Gemini `functionDeclarations.parameters` 白名单过滤。

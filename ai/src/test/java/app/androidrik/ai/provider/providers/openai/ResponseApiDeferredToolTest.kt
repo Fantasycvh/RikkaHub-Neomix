@@ -20,6 +20,8 @@ import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.metadataAs
 import app.androidrik.ai.ui.toMetadata
+import app.androidrik.ai.util.ToolSchemaSize
+import app.androidrik.ai.util.json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -92,6 +94,25 @@ class ResponseApiDeferredToolTest {
         assertNull(searchTool["name"])
         assertNull(searchTool["strict"])
         assertNotNull(searchTool["parameters"])
+        tools.forEachIndexed { index, declaration ->
+            assertEquals(declaration, json.parseToJsonElement(ToolSchemaSize.wireJson(params.tools[index], provider, json)))
+        }
+    }
+
+    @Test
+    fun `responses function preview matches wire for account providers and tools without parameters`() {
+        val provider = ProviderSetting.OpenAI(useResponseApi = true)
+        val tool = testTool("status").copy(parameters = { null })
+        val params = TextGenerationParams(
+            model = Model(modelId = "demo", abilities = listOf(ModelAbility.TOOL)),
+            tools = listOf(tool),
+        )
+        val body = api.buildRequestBody(provider, listOf(UIMessage.user("status")), params, stream = false)
+        val wire = body["tools"]!!.jsonArray.single().jsonObject
+        assertEquals("object", wire["parameters"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+        for (setting in listOf(provider, ProviderSetting.ChatGPT(), ProviderSetting.Grok())) {
+            assertEquals(wire, json.parseToJsonElement(ToolSchemaSize.wireJson(tool, setting, json)))
+        }
     }
 
     @Test
@@ -237,6 +258,7 @@ class ResponseApiDeferredToolTest {
         assertEquals("function", loadedTools[0].jsonObject["type"]!!.jsonPrimitive.content)
         assertEquals("get_weather", loadedTools[0].jsonObject["name"]!!.jsonPrimitive.content)
         assertEquals(false, loadedTools[0].jsonObject["strict"]!!.jsonPrimitive.content.toBoolean())
+        assertEquals(loadedTools[0], json.parseToJsonElement(ToolSchemaSize.wireJson(params.tools.last(), provider, json)))
     }
 
     @Test

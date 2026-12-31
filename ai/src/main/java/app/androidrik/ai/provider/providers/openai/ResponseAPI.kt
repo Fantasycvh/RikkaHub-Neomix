@@ -31,7 +31,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import app.androidrik.ai.core.DEFERRED_TOOL_SEARCH_TOOL_NAME
-import app.androidrik.ai.core.InputSchema
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.ai.core.scalarOverride
@@ -55,7 +54,7 @@ import app.androidrik.ai.provider.TextGenerationParams
 import app.androidrik.ai.provider.TextGenerationResult
 import app.androidrik.ai.provider.stream.SseEvent
 import app.androidrik.ai.provider.providers.PartGroup
-import app.androidrik.ai.util.ensureArrayItems
+import app.androidrik.ai.util.responsesDeclaration
 import app.androidrik.ai.provider.providers.groupPartsByToolBoundary
 import app.androidrik.ai.provider.providers.ToolReplayIds
 import app.androidrik.ai.registry.ModelRegistry
@@ -420,33 +419,9 @@ class ResponseAPI(
             val functionToolsArray = buildJsonArray {
                 if (useFunctionTools) {
                     params.tools.forEach { tool ->
-                        when {
-                            useToolSearch && tool.deferLoading -> Unit // 延迟工具不进顶层 tools[]，搜索命中后由 tool_search_output 注入
-                            useToolSearch && tool.isDeferredToolSearch -> add(buildJsonObject {
-                                put("type", "tool_search")
-                                put("execution", "client")
-                                put("description", tool.description)
-                                put(
-                                    "parameters",
-                                    json.encodeToJsonElement(
-                                        tool.parameters() ?: InputSchema.Obj(properties = JsonObject(emptyMap()))
-                                    ).ensureArrayItems()
-                                )
-                            })
-                            else -> add(buildJsonObject {
-                                put("type", "function")
-                                put("name", tool.name)
-                                put("description", tool.description)
-                                put(
-                                    "parameters",
-                                    json.encodeToJsonElement(
-                                        tool.parameters()
-                                    ).ensureArrayItems()
-                                )
-                                // Response API 不传 strict 时默认按严格模式处理, 会把 schema 里的可选字段全部变成必填 (#1990)
-                                put("strict", false)
-                            })
-                        }
+                        // 延迟工具不进顶层 tools[]，搜索命中后由 tool_search_output 注入。
+                        if (useToolSearch && tool.deferLoading) return@forEach
+                        add(tool.responsesDeclaration(json, asSearch = useToolSearch && tool.isDeferredToolSearch))
                     }
                 }
             }
@@ -726,18 +701,7 @@ class ResponseAPI(
                                     loadedNames.forEach { name ->
                                         val matched = toolsByName[name]
                                         if (matched != null && !matched.isDeferredToolSearch && loadedToolNames.add(name)) {
-                                            add(buildJsonObject {
-                                                put("type", "function")
-                                                put("name", matched.name)
-                                                put("description", matched.description)
-                                                put(
-                                                    "parameters",
-                                                    json.encodeToJsonElement(
-                                                        matched.parameters() ?: InputSchema.Obj(properties = JsonObject(emptyMap()))
-                                                    ).ensureArrayItems()
-                                                )
-                                                put("strict", false)
-                                            })
+                                            add(matched.responsesDeclaration(json, asSearch = false))
                                         }
                                     }
                                 }
