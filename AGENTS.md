@@ -192,7 +192,9 @@ Built with Jetpack Compose, Kotlin, and follows Material Design 3 principles.
 2. **Long-file audit**: `python scripts/audit_longfile.py` (threshold 800; excludes vendored, generated,
    build output and tests — test cohesion is a feature). Every hit needs a verdict: `split` or `keep`.
    **`keep` requires a written reason** in `scripts/longfile_decisions.json`; undecided files stay "pending"
-   and re-appear every week until someone decides. `--fail-on-new` turns that into a CI ratchet.
+   and re-appear every week until someone decides. `--fail-on-new` turns that into a CI ratchet; baseline
+   ratchet: `python scripts/audit_longfile.py --fail-on-new --baseline scripts/longfile_baseline.json`
+   (only newly pending files fail; the legacy form without `--baseline` still requires zero pending).
 3. **Docs-vs-reality audit**: `python scripts/audit_docs_status.py` — `L` dead relative links, `P` dead
    path references (needs human reading: foreign repo? planned file? really moved?), `N` line-number
    overflow after a split. `L` and `N` must end at zero; `P` must be triaged, not ignored.

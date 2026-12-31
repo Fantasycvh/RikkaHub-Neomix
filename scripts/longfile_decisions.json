@@ -68,21 +68,6 @@
       "verdict": "split",
       "reason": "P11a 已抽出群工作区与 Linux 镜像资源到共享 GroupWorkspaceManager；保留统一工具装配入口与提示词缓存依赖的工具顺序。",
       "decided": "2026-12-13"
-    },
-    "app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingMcpPage.kt": {
-      "verdict": "split",
-      "reason": "IA-RoundA B3 只迁入审批落点与搜索锚点，本页现 1472 行（较本轮基线 1517 已净减 45 行，仍超 800）仍混装服务器列表（McpServerItem）、服务器编辑弹窗（McpServerConfigModal）、公共参数大表单（McpCommonOptionsConfigure，约 490 行）、工具/技能开关卡（McpToolsConfigure/McpSkillsConfigure/McpToolCard）与 JSON 导入解析（McpImportModal/parseMcpServersFromJson）。拆分顺序：先补服务器增删改、JSON 导入解析与工具开关写回顺序的表征测试，再按纯搬运先抽无状态的公共参数与导入模块（McpCommonOptionsSection.kt、McpImportSection.kt），后拆 McpServerEditSheet.kt 与 McpToolsSection.kt，Page 仅留列表装配与弹窗状态宿主；保持各回调触发顺序与写回目标不变，编辑弹窗继续遵守 Column+verticalScroll IME 规则。",
-      "decided": "2026-12-31"
-    },
-    "app/src/main/java/app/androidrik/rikkahub/ui/components/ai/ChatInput.kt": {
-      "verdict": "split",
-      "reason": "IA-RoundA 已将槽位裁决归入 ChatInputSlotPolicy、圆环底栏拆至 ChatHubRingBar，本文件较 2026-12-06 记录的 1073 行已降至现 896 行（较本轮基线 b9c99b12b3 的 899 行净减 3 行），但仍超 800。剩余主体为常驻 TextFieldState 输入宿主（TextInputRow）与内联的语音行 VoiceModeRow、消息队列 MessageQueuePanel、引用卡 MessageQuoteCard、附件 FlowRow 装配。拆分顺序：先用表征测试钉住发送/入队/插队/引用/附件槽位顺序与草稿保持，再纯搬运抽离 ChatInputComposerPreviews.kt（语音行/队列/引用/附件预览组合，不持有 TextField）与 ChatInputTextRow.kt（TextInputRow 及动作行插槽）；TextFieldState 必须继续由 ChatInput 常驻 remember 持有并向下透传，严禁随 HUB_RING/STANDARD 切换重建，严守 IME 规则与既有回调顺序。",
-      "decided": "2026-12-31"
-    },
-    "app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingAppearanceTypographyPage.kt": {
-      "verdict": "split",
-      "reason": "SPEC IA-RoundA §9 明确本页若仍超 800 须登记 split 而非 keep；现 851 行（较本轮基线 860 净减 9 行）仍内联四组大表单：字体与字号卡（typography.* 含 CJK/Latin 分设、代码/终端字号）、uiScale 缩放卡、可视化与代码渲染折叠卡（visual_guidance 至 show_line_numbers）及导出模型方案卡（约 710 行起）。拆分顺序：先补字体/缩放/导出默认值与开关写回表征测试，再纯搬运拆出 TypographyFontScaleSection.kt（字体+缩放两组）与 TypographyExportSection.kt（导出模型与方案）两个伴生文件，渲染卡留页或续拆 TypographyRenderingSection.kt；所有既有 anchorId 与 foldId 原样保留，不改搜索落点与默认值。",
-      "decided": "2026-12-31"
     }
   }
 }
