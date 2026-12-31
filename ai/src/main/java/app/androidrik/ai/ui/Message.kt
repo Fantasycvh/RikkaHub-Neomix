@@ -351,13 +351,23 @@ fun List<UIMessagePart>.isEmptyInputMessage(): Boolean {
 }
 
 /**
- * 判断这个消息在UI上是否显示任何内容
+ * 判断这个消息在 UI 上是否**没有任何可见内容**（为空候选 / 空占位）。
+ *
+ * 不变量（不静默丢弃）：任何会被渲染的分片只要带内容就必须算「非空」——否则它会在
+ * 占位文案、操作栏、导出跳过（`ExportImage.ExportedChatMessage`）里被静默吞掉。
+ * 曾经漏掉 [UIMessagePart.Notice]：外部任务结果落库后是 Notice-only 的 SYSTEM 消息，
+ * 被判空后在长图导出里整条消失。
+ *
+ * 采用**穷举 when**（不写 `else`）：新增分片类型时编译期报错，强制作者显式决定可见性，
+ * 而不是落进兜底分支被默认当作「空」。
  */
+@Suppress("DEPRECATION")
 fun List<UIMessagePart>.isEmptyUIMessage(): Boolean {
     if (this.isEmpty()) return true
     return this.all { message ->
         when (message) {
             is UIMessagePart.Text -> message.text.isBlank()
+            is UIMessagePart.Notice -> message.text.isBlank()
             is UIMessagePart.Image -> message.url.isBlank()
             is UIMessagePart.Document -> message.url.isBlank()
             is UIMessagePart.Reasoning -> message.reasoning.isBlank()
@@ -366,7 +376,8 @@ fun List<UIMessagePart>.isEmptyUIMessage(): Boolean {
             // tool-only 消息是可见 UI 内容：操作按钮（重新生成/审批等）应保持可用（对齐 321443d8 / #1689）
             is UIMessagePart.Tool -> false
             is UIMessagePart.ServerTool -> false
-            else -> true
+            // 已废弃的旧分片：各渲染端（MessagePartsBlock / 导出）一律不展示，不构成可见内容
+            is UIMessagePart.Search, is UIMessagePart.ToolCall, is UIMessagePart.ToolResult -> true
         }
     }
 }
