@@ -53,14 +53,7 @@ class NoSilentDropGuardTest {
 
     @Test
     fun `every sealed part type has an explicit visibility decision`() {
-        val declared = UIMessagePart::class.java.declaredClasses
-            .filter {
-                it != UIMessagePart::class.java &&
-                    !it.isInterface &&
-                    !it.isSynthetic &&
-                    UIMessagePart::class.java.isAssignableFrom(it)
-            }
-            .toSet()
+        val declared = UIMessagePart::class.java.permittedSubclasses.toSet()
         val sampled = (visibleSamples() + invisibleByDesignSamples())
             .map { it.javaClass }
             .toSet()
@@ -114,6 +107,18 @@ class NoSilentDropGuardTest {
     fun `blank text next to a notice does not hide the notice`() {
         val parts = listOf(UIMessagePart.Text(" "), UIMessagePart.Notice("id", "external result"))
         assertFalse(parts.isEmptyUIMessage())
+        val history = listOf(UIMessage(role = MessageRole.USER, parts = parts + UIMessagePart.Text(" ")))
+        assertEquals(MessageRole.SYSTEM, history.single().semanticRole)
+        assertEquals("external result", history.expandNotices().single().toText())
+        assertTrue(history.messagesForAuxGeneration().isEmpty())
+    }
+
+    @Test
+    fun `metadata-bearing separators survive notice expansion`() {
+        val signed = UIMessagePart.Text("", metadata = JsonObject(emptyMap()))
+        val parts = listOf(signed, UIMessagePart.Notice("event", "done"))
+        val history = listOf(UIMessage(role = MessageRole.ASSISTANT, parts = parts))
+        assertEquals(signed, history.expandNotices().first().parts.single())
     }
 
     @Test
@@ -166,6 +171,26 @@ class NoSilentDropGuardTest {
         assertEquals(1, expanded.size)
         assertFalse(expanded.single().parts.isEmptyUIMessage())
         assertEquals("task done", expanded.single().toText())
+    }
+
+    @Test
+    fun `repeated event ids preserve both occurrences with deterministic distinct identities`() {
+        val first = UIMessagePart.Notice("same", "first")
+        val source = UIMessage(role = MessageRole.SYSTEM, parts = listOf(first, first.copy(text = "second")))
+        val expanded = listOf(source).expandNotices()
+        assertEquals(listOf("first", "second"), expanded.map { it.toText() })
+        assertEquals(2, expanded.map { it.id }.distinct().size)
+        assertEquals(expanded, listOf(source).expandNotices())
+        assertEquals(listOf(source.copy(parts = listOf(first))).expandNotices().single().id, expanded.first().id)
+    }
+
+    @Test
+    fun `blank notices neither create empty system messages nor split adjacent tools`() {
+        val blank = UIMessagePart.Notice("blank", "  \n ")
+        val tools = listOf("one", "two").map { UIMessagePart.Tool(it, "shell", "{}") }
+        val source = UIMessage(role = MessageRole.ASSISTANT, parts = listOf(tools[0], blank, tools[1]))
+        assertEquals(listOf(source.copy(parts = tools)), listOf(source).expandNotices())
+        assertTrue(listOf(source.copy(parts = listOf(blank))).expandNotices().isEmpty())
     }
 
     @Test

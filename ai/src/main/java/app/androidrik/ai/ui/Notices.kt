@@ -7,19 +7,24 @@ import kotlin.uuid.Uuid
 fun List<UIMessage>.expandNotices(): List<UIMessage> = flatMap { message ->
     if (message.parts.none { it is UIMessagePart.Notice }) listOf(message) else buildList {
         val buffer = mutableListOf<UIMessagePart>()
+        val seenEvents = mutableSetOf<String>()
         var segment = 0
         fun id(key: String) = Uuid.parse(java.util.UUID.nameUUIDFromBytes("${message.id}:$key".toByteArray(Charsets.UTF_8)).toString())
         fun flush() {
-            if (buffer.isNotEmpty()) {
+            // Discard only empty text separators. Signature/replay metadata and tools must survive.
+            if (buffer.any { it !is UIMessagePart.Text || it.metadata != null || it.text.isNotBlank() }) {
                 add(message.copy(id = if (segment == 0) message.id else id("segment:$segment"), parts = buffer.toList()))
                 segment++
-                buffer.clear()
             }
+            buffer.clear()
         }
         message.parts.forEach { part ->
             if (part is UIMessagePart.Notice) {
+                if (part.text.isBlank()) return@forEach
                 flush()
-                add(message.copy(id = id("notice:${part.eventId}"), role = MessageRole.SYSTEM, isSynthetic = true,
+                // Preserve existing ids for first occurrences, even in imported histories with duplicate event ids.
+                val key = if (seenEvents.add(part.eventId)) "notice:${part.eventId}" else "repeat:$segment:${part.eventId}"
+                add(message.copy(id = id(key), role = MessageRole.SYSTEM, isSynthetic = true,
                     parts = listOf(UIMessagePart.Text(part.text)),
                     annotations = message.annotations + UIMessageAnnotation.ExternalNotice(listOf(part.eventId), "runtime", emptyList())))
                 segment++

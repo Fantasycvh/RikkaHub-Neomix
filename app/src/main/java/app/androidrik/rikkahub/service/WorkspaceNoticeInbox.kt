@@ -225,9 +225,7 @@ internal class WorkspaceNoticeInbox(
             val messages = unseen.map { row -> externalNoticeMessage(row).let { message ->
                 message.copy(parts = listOf(UIMessagePart.Notice(row.id, (message.parts.single() as UIMessagePart.Text).text)))
             } }
-            if (messages.isNotEmpty() && estimateTokenCount(messages.map { message -> message.copy(parts = message.parts.map { part ->
-                if (part is UIMessagePart.Notice) UIMessagePart.Text(part.text) else part
-            }) }) + 4096 >= remainingTokens(session)) return@withContext
+            if (messages.isNotEmpty() && estimateTokenCount(messages) + 4096 >= remainingTokens(session)) return@withContext
             val updated = if (messages.isEmpty()) original else {
                 // 树形分支 P1：notice 链挂激活叶子之子并推进叶子（保持「追加到路径尾」的可见语义）
                 var parent = original.pathNodes().lastOrNull()?.id

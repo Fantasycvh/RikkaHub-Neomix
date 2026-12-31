@@ -5,6 +5,8 @@ import app.androidrik.ai.provider.Model
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.common.tokenizer.TokenizerRegistry
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.ai.ui.isExternalNotice
+import app.androidrik.ai.ui.semanticRole
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.findProvider
@@ -64,7 +66,8 @@ fun formatContextLength(tokens: Int?): String = when {
  */
 fun Conversation.estimateWindowTokens(model: Model?): Int {
     val window = requestWindowMessages()
-    val lastAssistant = window.lastOrNull { it.role == MessageRole.ASSISTANT }
+    val lastAssistantIndex = window.indexOfLast { it.semanticRole == MessageRole.ASSISTANT }
+    val lastAssistant = window.getOrNull(lastAssistantIndex)
     val usageTokens = lastAssistant?.usage?.promptTokens ?: 0
     val usageIsFresh = usageTokens > 0 && lastAssistant != null && run {
         // displayCompression() 统一原生与导入检查点：两者都比旧 usage 新时判定陈旧，
@@ -77,7 +80,11 @@ fun Conversation.estimateWindowTokens(model: Model?): Int {
         usageAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds() >
             checkpoint.createdAt.toEpochMilli()
     }
-    return if (usageIsFresh) usageTokens else estimateTokenCount(window)
+    if (!usageIsFresh) return estimateTokenCount(window)
+    // 上次请求的 usage 已含更早的通知。仅追加此后送达、尚未进入该请求的任务结果。
+    if (lastAssistantIndex == window.lastIndex) return usageTokens
+    val pendingNotices = window.subList(lastAssistantIndex + 1, window.size).filter { it.isExternalNotice }
+    return usageTokens + estimateTokenCount(pendingNotices)
 }
 
 /**
@@ -91,6 +98,8 @@ fun estimateTokenCount(messages: List<UIMessage>): Int {
         message.parts.mapNotNull { part ->
             when (part) {
                 is UIMessagePart.Text -> part.text
+                // expandNotices turns each visible runtime result into a separate system text at send time.
+                is UIMessagePart.Notice -> part.text.takeIf { it.isNotBlank() }
                 is UIMessagePart.Tool -> part.output.filterIsInstance<UIMessagePart.Text>()
                     .joinToString("\n") { it.text }
 

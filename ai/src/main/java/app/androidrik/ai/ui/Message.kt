@@ -769,7 +769,8 @@ val UIMessage.isGroupChatProjection: Boolean get() = groupSpeakerId != null && r
 val UIMessage.isExternalNotice: Boolean
     get() = isSubagentNotice || annotations.any { it is UIMessageAnnotation.ExternalNotice } ||
         annotations.any { it is UIMessageAnnotation.ScheduledTrigger && it.proactive } ||
-        (parts.isNotEmpty() && parts.all { it is UIMessagePart.Notice })
+        (parts.all { it is UIMessagePart.Notice || (it is UIMessagePart.Text && it.text.isBlank()) } &&
+            parts.any { it is UIMessagePart.Notice })
 
 fun List<UIMessage>.messagesForAuxGeneration(): List<UIMessage> = expandNotices().filterNot { it.isExternalNotice }
 

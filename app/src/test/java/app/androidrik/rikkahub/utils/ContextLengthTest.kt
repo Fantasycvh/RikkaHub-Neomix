@@ -5,6 +5,7 @@ import app.androidrik.ai.core.TokenUsage
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.ai.ui.expandNotices
 import app.androidrik.rikkahub.data.model.CompressionSummary
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MessageNode
@@ -17,6 +18,16 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ContextLengthTest {
+    @Test
+    fun noticeBudgetMatchesExpandedRequestWithoutDoubleCounting() {
+        val notice = UIMessagePart.Notice("event", "external task result".repeat(80))
+        val messages = listOf(
+            UIMessage(role = MessageRole.SYSTEM, parts = listOf(notice)),
+            UIMessage(role = MessageRole.ASSISTANT, parts = listOf(UIMessagePart.Text("intro"), notice)),
+        )
+        assertEquals(estimateTokenCount(messages.expandNotices()), estimateTokenCount(messages))
+    }
+
 
     // ===== parseContextLengthInput =====
 
@@ -128,6 +139,22 @@ class ContextLengthTest {
             )
         )
         assertEquals(12_345, conversation.estimateWindowTokens(null))
+    }
+
+    @Test
+    fun `only external results after the last response supplement fresh usage`() {
+        val answer = UIMessage(
+            role = MessageRole.ASSISTANT,
+            parts = listOf(UIMessagePart.Text("answer")),
+            usage = TokenUsage(promptTokens = 200, completionTokens = 1, totalTokens = 201),
+        )
+        val before = UIMessage(role = MessageRole.SYSTEM, parts = listOf(UIMessagePart.Notice("old", "previous task")))
+        val after = UIMessage(role = MessageRole.SYSTEM, parts = listOf(UIMessagePart.Notice("new", "pending task")))
+        val imported = UIMessage(role = MessageRole.ASSISTANT, parts = listOf(UIMessagePart.Notice("extra", "extra task")))
+        val pending = listOf(after, imported)
+        val window = listOf(before, answer) + pending
+        assertEquals(200 + estimateTokenCount(pending), conversationWith(window).estimateWindowTokens(null))
+        assertEquals(200, conversationWith(window + answer.copy(id = kotlin.uuid.Uuid.random())).estimateWindowTokens(null))
     }
 
     @Test
