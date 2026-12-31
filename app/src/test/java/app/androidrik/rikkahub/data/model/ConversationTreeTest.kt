@@ -481,4 +481,18 @@ class ConversationTreeTest {
         // 目标消息不存在 → 原样返回 null
         assertNull(withContent.withoutEmptyGenerationCandidate(Uuid.random()))
     }
+
+    @Test fun `notice only assistant candidate is visible content and is never removed as empty`() {
+        // 不静默丢弃：外部任务结果落库为 Notice-only 的 SYSTEM 消息；即便角色是 ASSISTANT，
+        // 它也有可见正文，空候选摘除必须放行（否则整条结果被当空候选摘掉）。
+        val noticeOnly = UIMessage(
+            role = MessageRole.ASSISTANT,
+            parts = listOf(UIMessagePart.Notice("event-1", "external task result")),
+        )
+        val conversation = Conversation.ofId(Uuid.random()).copy(
+            messageNodes = listOf(noticeOnly.toMessageNode()),
+        )
+
+        assertNull(conversation.withoutEmptyGenerationCandidate(noticeOnly.id))
+    }
 }

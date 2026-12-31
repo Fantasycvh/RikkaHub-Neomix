@@ -262,4 +262,23 @@ class ExportMarkdownTest {
         )
         assertTrue(md.contains(raw))
     }
+
+    @Test fun noticeOnlyMessageIsNotDroppedFromMarkdownExport() = runBlocking {
+        // 不静默丢弃：Notice-only 的 SYSTEM 消息（外部任务结果）必须完整进入 Markdown 导出
+        val notice = UIMessage(
+            role = MessageRole.SYSTEM,
+            parts = listOf(UIMessagePart.Notice("event-1", "external task result")),
+        )
+        val md = buildConversationMarkdown(
+            conversation = Conversation(
+                assistantId = Uuid.random(),
+                messageNodes = listOf(MessageNode.of(notice)),
+            ),
+            messages = listOf(notice),
+            settings = Settings(),
+            exportedAt = "2026-12-31 12:00",
+        )
+        assertTrue(md, "external task result" in md)
+        assertTrue(md, "**System**" in md)
+    }
 }

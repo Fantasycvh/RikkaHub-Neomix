@@ -674,4 +674,32 @@ class ExportHtmlTest {
         assertEquals("#m2-fn-1", doc.selectFirst("#m2-fnref-1 a")?.attr("href"))
         assertEquals(2, doc.select("sup.footnote-ref a[href=#m1-fn-1]").size)
     }
+
+    @Test
+    fun `notice only message is not dropped from html export`() = runBlocking {
+        // 不静默丢弃：Notice-only 消息（外部任务结果）必须完整进入 HTML 导出
+        val notice = UIMessage(
+            role = MessageRole.SYSTEM,
+            parts = listOf(UIMessagePart.Notice("event-1", "external task result")),
+        )
+        val conv = Conversation(
+            assistantId = Uuid.random(),
+            title = "Notice Only",
+            messageNodes = listOf(MessageNode.of(notice)),
+        )
+        val html = buildConversationHtmlDocument(
+            conversation = conv,
+            messages = listOf(notice),
+            settings = Settings(),
+            cardConfig = CardRenderConfig(
+                enabled = false,
+                autoRenderFencedHtml = false,
+                autoRenderRawHtml = false,
+                allowExternalResources = false,
+                maxActiveCards = 0,
+            ),
+            chartLabels = ChartWebLabels("en", "Chart", "Table", "Series", "Unavailable", "Saved data") { "Series $it" },
+        )
+        assertTrue(html, html.contains("external task result"))
+    }
 }
