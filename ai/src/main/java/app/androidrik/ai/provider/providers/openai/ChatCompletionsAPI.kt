@@ -1033,27 +1033,25 @@ class ChatCompletionsAPI(
     // 不防 `JsonNull` 这个值** —— JSON 的 null 到了 kotlinx 手里是非空引用，所以这里必须用
     // jsonObjectOrNull，而不是 `element.jsonObject` / `?.jsonObject`。
     //
-    // 与上游保持同一条线：只跳过"元素/字段本身是 null"，`type` 缺失仍然响亮失败。
-    // ⚠️ 本仓对**未知注解类型**定向放宽（跳过 + 日志），不再整轮 error：DeepSeek 内置
-    // web tools 的 annotations 形态未真机确认（配料 04 探测清单 #5），一次格式漂移就把
-    // 整轮打成失败是净负收益——丢一条角标远好于丢整个回答（配料 03 §5.2.4 的定向放宽决策）。
+    // 本仓对注解统一容错（原未知类型放宽 + 华灯 b2dd7dea6 畸形字段容错）：
+    // 非 object 元素、缺失/null/非 primitive `type`、未知类型一律跳过 + 日志；
+    // `url_citation` 内部字段非 object/primitive 时兜底空串。丢一条角标远好于丢整个回答（配料 03 §5.2.4）。
     private fun parseAnnotations(jsonArray: JsonArray): List<UIMessageAnnotation> {
         return jsonArray.mapNotNull { element ->
             val annotation = element.jsonObjectOrNull ?: return@mapNotNull null
-            val type =
-                annotation["type"]?.jsonPrimitive?.contentOrNull ?: error("type is null")
+            val type = annotation["type"]?.jsonPrimitiveOrNull?.contentOrNull
             when (type) {
                 "url_citation" -> {
                     UIMessageAnnotation.UrlCitation(
-                        title = annotation["url_citation"]?.jsonObjectOrNull?.get("title")?.jsonPrimitive?.contentOrNull
+                        title = annotation["url_citation"]?.jsonObjectOrNull?.get("title")?.jsonPrimitiveOrNull?.contentOrNull
                             ?: "",
-                        url = annotation["url_citation"]?.jsonObjectOrNull?.get("url")?.jsonPrimitive?.contentOrNull
+                        url = annotation["url_citation"]?.jsonObjectOrNull?.get("url")?.jsonPrimitiveOrNull?.contentOrNull
                             ?: "",
                     )
                 }
 
                 else -> {
-                    Log.w(TAG, "parseAnnotations: skipped unknown annotation type: $type")
+                    Log.w(TAG, "parseAnnotations: skipped unknown or malformed annotation type: $type")
                     null
                 }
             }

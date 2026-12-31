@@ -22,8 +22,8 @@ import org.junit.Test
  * kotlinx 手里是**非空引用**，因此 `element.jsonObject["x"]?.jsonObject` 这种写法看着有守卫、
  * 实际照样抛 `JsonNull is not a JsonObject`。下面 `null url_citation` 那条正是这个形态。
  *
- * 与上游保持同一条线：**只跳过"元素/字段本身是 null"**；`type` 缺失、未知注解类型仍**响亮失败**，
- * 上游的修复也没动那两处（见 `docs/planning/upstream-analysis.md` 2026-10-15 同步 C 节）。
+ * 后续定向放宽（未知类型跳过 + 12-31 华灯 `b2dd7dea6` 畸形字段容错）：非 object 元素、缺失/null/
+ * 非 primitive `type`、未知类型一律跳过，`url_citation` 子字段畸形兜底空串，不再抛 `error("type is null")`。
  */
 class ChatCompletionsAPIResponseParseTest {
 

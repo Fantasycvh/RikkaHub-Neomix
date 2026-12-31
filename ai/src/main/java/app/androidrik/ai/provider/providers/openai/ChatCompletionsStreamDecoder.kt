@@ -260,20 +260,20 @@ internal class ChatCompletionsStreamDecoder(private val deepSeek: Boolean = fals
         }
     }
 
-    // 与 ChatCompletionsAPI.parseAnnotations 同一条定向放宽：未知注解类型跳过 + 日志，
-    // 不再整轮 error（DeepSeek annotations 形态未真机确认，一次漂移不该杀掉整轮——配料 03 §5.2.4）
+    // 与 ChatCompletionsAPI.parseAnnotations 同一策略：非 object 元素、缺失/null/非 primitive type、
+    // 未知类型及畸形 url_citation 子字段一律跳过或兜底空串，绝不抛异常杀掉整轮流（华灯 b2dd7dea6）。
     private fun parseAnnotations(array: JsonArray): List<UIMessageAnnotation> = array.mapNotNull { element ->
-        val annotation = element.jsonObjectOrNull
-        val type = annotation?.get("type")?.jsonPrimitive?.contentOrNull ?: error("type is null")
+        val annotation = element.jsonObjectOrNull ?: return@mapNotNull null
+        val type = annotation["type"]?.jsonPrimitiveOrNull?.contentOrNull
         when (type) {
             "url_citation" -> UIMessageAnnotation.UrlCitation(
-                title = annotation["url_citation"]?.jsonObject
-                    ?.get("title")?.jsonPrimitive?.contentOrNull ?: "",
-                url = annotation["url_citation"]?.jsonObject
-                    ?.get("url")?.jsonPrimitive?.contentOrNull ?: "",
+                title = annotation["url_citation"]?.jsonObjectOrNull
+                    ?.get("title")?.jsonPrimitiveOrNull?.contentOrNull ?: "",
+                url = annotation["url_citation"]?.jsonObjectOrNull
+                    ?.get("url")?.jsonPrimitiveOrNull?.contentOrNull ?: "",
             )
             else -> {
-                android.util.Log.w("ChatCompletionsStreamDecoder", "skipped unknown annotation type: $type")
+                android.util.Log.w("ChatCompletionsStreamDecoder", "skipped unknown or malformed annotation type: $type")
                 null
             }
         }
