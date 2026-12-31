@@ -1693,7 +1693,8 @@ private fun ChatPageContent(
                                     messageId = editingId,
                                     keepFollowing = inputState.editKeepFollowing,
                                 )
-                                inputState.clearInput()
+                                // #2522：提交编辑后退出编辑态并恢复进入编辑前暂存的原草稿
+                                inputState.exitEditingMode()
                             }
                         } else {
                             submitMessage(requireModel = true) { content, annotations ->
@@ -1712,7 +1713,8 @@ private fun ChatPageContent(
                                     messageId = editingId,
                                     keepFollowing = inputState.editKeepFollowing,
                                 )
-                                inputState.clearInput()
+                                // #2522：提交编辑后退出编辑态并恢复进入编辑前暂存的原草稿
+                                inputState.exitEditingMode()
                             }
                         } else {
                             submitMessage(requireModel = false) { content, annotations ->

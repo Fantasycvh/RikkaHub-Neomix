@@ -66,6 +66,13 @@ class ChatInputState {
      */
     private var replacedAttachments: Map<UIMessagePart, UIMessagePart> = emptyMap()
 
+    /**
+     * #2522：进入历史消息编辑前的原输入草稿快照（`editing` 恒为 null）。
+     * 非 null 代表当前处于受管理的编辑会话（原草稿为空时为 `ChatDraft()`），
+     * 连续切换编辑目标时不会把上一条被编辑消息正文误存为「原草稿」。
+     */
+    private var previousDraft: ChatDraft? = null
+
     fun clearInput() {
         segmentedDraft = null
         textContent.setTextAndPlaceCursorAtEnd("")
@@ -76,10 +83,17 @@ class ChatInputState {
         stateVersion++
     }
 
-    /** 退出历史消息编辑态并清理编辑元数据，保留当前已输入的普通文本/附件/引用等。 */
+    /**
+     * 退出历史消息编辑态并清理编辑元数据，恢复进入编辑前暂存的原输入草稿（#2522）；
+     * 无快照时回退为空输入，不把被编辑消息正文残留在普通输入框里。
+     */
     fun exitEditingMode() {
         if (editingMessage == null && editingParts == null && replacedAttachments.isEmpty()) return
+        val restore = previousDraft ?: ChatDraft()
         clearEditingFields()
+        segmentedDraft = null
+        textContent.undoState.clearHistory()
+        applyDraftFields(restore, fileExists = { true })
         stateVersion++
     }
 
@@ -91,6 +105,29 @@ class ChatInputState {
         replacedAttachments = emptyMap()
         editingTextIndex = null
         loadedEditingMessage = null
+        previousDraft = null
+    }
+
+    private fun currentDraftSnapshot(): ChatDraft = ChatDraft(
+        text = textContent.text.toString(),
+        attachments = messageContent.toList(),
+        pendingQuote = pendingQuote,
+        pendingSkills = pendingSkills.toList(),
+        editing = null,
+    )
+
+    private fun applyDraftFields(
+        draft: ChatDraft,
+        fileExists: (String) -> Boolean,
+    ) {
+        setMessageText(draft.text)
+        val validAttachments = draft.attachments.filter { part ->
+            val url = part.attachmentUrlOrNull()
+            url == null || !url.startsWith("file:") || fileExists(url)
+        }
+        messageContent = validAttachments
+        pendingQuote = draft.pendingQuote
+        pendingSkills = draft.pendingSkills.distinct()
     }
 
     fun isEditing() = editingMessage != null
@@ -123,6 +160,9 @@ class ChatInputState {
             ?.takeIf { contents.getOrNull(it) is UIMessagePart.Text }
             ?: contents.indexOfLast { it is UIMessagePart.Text }
         val text = (resolvedIndex.takeIf { it >= 0 }?.let { contents[it] } as? UIMessagePart.Text)?.text ?: ""
+        if (previousDraft == null) {
+            previousDraft = currentDraftSnapshot()
+        }
         // Equal text may skip the buffer update, but must not carry undo across editing targets.
         if (editingMessage != loadedEditingMessage || resolvedIndex.takeIf { it >= 0 } != editingTextIndex) {
             segmentedDraft = null
@@ -237,6 +277,7 @@ class ChatInputState {
                     ReplacedAttachmentDraft(original = original, replacement = replacement)
                 },
                 keepFollowing = editKeepFollowing,
+                previousDraft = previousDraft?.copy(editing = null, updatedAt = 0L),
             )
         }
         return ChatDraft(
@@ -257,17 +298,20 @@ class ChatInputState {
         textContent.undoState.clearHistory()
         setMessageText(draft.text)
 
-        val validAttachments = draft.attachments.filter { part ->
-            val url = part.attachmentUrlOrNull()
-            url == null || !url.startsWith("file:") || fileExists(url)
-        }
-        val validAttachmentSet = validAttachments.toSet()
-        messageContent = validAttachments
-        pendingQuote = draft.pendingQuote
-        pendingSkills = draft.pendingSkills.distinct()
+        applyDraftFields(draft, fileExists)
+        val validAttachmentSet = messageContent.toSet()
 
         val edit = draft.editing
         if (edit != null) {
+            val prev = edit.previousDraft ?: ChatDraft()
+            this.previousDraft = prev.copy(
+                editing = null,
+                updatedAt = 0L,
+                attachments = prev.attachments.filter { part ->
+                    val url = part.attachmentUrlOrNull()
+                    url == null || !url.startsWith("file:") || fileExists(url)
+                },
+            )
             editingMessage = edit.messageId
             loadedEditingMessage = edit.messageId
             editingParts = edit.originalParts
@@ -289,7 +333,7 @@ class ChatInputState {
 
     /**
      * 当历史编辑态对应的原消息已从会话中删除时，决定保留或丢弃草稿：
-     * - 未修改原消息文本与附件 ⇒ 清空输入框（不留幽灵内容）；
+     * - 未修改原消息文本与附件 ⇒ 恢复编辑前暂存的原草稿（无则清空，不留幽灵内容）；
      * - 用户已改写文本或附件 ⇒ 退出编辑态、保留当前输入转为普通新消息草稿。
      */
     fun reconcileDeletedEditingTarget() {
@@ -306,9 +350,10 @@ class ChatInputState {
             messageContent == originalAttachments &&
             replacedAttachments.isEmpty()
         if (unchanged) {
-            clearInput()
-        } else {
             exitEditingMode()
+        } else {
+            clearEditingFields()
+            stateVersion++
         }
     }
 

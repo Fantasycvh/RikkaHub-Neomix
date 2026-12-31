@@ -48,6 +48,8 @@ data class EditingDraftState(
     val textIndex: Int? = null,
     val replacedAttachments: List<ReplacedAttachmentDraft> = emptyList(),
     val keepFollowing: Boolean = true,
+    /** #2522：进入编辑前暂存的原输入草稿（保存时 `editing` 恒为 null，防嵌套自引用）。 */
+    val previousDraft: ChatDraft? = null,
 )
 
 @Serializable
@@ -76,6 +78,7 @@ data class ChatDraft(
     fun referencedLocalFileUrls(): Set<String> = buildSet {
         addAll(attachments.localFileUrls())
         editing?.let { edit ->
+            edit.previousDraft?.attachments?.let { addAll(it.localFileUrls()) }
             addAll(edit.originalParts.localFileUrls())
             addAll(edit.replacedAttachments.flatMap { listOf(it.original, it.replacement) }.localFileUrls())
         }
