@@ -98,7 +98,6 @@ data class Settings(
     val dynamicColorSeedColor: Long? = null,
     val themeId: String = DEFAULT_THEME_ID,
     val customThemes: List<CustomTheme> = emptyList(),
-    val developerMode: Boolean = false,
     val displaySetting: DisplaySetting = DisplaySetting(),
     /** 头像框自定义参数方案（CUSTOM_PARAMS 档的命名预设）。 */
     val avatarFrameSchemes: List<AvatarFrameScheme> = emptyList(),

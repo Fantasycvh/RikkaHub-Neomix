@@ -122,13 +122,13 @@ abstract class SkinPageAcceptanceProfile(private val fontScale: Float) {
         val model = Model(modelId = "skin-offline-model", displayName = "Acceptance model · 超长模型名称用于布局验收")
         val provider = ProviderSetting.OpenAI(id = DEFAULT_PROVIDERS.first().id, name = "本地验收提供商",
             apiKey = "test-only", baseUrl = "https://invalid.example", models = listOf(model))
-        store.update { Settings(dynamicColor = false, developerMode = true,
+        store.update { Settings(dynamicColor = false,
             providers = listOf(provider), chatModelId = model.id, fastModelId = model.id,
             promptPresets = listOf(PromptPreset(id = Uuid.parse("00000000-0000-4000-8000-000000000044"),
                 name = "皮肤验收预设", entries = listOf(PromptInjection.ModeInjection(
                     id = Uuid.parse("00000000-0000-4000-8000-000000000045"), name = "皮肤验收条目", content = "本地静态内容")))),
             enableAutoTitle = false, enableSuggestion = false, legacyDefaultAssistantMerged = true) }
-        withTimeout(10_000) { store.settingsFlow.first { !it.dynamicColor && it.developerMode } }
+        withTimeout(10_000) { store.settingsFlow.first { !it.dynamicColor && it.chatModelId == model.id } }
         koin.get<ConversationRepository>().insertConversation(Conversation.ofId(chatId, DEFAULT_ASSISTANT_ID,
             listOf(UIMessage.user("明暗皮肤与大字体验收").toMessageNode(),
                 UIMessage.assistant("Skin acceptance\n\n正文应可读，设置与输入应可达。\n\n```kotlin\nval theme = \"skin\"\n```").toMessageNode())))

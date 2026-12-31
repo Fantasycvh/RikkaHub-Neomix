@@ -61,6 +61,7 @@ import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV4Migrati
 import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV5Migration
 import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV6Migration
 import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV7Migration
+import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV8Migration
 import app.androidrik.rikkahub.data.db.AppDatabase
 import app.androidrik.rikkahub.data.db.mergeDefaultAssistantReferences
 import app.androidrik.rikkahub.data.model.Assistant
@@ -143,6 +144,7 @@ internal fun createSettingsDataStore(
         PreferenceStoreV5Migration(),
         PreferenceStoreV6Migration(moveAssistantReferences),
         PreferenceStoreV7Migration(),
+        PreferenceStoreV8Migration(),
     )
     // JVM tests inject a host-compatible real storage; Android retains the default FileStorage backend.
     return if (storage == null) PreferenceDataStoreFactory.create(
@@ -260,7 +262,6 @@ class SettingsStore(
         // 轻量个性化命名方案（分立：头像框参数 / 思维链样式各一份列表）
         val AVATAR_FRAME_SCHEMES = stringPreferencesKey("avatar_frame_schemes")
         val COT_STYLE_SCHEMES = stringPreferencesKey("cot_style_schemes")
-        val DEVELOPER_MODE = booleanPreferencesKey("developer_mode")
 
         // 模型选择
         val CATALOG_AUTO_REFRESH = booleanPreferencesKey("catalog_auto_refresh")
@@ -388,10 +389,8 @@ class SettingsStore(
         val LOREBOOK_INJECT_BUDGET_TOKENS = intPreferencesKey("lorebook_inject_budget_tokens")
 
         // 提示词注入
-        /** 预设容器（新结构）。旧 key [MODE_INJECTIONS] 仅作**读取回退**，写入只落这里。 */
+        /** 预设容器（唯一持久化 key）；旧扁平 `mode_injections` 由 DataStore V8 迁移折叠后删除。 */
         val PROMPT_PRESETS = stringPreferencesKey("prompt_presets")
-        /** @deprecated 旧扁平结构；仅用于读取回退，勿写入。 */
-        val MODE_INJECTIONS = stringPreferencesKey("mode_injections")
         val LOREBOOKS = stringPreferencesKey("lorebooks")
         val QUICK_MESSAGES = stringPreferencesKey("quick_messages")
 

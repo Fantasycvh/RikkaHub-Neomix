@@ -71,7 +71,7 @@ class RecoveryBackupInstrumentedTest {
             // Simulate losing the process on either side of the atomic DataStore edit. Do not run abort().
             val error = runCatching {
                 tx.commit { id ->
-                    if (editCommitted) settings.writeRestored(Settings(developerMode = true), id)
+                    if (editCommitted) settings.writeRestored(Settings(themeId = "fixture-theme-id"), id)
                     throw java.io.IOException("interrupt")
                 }
             }.exceptionOrNull()
@@ -173,7 +173,7 @@ class RecoveryBackupInstrumentedTest {
         try {
             PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) { settingsFile }.edit {
                 it[SettingsStore.VERSION] = 6
-                it[SettingsStore.DEVELOPER_MODE] = true
+                it[SettingsStore.THEME_ID] = "fixture-theme-id"
             }
         } finally {
             job.cancelAndJoin()
@@ -197,7 +197,7 @@ class RecoveryBackupInstrumentedTest {
         val archive = RecoveryBackupExporter(profile).prepare(rescue = false)
         ZipFile(archive.file).use { zip ->
             val settingsBytes = zip.bytes("settings.json")
-            assertTrue(JsonInstant.decodeFromString<Settings>(settingsBytes.decodeToString()).developerMode)
+            assertEquals("fixture-theme-id", JsonInstant.decodeFromString<Settings>(settingsBytes.decodeToString()).themeId)
             val manifest = JsonInstant.decodeFromString<BackupManifest>(zip.bytes(BackupManifest.ZIP_ENTRY).decodeToString())
             assertEquals(sha256Hex(settingsBytes), manifest.settingsSha256)
             val snapshot = File(profile.cacheDir, "exported.db").apply { writeBytes(zip.bytes("rikka_hub.db")) }
@@ -217,6 +217,7 @@ class RecoveryBackupInstrumentedTest {
             }
         }
         assertArrayEquals(originalSettings, settingsFile.readBytes())
+        assertEquals(sha256Hex(originalSettings), sha256Hex(settingsFile.readBytes()))
         assertEquals(mainHash, sha256Of(main))
         assertEquals(walHash, sha256Of(File(main.path + "-wal")))
     }

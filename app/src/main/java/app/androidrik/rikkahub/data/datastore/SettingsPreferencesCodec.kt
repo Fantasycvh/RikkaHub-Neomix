@@ -26,7 +26,6 @@ import app.androidrik.rikkahub.data.export.ExportDisplayScheme
 import app.androidrik.rikkahub.data.files.DEFAULT_EXPORT_RETENTION_DAYS
 import app.androidrik.rikkahub.data.model.DEFAULT_SUBAGENT_PRESETS
 import app.androidrik.rikkahub.data.model.ImportSourceRecord
-import app.androidrik.rikkahub.data.model.PromptInjection
 import app.androidrik.rikkahub.data.model.PromptPreset
 import app.androidrik.rikkahub.data.model.SubagentPreset
 import app.androidrik.rikkahub.data.model.Tag
@@ -49,7 +48,6 @@ internal fun SettingsStore.Companion.encodeSettingsFields(
     preferences[DYNAMIC_COLOR_SEED] = settings.dynamicColorSeedColor?.toString() ?: ""
     preferences[THEME_ID] = settings.themeId
     preferences[CUSTOM_THEMES] = JsonInstant.encodeToString(settings.customThemes)
-    preferences[DEVELOPER_MODE] = settings.developerMode
     preferences[DISPLAY_SETTING] = JsonInstant.encodeToString(settings.displaySetting)
     preferences[INPUT_PILL_MIGRATION_DONE] = true
     preferences[AVATAR_FRAME_SCHEMES] = JsonInstant.encodeToString(settings.avatarFrameSchemes)
@@ -325,7 +323,6 @@ internal fun SettingsStore.Companion.decodePreferenceFields(preferences: Prefere
         customThemes = preferences[CUSTOM_THEMES]?.let {
             JsonInstant.decodeFromString(it)
         } ?: emptyList(),
-        developerMode = preferences[DEVELOPER_MODE] == true,
         displaySetting = decodeDisplaySetting(preferences),
         avatarFrameSchemes = preferences[AVATAR_FRAME_SCHEMES]?.let {
             JsonInstant.decodeFromString(it)
@@ -386,17 +383,11 @@ internal fun SettingsStore.Companion.decodePreferenceFields(preferences: Prefere
         } else {
             rawSelectedAsrId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
         },
-        // 预设容器：新 key 优先；**旧 key 作回退**（把旧扁平列表包成一个预设），
-        // 老用户原地可用、无需迁移器。写入只落新 key。
+        // 预设容器只读新 key；旧扁平 key 已由 DataStore V8 迁移折叠进新 key 后删除。
         // 解码后跑种子迁移（peer ⑤①）：内置条目的未改动旧副本自动升级到最新版。
         promptPresets = run {
             val decodedPresets = preferences[PROMPT_PRESETS]?.let {
                 JsonInstant.decodeFromString<List<PromptPreset>>(it)
-            } ?: preferences[MODE_INJECTIONS]?.let {
-                listOf(
-                    JsonInstant.decodeFromString<List<PromptInjection.ModeInjection>>(it)
-                        .asSinglePreset()
-                )
             } ?: listOf(DEFAULT_MODE_INJECTIONS.asSinglePreset())
             migrateSeedPresetEntries(decodedPresets) ?: decodedPresets
         },

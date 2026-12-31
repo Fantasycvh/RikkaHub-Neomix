@@ -213,4 +213,29 @@ class SettingsJsonMigratorTest {
         assertTrue(provider is ProviderSetting.ChatGPT)
         assertNull((provider as ProviderSetting.ChatGPT).credential)
     }
+
+    // ---- Round-B RB4：旧备份含 developerMode / enableDiagramRendering / modeInjections 不炸 ----
+
+    @Test
+    fun `旧备份含 developerMode enableDiagramRendering 与 modeInjections 时可迁移并解码`() {
+        val entryId = "11111111-1111-4111-8111-111111111111"
+        val input = """{
+            "developerMode": true,
+            "enableDiagramRendering": false,
+            "modeInjections": [{
+                "id": "$entryId",
+                "name": "Legacy entry",
+                "enabled": true,
+                "content": "Legacy content"
+            }]
+        }""".trimIndent()
+        val result = SettingsJsonMigrator.migrate(input)
+
+        assertFalse("V5 应把旧 modeInjections 转为 promptPresets 并删除旧键", result.contains("\"modeInjections\""))
+        val settings = JsonInstant.decodeFromString<app.androidrik.rikkahub.data.datastore.Settings>(result)
+        val entry = settings.promptPresets.single().entries.single()
+        assertEquals(entryId, entry.id.toString())
+        assertEquals("Legacy entry", entry.name)
+        assertEquals("Legacy content", entry.content)
+    }
 }

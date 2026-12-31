@@ -518,7 +518,6 @@ object SettingOwnershipLedger {
         SettingOwnershipExclusion("Settings.legacyDefaultAssistantMerged", "默认助手合并迁移标记"),
         SettingOwnershipExclusion("Settings.removedTtsProviderIds", "删除墓碑标记，由删除流程维护"),
         SettingOwnershipExclusion("Settings.webServerJwtEnabled", "强制恒 true 的安全不变量"),
-        SettingOwnershipExclusion("Settings.developerMode", "无生产运行时/UI 消费者的残骸字段，本轮不删字段"),
         SettingOwnershipExclusion("DisplaySetting.enableDiagramRendering", "T1 原生 TeX 移除后仅为反序列化兼容保留，不在设置页暴露"),
         SettingOwnershipExclusion("Settings.memoryTriggerConfig.nextRunAt", "排程器运行态游标，非用户编辑项"),
         SettingOwnershipExclusion("Settings.memoryTriggerConfig.onceFired", "ONCE 触发认领运行态标记，非用户编辑项"),

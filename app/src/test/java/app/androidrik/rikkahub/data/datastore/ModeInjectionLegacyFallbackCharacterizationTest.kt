@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.rikkahub.data.datastore.SettingsStore.Companion.decodeSettings
+import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV8Migration
 import app.androidrik.rikkahub.data.model.InjectionPosition
 import app.androidrik.rikkahub.data.model.PromptInjection
 import app.androidrik.rikkahub.data.model.PromptPreset
@@ -22,8 +23,9 @@ import kotlin.uuid.Uuid
 /**
  * Round-B RB0 表征测试（SPEC design-settings-round-b-2026-12-31 §2.1 / §2.4）。
  *
- * 钉住「只含旧键 mode_injections、没有新键 prompt_presets」时现有 codec 回退的真实输出；
- * RB4 删除旧回退并引入 V8 迁移后，本测试源码与断言保持不变，只追加「迁移后解码结果与迁移前快照等价」。
+ * 钉住「只含旧键 mode_injections、没有新键 prompt_presets」时历史 codec 回退的真实输出快照；
+ * RB4 删除旧回退并引入 V8 迁移后，原断言一字不动，仅由 [decode] 先把同一份 Preferences 经
+ * [PreferenceStoreV8Migration] 迁移再走解码入口；并追加「迁移后解码结果与 RB0 快照等价」的显式验证。
  *
  * 键名故意使用字面量 [LEGACY_MODE_INJECTIONS]（不引用将被删除的 SettingsStore.MODE_INJECTIONS 常量），
  * 以便 RB4 删除常量后本文件无需为编译改动。
@@ -62,7 +64,7 @@ class ModeInjectionLegacyFallbackCharacterizationTest {
         preferencesOf(legacyModeInjections to entriesJson)
 
     private suspend fun decode(preferences: Preferences): Settings =
-        flowOf(preferences).decodeSettings().first()
+        flowOf(PreferenceStoreV8Migration().migrate(preferences)).decodeSettings().first()
 
     private fun assertPresetShape(
         preset: PromptPreset,
@@ -103,5 +105,39 @@ class ModeInjectionLegacyFallbackCharacterizationTest {
         assertEquals(1, decoded.promptPresets.size)
         assertPresetShape(decoded.promptPresets.single(), DEFAULT_MODE_INJECTIONS)
         assertEquals(listOf(DEFAULT_MODE_INJECTIONS.asSinglePreset()).single().entries, decoded.promptPresets.single().entries)
+    }
+
+    // ---- RB4 追加：V8 迁移后解码结果与 RB0 快照等价 ----
+
+    @Test
+    fun `V8 migrated preferences decode identically to the RB0 snapshot`() = runBlocking {
+        val json = JsonInstant.encodeToString<List<PromptInjection.ModeInjection>>(legacyEntries)
+        val migrated = PreferenceStoreV8Migration().migrate(legacyPreferences(json))
+
+        assertEquals(8, migrated[app.androidrik.rikkahub.data.datastore.SettingsStore.VERSION])
+        assertTrue(migrated.contains(legacyModeInjections).not())
+        val decoded = flowOf(migrated).decodeSettings().first()
+        assertEquals(1, decoded.promptPresets.size)
+        assertPresetShape(decoded.promptPresets.single(), legacyEntries)
+        assertEquals(legacyEntries, decoded.modeInjections)
+    }
+
+    @Test
+    fun `V8 migrated empty legacy list decodes to the same empty preset as the RB0 snapshot`() = runBlocking {
+        val migrated = PreferenceStoreV8Migration().migrate(legacyPreferences("[]"))
+        val decoded = flowOf(migrated).decodeSettings().first()
+
+        assertEquals(1, decoded.promptPresets.size)
+        assertPresetShape(decoded.promptPresets.single(), emptyList())
+        assertFalse(decoded.promptPresets.single().entries == DEFAULT_MODE_INJECTIONS)
+    }
+
+    @Test
+    fun `V8 migrated missing legacy key decodes to the same default preset as the RB0 snapshot`() = runBlocking {
+        val migrated = PreferenceStoreV8Migration().migrate(preferencesOf())
+        val decoded = flowOf(migrated).decodeSettings().first()
+
+        assertEquals(1, decoded.promptPresets.size)
+        assertPresetShape(decoded.promptPresets.single(), DEFAULT_MODE_INJECTIONS)
     }
 }

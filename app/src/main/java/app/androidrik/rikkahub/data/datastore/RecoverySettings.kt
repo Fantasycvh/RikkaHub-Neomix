@@ -14,6 +14,7 @@ import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV2Migrati
 import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV3Migration
 import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV4Migration
 import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV5Migration
+import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV8Migration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,13 +44,17 @@ internal class RecoverySettings(private val context: Context) {
         try {
             val copy = File(directory, source.name)
             if (source.exists()) source.copyTo(copy)
-            // V6 also moves database references. Keep the current IDs paired with the offline database.
+            // V6 也移动数据库引用，V7 改写助手正则字段，刻意不挂：保持当前 ID 与离线数据库配对。
+            // V8 只做设置键折叠/删除与版本号自写（不依赖离线数据库或正则变更），且仅作用于
+            // 本函数 finally 删除的临时副本，不影响正式设置文件与数据库配对，必须补上，
+            // 否则安全模式备份会把仍只含旧键 mode_injections 的注入丢失。
             val migrations = listOf(
                 PreferenceStoreV1Migration(),
                 PreferenceStoreV2Migration(),
                 PreferenceStoreV3Migration(),
                 PreferenceStoreV4Migration(),
                 PreferenceStoreV5Migration(),
+                PreferenceStoreV8Migration(),
             )
             return withStore(copy, migrations) { store ->
                 store.data.onEach {
