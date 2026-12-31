@@ -17,6 +17,7 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.RikkaHubApp
@@ -119,6 +120,23 @@ class NoticeRenderingDeviceTest {
         rule.onNodeWithContentDescription(activity.getString(R.string.cancel_edit)).performClick()
         rule.runOnIdle { assertEquals(original, input.toDraft()) }
         rule.onNodeWithText("UNSENT_DRAFT").assertIsDisplayed()
+    }
+
+    @Test fun expandCitationsIgnoresPlaceholdersAndPreservesPercentTitle() {
+        val message = UIMessage(
+            role = MessageRole.ASSISTANT,
+            parts = listOf(UIMessagePart.Text("CITATION_BODY")),
+            annotations = listOf(
+                UIMessageAnnotation.UrlCitation("", ""),
+                UIMessageAnnotation.UrlCitation("C++ 100%", "https://example.invalid/test"),
+            ),
+        )
+        showChat {
+            ChatMessage(node = MessageNode.of(message), onFork = {}, onRegenerate = {}, onEdit = {},
+                onShare = {}, onDelete = {}, onUpdate = {})
+        }
+        rule.onNodeWithText(activity.getString(R.string.citations_count, 1)).performClick()
+        rule.onNodeWithText("C++ 100%", substring = true).assertIsDisplayed()
     }
 
     @Test fun chatShowsNoticeAndImportedSteps() {

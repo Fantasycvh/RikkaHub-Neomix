@@ -128,7 +128,6 @@ import app.androidrik.rikkahub.ui.theme.rememberChatFontFamily
 import app.androidrik.rikkahub.ui.theme.extendColors
 import app.androidrik.rikkahub.utils.JsonInstant
 import app.androidrik.rikkahub.utils.openUrl
-import app.androidrik.rikkahub.utils.urlDecode
 import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.uuid.Uuid
@@ -1198,7 +1197,7 @@ private fun MessagePartsBlock(
     }
 
     // 仅 URL 引用进入尾部折叠列表（PartialFailure 横幅已在消息顶部渲染，不算入引文数）
-    val urlAnnotations = annotations.filterIsInstance<UIMessageAnnotation.UrlCitation>()
+    val urlAnnotations = remember(annotations) { displayableCitations(annotations) }
 
     // Annotations (always rendered at the end)
     if (urlAnnotations.isNotEmpty()) {
@@ -1226,23 +1225,16 @@ private fun MessagePartsBlock(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         urlAnnotations.fastForEachIndexed { index, annotation ->
-                            when (annotation) {
-                                is UIMessageAnnotation.UrlCitation -> {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Favicon(annotation.url, modifier = Modifier.size(20.dp))
-                                        Text(
-                                            text = buildAnnotatedString {
-                                                append("${index + 1}. ")
-                                                withLink(LinkAnnotation.Url(annotation.url)) {
-                                                    append(annotation.title.urlDecode())
-                                                }
-                                            }
-                                        )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Favicon(annotation.url, modifier = Modifier.size(20.dp))
+                                Text(
+                                    text = buildAnnotatedString {
+                                        append("${index + 1}. ")
+                                        withLink(LinkAnnotation.Url(annotation.url)) {
+                                            append(annotation.title)
+                                        }
                                     }
-                                }
-
+                                )
                             }
                         }
                     }
