@@ -50,15 +50,17 @@
 本仓的「全量」**不止 `:app:` 与 `:ai:`**，漏跑模块是本仓踩过的坑，请按下面这条跑全模块：
 
 ```bash
-# 全模块 JVM 单测（含 common / workspace / search / speech / document / highlight / material3 / web）
+# 全模块 JVM 单测（覆盖所有 Gradle 子模块；跳过 :web:buildWebUi 以免要求本地已装 pnpm 依赖）
 ./gradlew testDebugUnitTest -x :web:buildWebUi --console=plain
 
 # 只想快速验证能编译（跳过 web-ui 构建）
 ./gradlew :app:compileDebugKotlin -x :web:buildWebUi -q
 ```
 
-> **注意**：本仓 **CI 不会对 PR 自动跑测试**（`.github/workflows/daily-build.yml` 仅支持手动触发，
-> 且本仓不提供预编译包），所以**必须由你本地跑通并在 PR 描述里贴结果**。
+> **注意**：本仓 **CI 不会对 PR 自动跑测试**（`release.yml` 只响应版本 tag 推送，`daily-build.yml` 仅手动
+> `workflow_dispatch` 触发，二者都构建并发布带 arm64 APK 的 Release / Nightly，但都不在 PR 上运行）。
+> 因此**必须由你本地跑通单测并在 PR 描述里贴出命令与结果**；日常发版说明见
+> [`docs/guides/build.md`](docs/guides/build.md) 与 [`docs/guides/download-install.md`](docs/guides/download-install.md)。
 
 ## 五、提交与语言
 

@@ -486,7 +486,7 @@ open class RouteActivity : ComponentActivity() {
             }
         }
 
-        // P0-4 导航统计（docs/design/drafts/design-nav-stats.md）：观察栈顶变化记录页面进入；
+        // P0-4 导航统计（docs/design/completed/design-nav-stats.md）：观察栈顶变化记录页面进入；
         // pop 同样计为新一次进入（回溯行为正是要观测的数据），同页连击由 NavStats 同名去重挡住
         val topScreen by remember(backStack) { derivedStateOf { backStack.lastOrNull() } }
         LaunchedEffect(topScreen) {

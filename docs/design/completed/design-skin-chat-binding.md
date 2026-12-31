@@ -14,7 +14,7 @@
 
 ## 1. 现状与问题（证据）
 
-现行联动是 `AppSkinSettings.onSelect` 里的**一次性写入**（[SettingPreferencesUIPage.kt:227-233](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesUIPage.kt#L227)）：
+现行联动是 `AppSkinSettings.onSelect` 里的**一次性写入**（[SettingPreferencesUIPage.kt:227-233](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesUIPage.kt)）：
 
 ```kotlin
 val link = id?.let { builtinSkinChatLink[it] }     // ui/theme/AppSkinRegistry.kt:123
@@ -82,7 +82,7 @@ fun resolveAppSkin(display: DisplaySetting, skins:…, chatPresets:…): Resolve
 }
 ```
 
-解析纯函数化后，**换肤 = 只写 `appSkinId`**，聊天域跟随由解析自动生效（AppSkinSettings.onSelect 删除 one-shot 写入，[SettingPreferencesUIPage.kt:230-232](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesUIPage.kt#L230) 收敛为 `current.copy(appSkinId = id)`）。
+解析纯函数化后，**换肤 = 只写 `appSkinId`**，聊天域跟随由解析自动生效（AppSkinSettings.onSelect 删除 one-shot 写入，[SettingPreferencesUIPage.kt:230-232](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesUIPage.kt) 收敛为 `current.copy(appSkinId = id)`）。
 
 ### 3.3 写入语义（状态机）
 

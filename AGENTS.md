@@ -31,7 +31,8 @@ Built with Jetpack Compose, Kotlin, and follows Material Design 3 principles.
   and `TikzDiagramDetector` with source-card fallback, while new diagrams/cards are rendered by the HTML/SVG
   card engine in `ui/components/cards/`
 - **ai**: AI SDK abstraction layer for different providers (OpenAI, Google, Anthropic)
-- **common**: Common utilities and extensions
+- **common**: Common utilities and extensions (including local tokenizer registry in `common/tokenizer/`)
+- **ui**: Shared UI primitives (`app.androidrik.ui`), currently overlay window components (`OverlayWindow`, `DraggableOverlay`)
 - **document**: Document parsing module for handling PDF, DOCX, PPTX, and EPUB files
 - **material3**: Material color utility extensions used by the app UI
 - **bettertext-text**: Custom text layout/rendering engine (`me.rerere.bettertext.text`) used by chat bubbles and rich text.
@@ -93,6 +94,13 @@ Built with Jetpack Compose, Kotlin, and follows Material Design 3 principles.
   Output transformers support `visualTransform()` for UI display during streaming and `onGenerationFinish()` for final processing after generation completes.
   (`app/src/main/java/app/androidrik/rikkahub/data/ai/transformers/Transformer.kt`)
 
+## Build, Test & Coding Style
+
+- Environment and signing prerequisites: `docs/guides/build.md`. Gradle `preBuild` on `:web` runs `:web:buildWebUi` (`pnpm run build`); pass `-x :web:buildWebUi` to skip web packaging during pure Kotlin verification.
+- Full JVM unit tests across all Gradle modules: `./gradlew testDebugUnitTest -x :web:buildWebUi --console=plain` (do not run only `:app:testDebugUnitTest` and call it full coverage).
+- Debug build: `./gradlew :app:assembleDebug` (or `bash scripts/build.sh debug` in Git Bash); device tests: `./gradlew connectedDebugAndroidTest`.
+- Style follows `.editorconfig`: Kotlin/Gradle 4-space indent and max line length 120; XML/JSON 2-space indent. Unit tests are `*Test.kt` (JUnit); instrumented tests live under `src/androidTest/`.
+
 ## Development Guidelines
 
 ### TextField Host Rules (IME input traps — anti-regression rules after four historical incidents)
@@ -116,7 +124,7 @@ Built with Jetpack Compose, Kotlin, and follows Material Design 3 principles.
 >    insets, so content taller than the visible area gets covered, and "scroll to cursor" makes the
 >    whole dialog jitter. The content must use `verticalScroll + imePadding`; once there are enough
 >    fields to require scrolling, upgrade to a sheet or a full page.
-> 4. **Unidirectional state flow** (borrowed from BiliPai `0125561e6`; ledger bilipai.md, 2026-11-08
+> 4. **Unidirectional state flow** (borrowed from BiliPai `0125561e6`; ledger `docs/references/other-projects/bilipai.md`, 2026-11-08
 >    incremental candidate 2; complementary to the host-topology rules 1–3 above — this one governs
 >    state flow, not the host): `TextFieldState` / the editor's internal state is the **single
 >    source of truth for edit state**; VM / data-layer fields are merely its projection — sync
@@ -145,8 +153,7 @@ Built with Jetpack Compose, Kotlin, and follows Material Design 3 principles.
 >    (`AssistantDetailVM` / `SettingVM` / `BackupVM` / `KnowledgeBaseDetailVM` all have it
 >    injected); otherwise the write-back on leaving the page is cancelled by
 >    `viewModelScope.onCleared` and the last few characters are silently lost. Outstanding list and
->    migration record: the 48 high-risk sites in appendix C of
->    `.tmp/audit-ime/stateflow-audit.md` were all migrated in two batches on 2026-11-12/13; see
+>    migration record: the 48 high-risk sites found by the 2026-11 audit (temporary working paper `.tmp/`, not in repo) were all migrated in two batches on 2026-11-12/13; see
 >    `docs/design/verification/ime-stateflow-migration-2026-11-13.md` for what remains.
 >
 > Regression audit: `python scripts/audit_ime_trap.py` (any A/A' hit fails the run; B/C/D/E only
@@ -195,9 +202,11 @@ Built with Jetpack Compose, Kotlin, and follows Material Design 3 principles.
    and re-appear every week until someone decides. `--fail-on-new` turns that into a CI ratchet; baseline
    ratchet: `python scripts/audit_longfile.py --fail-on-new --baseline scripts/longfile_baseline.json`
    (only newly pending files fail; the legacy form without `--baseline` still requires zero pending).
-3. **Docs-vs-reality audit**: `python scripts/audit_docs_status.py` — `L` dead relative links, `P` dead
-   path references (needs human reading: foreign repo? planned file? really moved?), `N` line-number
-   overflow after a split. `L` and `N` must end at zero; `P` must be triaged, not ignored.
+3. **Docs-vs-reality audit**: `python scripts/audit_docs_status.py` (covers tracked/unignored Markdown
+   including module READMEs and `web-ui/`, deduplicated past symlinks) — `L` dead or unclosed relative links,
+   `P` dead path references (needs human reading: foreign repo? planned file? really moved?), `N` line-number
+   overflow after a split (both `Foo.kt:123` code spans and local `...#L123` link anchors). `L` and `N` must end
+   at zero; `P` must be triaged, not ignored.
    - **"Missing" ≠ "never existed"**: before writing that a referenced path was never shipped, run
      `git log --all --oneline -- <path>`. This repo has removed whole tracked directories —
      `docs/changelog/` in `c588a888d5` (2026-12-05), `docs/references/turbo-*` in `cbc6ef75a2` (2026-10-11).

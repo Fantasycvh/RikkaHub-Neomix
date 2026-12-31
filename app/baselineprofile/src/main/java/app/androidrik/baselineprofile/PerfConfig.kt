@@ -9,7 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
  *
  * Gradle 侧传入方式（键名去掉 `android.testInstrumentationRunnerArguments.` 前缀即可）：
  * ```
- * ./gradlew :app:baselineprofile:connectedReleaseAndroidTest \
+ * ./gradlew :app:baselineprofile:connectedBenchmarkReleaseAndroidTest \
  *   -Pandroid.testInstrumentationRunnerArguments.compilation=none \
  *   -Pandroid.testInstrumentationRunnerArguments.iterations=5
  * ```

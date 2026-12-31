@@ -5,7 +5,7 @@
 **核查时间**：2026-10-19
 **方法**：两个仓库的静态代码对照。**未**编译运行 Yuihub，未做真机 A/B，未采集任何使用数据。
 
-> 本文承接 [ui-simplification-proposal.md](../../ui-simplification-proposal.md（已实测的 Neomix 复杂度基线）。那份文档给出"Neomix 哪里复杂"；本文回答"参考 Yuihub 该怎么改，以及 Yuihub 本身该怎么改"。
+> 本文承接 [ui-simplification-proposal.md](../../research/ui-simplification-proposal.md)（已实测的 Neomix 复杂度基线）。那份文档给出"Neomix 哪里复杂"；本文回答"参考 Yuihub 该怎么改，以及 Yuihub 本身该怎么改"。
 
 ---
 

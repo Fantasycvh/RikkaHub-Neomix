@@ -34,7 +34,7 @@ P1 至 P3 依次执行。P1 和 P2 限于同包已有的独立函数。P3 和 P4
 
 - 复用 `GenerationToolLoopTest`、`ToolCallIdReuseTest`、`SharedMemorySessionTest`、`StopGenerationRecoveryGuardTest`。用事件序列覆盖自动与待批混合、无头拒绝、空输出、重复 ID、提交后立即取消。
 - [正常提交](../../../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationToolExecutor.kt#L291)先合并结果，再同步调用 `onMessagesCommitted`，退出不可取消区间后才发射。保留其他并发路径各自的提交点。
-- [停止恢复](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt#L3483)只为同一消息、相同工具序号且 ID、名称、输入一致的未执行项补回结果。先恢复工具和流式内容，再处理剩余待批项，最后按现有条件落库。验证旧结果及更新的正文不被覆盖。
+- [停止恢复](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt)只为同一消息、相同工具序号且 ID、名称、输入一致的未执行项补回结果。先恢复工具和流式内容，再处理剩余待批项，最后按现有条件落库。验证旧结果及更新的正文不被覆盖。
 
 ### P3 · ui/pages/chat · 预览列表
 
@@ -138,7 +138,7 @@ python scripts/audit_docs_status.py --strict
 
 | 批次 | 原文件行数 | 核心方法行数 | 新文件 | 本地提交 |
 |---|---:|---:|---|---|
-| P7 | ChatService.kt 5,793 → 5,492 | [handleMessageComplete](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt#L1957) 871 → 604 | [TurnCompression](../../../app/src/main/java/app/androidrik/rikkahub/service/TurnCompression.kt) 167 行、[ChatGenerationNotices](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatGenerationNotices.kt) 147 行、[StreamCheckpointWriter](../../../app/src/main/java/app/androidrik/rikkahub/service/StreamCheckpointWriter.kt) 82 行 | `afffed367b` |
+| P7 | ChatService.kt 5,793 → 5,492 | [handleMessageComplete](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt) 871 → 604 | [TurnCompression](../../../app/src/main/java/app/androidrik/rikkahub/service/TurnCompression.kt) 167 行、[ChatGenerationNotices](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatGenerationNotices.kt) 147 行、[StreamCheckpointWriter](../../../app/src/main/java/app/androidrik/rikkahub/service/StreamCheckpointWriter.kt) 82 行 | `afffed367b` |
 | P8 | GenerationHandler.kt 2,750 → 2,249 | [runLoop](../../../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationHandler.kt#L529) 1,446 → 964 | [GenerationToolExecutor](../../../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationToolExecutor.kt) 624 行 | `39ff5b6df1` |
 
 两个入口文件共缩短 802 行。工具执行器每次模型尝试创建一次，复用原来的护栏与预算对象。每一步创建新的批次，去重表、并发队列、提交快照、输出预算预留仅在该批内有效。提前停止、等待审批、轮中压缩、引导、备用模型切换都保留在原循环。每个批次使用的消息预算和压缩触发判定共用同一窗口投影。

@@ -2,9 +2,11 @@
 
 Vendored from [re-ovo/bettertext v0.1.5](https://github.com/re-ovo/bettertext/tree/v0.1.5/markdown),
 commit `46324cfb1da1bba043d5ba75ea09b2f1ada06f17`, under the included MIT license.
-All nine original main Kotlin files and three upstream test files are retained. Gradle substitutes
-only `com.github.re-ovo.bettertext:markdown`; the existing text compatibility module and published
-LaTeX/highlight modules keep their original APIs and packages.
+All nine original main Kotlin files and three upstream test files are retained. The app currently manages
+BetterText through BOM `v0.1.6` (`gradle/libs.versions.toml`), while dependency substitution in
+`app/build.gradle.kts` substitutes only `com.github.re-ovo.bettertext:markdown` and `...:text` with the local
+compatibility modules (`:bettertext-markdown`, `:bettertext-text`); published `latex` and `highlight` artifacts
+from the BOM keep their original APIs and packages.
 
 Local extensions:
 

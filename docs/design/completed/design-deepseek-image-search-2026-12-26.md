@@ -1,6 +1,6 @@
 # DeepSeek Search API 图片搜索完整适配设计
 
-2026-12-26 · 设计已确认，待实施 · 基线 `be1e45e651`
+2026-12-26 · **已实施**（提交 `c7bbbd7661`，含 JVM 单测与 `DeepSeekImageSearchDeviceAcceptanceTest` 仪器测试）· 原设计基线 `be1e45e651`
 
 ## 1. 背景与目标
 

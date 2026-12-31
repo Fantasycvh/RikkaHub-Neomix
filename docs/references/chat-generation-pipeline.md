@@ -1,6 +1,15 @@
 # 消息生成链路文档
 
-本文档描述从用户发送消息到 AI 回复完成的完整数据流，涉及的核心类与处理阶段。
+> **参考快照说明**：本文最初来自上游 RikkaHub（提交 `f7566e1283`，后续少量上游同步），描述的是**分叉前的基线管线结构**，
+> 不代表本仓（Neomix）当前逐类逐方法的精确调用顺序。本仓后续已完成 ChatService 多轮职责拆分
+> （如发送入口分发到 `app/src/main/java/app/androidrik/rikkahub/service/ChatMessageDispatcher.kt`，
+> 请求构建与完成收尾拆到 `ChatGenerationRequestFactory.kt` / `ChatGenerationCompletion.kt` 等）并叠加压缩、护栏、
+> 权限三档与任务调度逻辑；本文仍可用于理解 `GenerationHandler` 的 Step 循环与 Input/Output Transformer 基本角色，
+> 精确的现行入口与边界请以代码及以下文档为准：
+> - [`docs/design/completed/design-chatservice-responsibility-refactoring-2026-12-13.md`](../design/completed/design-chatservice-responsibility-refactoring-2026-12-13.md)
+> - [`app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationHandler.kt`](../../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationHandler.kt)
+
+本文档描述从用户发送消息到 AI 回复完成的完整数据流（基线快照），涉及的核心类与处理阶段。
 
 ## 核心类概览
 

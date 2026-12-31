@@ -1,160 +1,125 @@
-# app/baselineprofile：通用 Compose macrobenchmark 管线
+# app/baselineprofile：Baseline Profile 生成与宏基准管线
 
-> **状态：未运行验证。** 本机没有连接任何设备/模拟器，也没有跑 Gradle。代码按 AndroidX Macrobenchmark
-> 1.4.1 的稳定 API 编写，任务名与 Gradle 接线只做了静态核对；第一次在真机上跑之前，请按下面的
-> 「首次运行清单」逐条确认，并把不符合预期的地方回填到本文档。
+本模块（`com.android.test`，包名 `app.androidrik.baselineprofile`）包含两部分用途：
 
-本模块原来是「Baseline Profile 生成器 + 启动基准」两件套，现在补成一条可复用的宏基准管线：
+1. **生成并维护随 APK 打包的 Baseline / Startup Profile**：生成物签入在 `app/src/release/generated/baselineProfiles/`（`baseline-prof.txt` 与 `startup-prof.txt`），CI 用脚本做静态守卫。
+2. **通用 Macrobenchmark 旅程基准**：冷启动、长对话滚动、输入并发送等用例的帧耗时统计。
 
-| 部分 | 职责 |
+## 源码与模块构成
+
+| 文件 | 职责 |
 | --- | --- |
-| `BaselineProfileGenerator.kt` | 生成 baseline profile（启动 → 聊天页 → 发一条 Markdown → 滚一下） |
-| `StartupBenchmarks.kt` | 启动基准：`CompilationMode.None` vs `Partial(Require)` |
-| `JourneyBenchmarks.kt` | **新增**：3 条通用 journey（冷启动到聊天页、长对话滚动、输入并发送） |
-| `PerfConfig.kt` | **新增**：参数唯一来源（包名/编译模式/迭代次数/造数据开关） |
-| `PerfMetrics.kt` | **新增**：统一指标集合（`StartupTimingMetric` + `FrameTimingMetric`） |
-| `BenchmarkRunner.kt` | **新增**：收敛 `measureRepeated` 样板参数 |
-| `journeys/ChatJourneys.kt` | **新增**：可复用 journey 片段（只认 testTag，不认文案） |
-| `fixtures/FixtureSpec.kt` | **新增**：fixture 契约（文本标记 + 确定性长 Markdown 样本） |
-| `fixtures/FixtureVerifier.kt` | **新增**：fixture 前置校验 / 实验性 UiAutomator 造数据 |
-| `perf/run_bench.sh` | **新增**：一台设备一条命令跑完 + 汇总 |
-| `perf/summarize.py` | **新增**：把 `*-benchmarkData.json` 汇总成表（P50/P90/P99 + 丢帧率） |
+| `BaselineProfileGenerator.kt` | Profile 生成器，拆为 `generateStartup()`（纯冷启路径，写入 startup 与 baseline profile）与 `generateBaseline()`（聊天输入 Markdown、发送与滚动路径，仅写 `baseline-prof.txt`）两条独立用例 |
+| `StartupBenchmarks.kt` | 启动基准：`CompilationMode.None` vs `Partial(Require)` 对照 |
+| `JourneyBenchmarks.kt` | 3 条通用 journey：`coldStartToChat`、`longConversationScroll`、`sendAndMeasure`；带 fixture 校验 |
+| `PerfConfig.kt` / `PerfMetrics.kt` / `BenchmarkRunner.kt` | 参数默认值、指标集合（TTID + 帧耗时）与 `measureRepeated` 封装 |
+| `journeys/ChatJourneys.kt` | 可复用 UI journey 片段（通过 testTag 定位） |
+| `fixtures/FixtureSpec.kt` / `FixtureVerifier.kt` | fixture 契约、前置校验与可选 UiAutomator 造数据 |
+| `perf/run_bench.sh` / `perf/summarize.py` | 一键运行 Gradle 仪器测试并汇总 JSON（P50/P90/P99 帧耗时与丢帧率） |
 
-设计参考 Miffan 的 `7442ea738` 系列（见 `docs/references/other-projects/miffan.md` 的 2026-11-03→11-09
-增量节），但受本仓约束改了两处关键设计，见下文「与参考实现的差异」。
+## 实际运行状态与已知环境坑
 
-## 首次运行清单（没有设备时请勿跳过）
+2026-12-20 已在 Xiaomi `23076RA4BC`（Android 15 / HyperOS）上完成双 Profile 重采与冷启 A/B，完整记录见
+[`docs/design/verification/bilipai-perf-adoption-2026-12-20.md`](../../docs/design/verification/bilipai-perf-adoption-2026-12-20.md)。该次实测的两条重要经验已落进当前代码：
 
-1. 一台**真机**（API 28+，推荐 33+）已连接：`adb devices` 有且只有一台，或显式传序列号。
-2. `:app` 的 `release` 变体能装到机器上：签名配置来自 `local.properties`
-   （`storeFile`/`storePassword`/`keyAlias`/`keyPassword`）。宏基准要求**非 debuggable**的包，
-   debug 变体不行；release 变体同时必须 `android:profileable`（Android 12+ 用 profiling 工具的前提），
-   本仓主 manifest 目前没有声明，若启动基准报 "not profileable"，需要在 `:app` 侧补
-   `<profileable android:shell="true" />`（属 App 改动，本任务未做）。
-3. 桌面无锁屏、系统动画/省电模式不影响（Macrobenchmark 会自行调整动画与电量策略，但别开省电模式跑）。
-4. fixture 就位（下一节）。**没有 fixture 时 `JourneyBenchmarks` 会直接失败**——这是刻意的：
-   不在错误的数据集上产出「看起来正常」的指标。
-5. Python 3（只跑 `summarize.py` 时需要；标准库即可）。
+- `JourneyBenchmarks` 的 `@BeforeClass` 会检查 `androidx.benchmark.enabledRules`：当宏基准规则被禁用（例如 `:app:generateReleaseBaselineProfile` 只跑 Profile 规则时）直接跳过 fixture 检查，避免缺数据导致 Profile 生成失败；正常跑 `JourneyBenchmarks` 时仍会严格校验 fixture。
+- **部分国产 ROM（HyperOS 开启应用列表访问限制 / HMA 等模块）会让 Macrobenchmark 进程解析目标包抛 `NameNotFoundException`**（即使 `src/main/AndroidManifest.xml` 已加 `<queries>`）。该机器上双 Profile 最终采用 ART Service Shell 回退路径采集（安装未混淆包 -> `cmd package compile` -> `ProfileInstallReceiver.SAVE_PROFILE` -> `cmd package dump-profiles`），具体命令顺序见上述验收报告。若标准 Gradle 生成命令在你的 ROM 上因包可见性失败，请按该报告走 Shell 回退，而不是跳过校验。
 
-## fixture（数据就位）
+## 变体与 Gradle 任务（以插件实际生成为准）
 
-`com.android.test` 模块拿不到 App 的 Room/仓库类，也没有权限直接写 App 私有目录，所以 fixture 只能
-「通过 UI 写入 + 通过无障碍文本校验」。标记文本是 `perf-fixture`（`FixtureSpec.MARKER`）。
+`androidx.baselineprofile` Gradle 插件会在 `:app` 与 `:app:baselineprofile` 上动态创建 `benchmarkRelease`、`nonMinifiedRelease` 等变体——它们不一定以字符串形式出现在 `app/build.gradle.kts` 的 `buildTypes {}` 块里，但任务真实存在（已用 `:app` 与 `:app:baselineprofile` 的 `tasks --all` 核实）：
 
-三种就位方式：
+- 生成 Profile：`./gradlew :app:generateReleaseBaselineProfile`（注意用 `:app` 的任务，不是手拼 `connectedReleaseAndroidTest`）
+- 跑 `:app:baselineprofile` 的基准测试：
+  - `:app:baselineprofile:connectedBenchmarkReleaseAndroidTest`（默认）
+  - `:app:baselineprofile:connectedNonMinifiedReleaseAndroidTest`
+- 构建目标包：`./gradlew :app:assembleBenchmarkRelease`
 
-1. **手工（推荐，最稳）**：在被测 App 里发 4 条左右长 Markdown 消息，每条正文以 `perf-fixture` 开头
-   （标题/列表/表格/代码块/公式都带上）。之后 App 会把这个对话记为 `lastConversationId`，冷启动直接
-   恢复它，journey 就能在「有数据的长对话」里跑。
-2. **实验性自动造数据**：加 `-Pandroid.testInstrumentationRunnerArguments.seed=ui`（或脚本参数
-   `--seed ui`），`FixtureVerifier` 会用 UiAutomator 往输入框 `setText` 长文本并点发送，默认 4 条。
-   限制：需要先配好任意一个模型（地址可以无效，离线时请求快速失败，但用户消息会落库）；首次安装的
-   引导必须已经完成；**该路径未在真机验证过**。
-3. **后续（需改 App）**：像 Miffan 那样在 app 里加一个 debug/benchmark 专用广播接收器
-   （`am broadcast -a <pkg>.PERF_FIXTURE`）直接写数据库。这是最可靠的方案，但需要动 `app` 源码，
-   本任务的范围不允许。
+> `:app` 自身的仪器测试任务（`connectedDebugAndroidTest` 等）与本模块不是同一批任务；不要写 `:app:baselineprofile:connectedReleaseAndroidTest`，该任务不存在。
+> `:app:release` 签名读取根目录 `local.properties`（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`）。
 
-Fixture 校验发生在基准类的 `@BeforeClass`（不计入测量），结束后会 `am force-stop` 被测进程，
-保证每次测量都从冷启动/前台恢复开始。
+## fixture（仅 `JourneyBenchmarks` 需要）
 
-## 运行
+`com.android.test` 模块无法直接访问 App 的 Room/仓库，fixture 通过 UI 写入并用标记文本校验：4 条左右长 Markdown 消息，正文以 `perf-fixture`（`FixtureSpec.MARKER`）开头。App 记录 `lastConversationId` 后冷启动恢复该会话，滚动与发送 journey 才有长对话数据。
+
+就位方式：
+
+1. **手工（推荐）**：在被测包中发送上述标记消息，并先完成首次启动引导；如测 `sendAndMeasure`，需配置任一可用模型（离线测「用户气泡上屏」也可让请求快速失败）。
+2. **自动造数据（实验性）**：传 `--seed ui`（或 instrumentation 参数 `-Pandroid.testInstrumentationRunnerArguments.seed=ui`），`FixtureVerifier` 用 UiAutomator 输入长文本。该路径对环境要求较高，跑前确认前台无遮挡。
+
+## 运行命令
+
+### 使用封装脚本（推荐）
+
+脚本参数格式为 **`run_bench.sh [serial] [选项]`**，设备序列号是**位置参数**，**不支持 `--serial` 选项**：
 
 ```bash
-# 一条命令：跑全部 3 条 journey + 汇总
-app/baselineprofile/perf/run_bench.sh --serial <serial>
+# 跑全部 3 条 journey 并汇总（默认任务 connectedBenchmarkReleaseAndroidTest）
+app/baselineprofile/perf/run_bench.sh <serial>
 
-# 只跑滚动 journey，5 次迭代，无 profile 对照组
+# 也可通过环境变量指定序列号（serial 位置参数可省略，多台设备时必须指定其一）
+ANDROID_SERIAL=<serial> app/baselineprofile/perf/run_bench.sh
+
+# 只跑长对话滚动，5 次迭代，none 编译对照
 app/baselineprofile/perf/run_bench.sh <serial> --tests longConversationScroll --iterations 5 --compilation none
 
-# 启动基准（不依赖 fixture）
+# 跑启动基准 StartupBenchmarks（不需要 journey fixture）
 app/baselineprofile/perf/run_bench.sh <serial> \
-  --class app.androidrik.baselineprofile.StartupBenchmarks --tests startupCompilationNone,startupCompilationBaselineProfiles
+  --class app.androidrik.baselineprofile.StartupBenchmarks --tests startupCompilationNone
 
-# 底层等价命令（任务名不确定时先 `./gradlew :app:baselineprofile:tasks --all | grep -i connected`）
-./gradlew :app:baselineprofile:connectedReleaseAndroidTest \
+# 指定非 Minified 变体任务
+PERF_TASK=:app:baselineprofile:connectedNonMinifiedReleaseAndroidTest \
+  app/baselineprofile/perf/run_bench.sh <serial>
+```
+
+`--seed ui` 允许自动造 fixture；`--no-summary` 只跑不汇总（需要 `python3` 时才做汇总，脚本找不到 JSON 会报错退出并提示 `--no-summary`）。
+
+### 直接调用 Gradle
+
+```bash
+./gradlew :app:baselineprofile:connectedBenchmarkReleaseAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=app.androidrik.baselineprofile.JourneyBenchmarks \
   -Pandroid.testInstrumentationRunnerArguments.compilation=partial \
   -Pandroid.testInstrumentationRunnerArguments.iterations=8 \
   -Pandroid.testInstrumentationRunnerArguments.seed=ui
 ```
 
-> 任务名说明：Android Studio 模板里的 `connectedBenchmarkReleaseAndroidTest` 需要 `:app` 有一个
-> `benchmark` build type，本仓没有（只有 `debug`/`release`），所以这里写的是
-> `connectedReleaseAndroidTest`。若 AGP 生成的变体名不同，按 `--all | grep -i connected` 的实际名字用
-> `PERF_TASK` 覆盖。
+## 参数与结果
 
-### 参数
-
-| instrumentation 参数 | 对应脚本参数 | 默认 | 说明 |
+| instrumentation 参数 | `run_bench.sh` 对应参数 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| `targetAppId` | 自动注入 | — | 被测包名，由模块 `build.gradle.kts` 的 `androidComponents` 注入 |
+| `targetAppId` | 脚本不直接传，由 Gradle 注入 | — | 被测包名，由模块 `build.gradle.kts` 的 `androidComponents` 读取已构建 APK 注入 |
 | `compilation` | `--compilation` | `partial` | `none` / `partial` / `full` |
 | `iterations` | `--iterations` | 8 | 每个用例的重复次数 |
 | `seed` | `--seed` | 空 | `ui` 表示允许 UiAutomator 造 fixture |
-| `seedMessages` | 无 | 4 | 造数据条数 |
-| `scrollRounds` | `--scroll-rounds` | 3 | 滚动 journey 的上下往返轮数 |
+| `scrollRounds` | `--scroll-rounds` | 3 | 滚动往返轮数 |
 
-## 结果怎么看
+- 原始 JSON：`app/baselineprofile/build/outputs/**/connected_android_test_additional_output/**/*-benchmarkData.json`（脚本用 `find` 定位并传给 `summarize.py`）。
+- 指标列：`ttid`（`timeToInitialDisplayMs` 中位数）、`p50/p90/p99`（`frameDurationCpuMs`）、`jank%`（`frameOverrunMs > 0` 占比）、`frames`。
+- 目前**没有 TTFD**：App 未接入 `ReportDrawn` / `reportFullyDrawn()`，`StartupTimingMetric` 只能提供 TTID。
+- 数值只在「同设备 + 同编译模式 + 同 fixture」下横向比较才有意义。`build.gradle.kts` 默认带 `androidx.benchmark.suppressErrors=EMULATOR` 以便生成 Profile，但模拟器帧数不能代表真机体验。
 
-- 原始 JSON：`app/baselineprofile/build/outputs/**/connected_android_test_additional_output/**/*-benchmarkData.json`
-  （不同 AGP 版本路径略有差异，脚本用 `find` 兜底）。
-- 汇总表：`perf/summarize.py <文件/目录>`，列含义：
+## CI 现状
 
-| 列 | 含义 |
-| --- | --- |
-| `ttid` | 冷启动到首帧（`timeToInitialDisplayMs` 中位数，ms） |
-| `p50/p90/p99` | 逐帧 CPU 耗时（`frameDurationCpuMs`），ms；P90/P99 才是「掉帧手感」 |
-| `jank%` | `frameOverrunMs > 0` 的帧占比（错过 deadline 的比例） |
-| `frames` | 统计到的总帧数 |
+`.github/workflows/daily-build.yml` 和 `release.yml` 都已接入 Profile 静态守卫：
 
-**没有 `ttfd`**：本仓 App 没有调用 `reportFullyDrawn()`（也没接 Compose `ReportDrawn`），
-`StartupTimingMetric` 只能报 TTID。补 `ReportDrawn` 是 App 侧改动，属后续工作。
+- 运行 `test_verify_baseline_profile.py` 单测与 `python3 scripts/verify_baseline_profile.py`，校验签入的 `baseline-prof.txt` / `startup-prof.txt` 包名前缀、净化规则以及两文件不为等大同源。
+- Profile 过滤规则配置在 `app/build.gradle.kts` 的 `baselineProfile { filter { ... } }`（排除 tracing 与 ProfileInstaller 初始化类）。
+- CI **不会**自动在设备上重采并提交 Profile 文件；改动冷启/聊天关键路径后需要人工在真机重采，核对 diff 后提交。
 
-数值只在「同设备 + 同编译模式 + 同 fixture」下横比有意义：改代码前后各跑一次，比对 P90/P99 与 jank%。
+## 设计取舍（与 Miffan 的差异）
 
-## CI
+设计参考 Miffan（见 `docs/references/other-projects/miffan.md`），本仓当前取舍：
 
-本仓 CI 目前没有 baseline profile/宏基准流水线（`.github/workflows` 只有构建/发布）。接入建议：
+- fixture 不进 App 专用 source set / 广播接收器，改为「手工或 UI 造数据 + `@BeforeClass` 校验」，不改动 App 生产源码。
+- 没有内置假 LLM provider：journey 测量的是输入、启动与滚动本身，不包含可控流式回复的渲染基准。
+- 会话列表/抽屉行缺少稳定 `testTag` 时，journey 依赖冷启动恢复 `lastConversationId`，不支持任意切换会话列表项的基准。
+- 常用滚动定位基于 UiAutomator `By` 选择器，若与输入区滚动容器混淆，需要先给消息列表补 `testTag` 再改选择器。
 
-- 需要 **self-hosted runner + 真机**（GitHub 托管 runner 没有设备；模拟器数值不可用）；
-- 夜里跑 `--compilation partial --iterations 8`，把 `summarize.py` 输出的表作为 artifact 存档；
-- 只有在「同设备同参数」连续多天基线稳定后，才对 P90/丢帧率设阈值报警，避免误报；
-- 生成的 baseline profile（`app/src/release/generated/baselineProfiles/baseline-prof.txt`）不要由 CI
-  自动提交，人工看过 diff 再提交。
+## 后续可扩展方向（未实施）
 
-## 已知限制（都是刻意取舍，不是遗漏）
+以下属于后续计划项，尚未落地：
 
-1. **未运行验证**：无设备、无 Gradle 运行。首次真机运行前，任务名、`profileable`、签名、fixture 四条
-   都可能需要现场调整。
-2. **没有假 provider**：发送 journey 只测「输入 → 发送 → 用户气泡上屏」，**不测流式回复渲染**。
-   要测需在 App 里配一个本地 OpenAI 兼容端点（Miffan 用 host 侧 `fake_llm.py` + `adb reverse`），
-   属 App/脚本侧后续工作。
-3. **不能跨对话导航**：会话列表/抽屉没有 `testTag`，所以 journey 依赖冷启动恢复 `lastConversationId`。
-   要测「列表里点开另一个对话」需要先给会话行加 testTag（App 改动）。
-4. **滚动靠 `By.scrollable(true)` 找列表**：输入框内部也是 scrollable，若先匹配到输入框，滚动 journey
-   的帧会变成在测输入框；届时给消息列表加一个 `testTag`（App 改动）并把选择器换成 `By.res(...)`。
-4. **TTFD 缺失**：见上。
-5. **只用稳定指标**：不用 `FrameTimingGfxInfoMetric`（实验 API + 模拟器无意义）和 `TraceSectionMetric`
-   （需要 App 里埋点）。
-6. **模拟器只用于验证管线**：`androidx.benchmark.suppressErrors=EMULATOR` 已经打开，但模拟器上的帧数
-   不代表真实体验。
-
-## 与参考实现的差异
-
-- **fixture 不进模块**：Miffan 把 fixture 放在 `app/src/perfFixture`（专用 source set + 广播接收器），
-  能确定性写 Room，是最优解；本任务限定「只改 `app/baselineprofile/**`」，所以改成「手工/UI 造数据 +
-  启动前校验 + 缺数据直接失败」。
-- **没有 fake LLM**：同上，流式回复 journey 未做。
-- **Gradle 未改**：`androidx.baselineprofile` 1.5.0-beta01 插件本身就会在 TestExtension 上设置
-  `android.experimental.self-instrumenting=true`（已反编译插件确认），`targetProjectPath` 也已就位，
-  所以本模块的 Gradle 配置不需要动；`:app` 侧同样未动。
-
-## 后续工作
-
-1. `:app` 加 `benchmark` build type（debug 签名、`nonMinifiedRelease` 对照）+ `<profileable>` 清单，
-   让任务名回到 `connectedBenchmarkReleaseAndroidTest`，并避免依赖 release 签名。
-2. `app/src/perfFixture` 广播接收器 + `scripts/perf/fake_llm.py`（确定性长对话 + 可控流式回复）。
-3. App 侧接 `ReportDrawn`（拿 TTFD）与关键路径 `Trace.beginSection`（用 `TraceSectionMetric` 量
-   「打开对话」「流式首帧」等分段耗时）。
-4. 会话列表行加 `testTag`，补「打开别的对话 / 切 Tab」journey。
-5. 真机跑通后回填本节的实测结论与设备信息。
+1. 为会话行、消息列表补稳定 `testTag`，扩展跨会话切换与更稳的列表滚动基准（计划）。
+2. 接入 `ReportDrawn` 与关键路径 `Trace.beginSection` 以支持 TTFD 和自定义 Trace 指标（计划）。
+3. 如需确定性流式对照，在独立测试环境加本地假 OpenAI 端点脚本 `scripts/perf/fake_llm.py`（计划新建，尚未实现）。

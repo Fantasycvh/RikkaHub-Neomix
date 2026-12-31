@@ -489,7 +489,7 @@ private fun Color.toHexString(): String {
 }
 
 /**
- * 导航统计查看（P0-4 埋点，docs/design/drafts/design-nav-stats.md）：
+ * 导航统计查看（P0-4 埋点，docs/design/completed/design-nav-stats.md）：
  * 页面进入次数 + 相邻转移对，用于 IA 决策（入口去留/排序/主导航模型评估）。
  */
 @Composable

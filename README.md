@@ -4,7 +4,7 @@
 
 基于 [RikkaHub](https://github.com/rikkahub/rikkahub) 的**非官方**定制版，原生 Android LLM 聊天客户端。
 
-[English (上游原版 README)](README-en-origin.md)
+[Upstream RikkaHub (English)](https://github.com/rikkahub/rikkahub)
 </div>
 
 > ⚠️ **非官方 fork**：与上游 [rikkahub/rikkahub](https://github.com/rikkahub/rikkahub) **无从属关系**，上游不处理本项目的问题；本项目由个人维护，部分功能未经测试，**不承诺及时响应**。AGPL-3.0 许可，保留上游 `LICENSE` 与出处。
@@ -80,4 +80,4 @@
 ## License
 
 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0）。
-本项目基于 [RikkaHub](https://github.com/rikkahub/rikkahub)（AGPL-3.0），上游原版 README 见 [`README-en-origin.md`](README-en-origin.md)。
+本项目基于 [RikkaHub](https://github.com/rikkahub/rikkahub)（AGPL-3.0）。上游原版说明请直接查阅[上游仓库](https://github.com/rikkahub/rikkahub)，本仓不再单独维护含上游赞助、Play 渠道与旧构建前置条件的 README 快照副本。

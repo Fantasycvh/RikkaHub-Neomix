@@ -17,7 +17,7 @@
 
 ## 二、现状链路（已核实）
 
-- 入口：[ChatPage.kt:1011](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatPage.kt#L1011) `CompressContextDialog`（配置 + 进度一体的 AlertDialog，`verticalScroll + imePadding` 已合规）→ [ChatVM.handleCompressContext](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatVM.kt#L369) → [ChatService.compressToCheckpoint](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt#L2600)
+- 入口：[ChatPage.kt:1011](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatPage.kt#L1011) `CompressContextDialog`（配置 + 进度一体的 AlertDialog，`verticalScroll + imePadding` 已合规）→ [ChatVM.handleCompressContext](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatVM.kt#L369) → [ChatService.compressToCheckpoint](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt)
 - 切分：`compressToCheckpoint` 内联完成（ChatService.kt:2683-2703）——`conversation.compressionWindow()` 取有效窗口 → `retainRatio` 算 token 预算 → [estimateCompressionPlan](../../../app/src/main/java/app/androidrik/rikkahub/data/ai/compression/CompressionPlanner.kt#L87)（token 驱动 + `alignCutIndex` 安全切点 + 进度闸）。**纯函数、确定性**：相同路径/内容/预算得到相同切点。稀疏会话先 `hydrateAll` 补全。
 - 展示：折叠行 [CompactionCheckpointRow](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/message/CompactionCheckpoint.kt#L69)（title = 累计 `messageCount`）；编辑 sheet `CompressionSummarySheet` 元信息行 =「已压缩 X 条 · 时间」。
 - 数据：`CompressionSummary.messageCount` 是**累计值**（`priorCount + messagesToCompress.size`，ChatService.kt:2851-2855），无「本次条数」、无序号。表 `compression_checkpoint` 只保留最新一行（`trimCompressionCheckpoints` 清旧行，摘要合并接力）——**无压缩历史可列**，R2/R3 只能落在折叠行 + sheet 上。

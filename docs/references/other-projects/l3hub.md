@@ -50,7 +50,7 @@
 
 ### 2.2 同题对照件（不是独立候选，供在审设计稿参考）
 
-- **权限三档**。本仓 [design-session-permission-modes.md](../../design/drafts/design-session-permission-modes.md)（待评审）是**会话级** `PLAN/GUARDED/FULL`，并写明非目标「不做工具白名单级 override」。L3Hub 已上线的是**两层**：助手级 `ExecutionPermission { READ_ONLY, APPROVAL, FULL }`（`R/data/model/Assistant.kt:132`）+ 工作区级每工具 `WorkspaceToolMode { DISABLED, APPROVAL, AUTO }`（`R/data/model/WorkspaceToolMode.kt:9`）。评审时可对照四点：① `FULL` 只跳过审批，**不重新启用被关闭的工具**；② 独立的「计划模式」开关被它移除并折进 `READ_ONLY`，旧 `planMode=true` 迁移为 `READ_ONLY`；③ 三态复用 `tool_approvals` 列不升 DB，旧布尔 `true→APPROVAL`、`false→AUTO`，**未知值解码为 `DISABLED`**（源码注释：An unrecognized value must not re-enable a tool that was disabled）；④ 尚未开始的调用在执行前再查一次关闭状态。
+- **权限三档**。本仓 [design-session-permission-modes.md](../../design/completed/design-session-permission-modes.md)（已落地）是**会话级** `PLAN/GUARDED/FULL`，并写明非目标「不做工具白名单级 override」。L3Hub 已上线的是**两层**：助手级 `ExecutionPermission { READ_ONLY, APPROVAL, FULL }`（`R/data/model/Assistant.kt:132`）+ 工作区级每工具 `WorkspaceToolMode { DISABLED, APPROVAL, AUTO }`（`R/data/model/WorkspaceToolMode.kt:9`）。评审时可对照四点：① `FULL` 只跳过审批，**不重新启用被关闭的工具**；② 独立的「计划模式」开关被它移除并折进 `READ_ONLY`，旧 `planMode=true` 迁移为 `READ_ONLY`；③ 三态复用 `tool_approvals` 列不升 DB，旧布尔 `true→APPROVAL`、`false→AUTO`，**未知值解码为 `DISABLED`**（源码注释：An unrecognized value must not re-enable a tool that was disabled）；④ 尚未开始的调用在执行前再查一次关闭状态。
 - **备份互通**。本仓「备份互通根治」未立项。fork 的原版兼容导出（fork-features §9.1 [自述，未读源码]）：把库 `user_version` 降到原版的 34、换 `room_master_table` 指纹、把原版解码会报错的多态取值降级或丢弃。本仓 DB 已到 85，与上游差距远大于它的 43 对 34，**风险更高，只列观察**。
 
 ## 三、已有等价（勿立项）

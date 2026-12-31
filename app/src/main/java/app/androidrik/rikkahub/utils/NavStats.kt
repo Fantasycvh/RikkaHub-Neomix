@@ -17,7 +17,7 @@ data class NavStatsData(
 )
 
 /**
- * 页面进入统计（P0-4 埋点，docs/design/drafts/design-nav-stats.md）。
+ * 页面进入统计（P0-4 埋点，docs/design/completed/design-nav-stats.md）。
  *
  * 为什么不走 [app.androidrik.common.android.Logging]：那是排查用的环形日志（内存上限 100 条，
  * 与请求日志共享），页面事件会把请求日志挤掉；这里要的是**累计频次**，语义是计数器不是日志，

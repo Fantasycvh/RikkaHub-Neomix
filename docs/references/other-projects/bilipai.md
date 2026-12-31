@@ -286,7 +286,7 @@ BiliPai 用 AGP `AsmClassVisitorFactory` 给 Compose 库内 `AndroidClipboardMan
 5. **P2 · Coil 图片客户端与 LLM 主 `OkHttpClient` 连接池/调度器隔离**（BiliPai `73e70a4ed`）。
    - 本仓实证：[StartupGate.kt](../../../app/src/main/java/app/androidrik/rikkahub/StartupGate.kt#L55-L74) 将 [DataSourceModule.kt](../../../app/src/main/java/app/androidrik/rikkahub/di/DataSourceModule.kt#L276-L359) 唯一 `OkHttpClient`（10 分钟读超时，挂 `RequestLoggingInterceptor` / `AIRequestInterceptor` / JSON `Content-Type` 改写拦截器）直喂 Coil，与长寿命 LLM SSE/MCP 争用连接池与 `Dispatcher` 并污染请求日志环。拟派生专用图片客户端（保留两层代理与协议设置，独立连接池/调度器/30s 超时，剥离业务与请求日志拦截器）并纳入后台空闲连接回收。
 6. **P2 · Shimmer 零分配 Shader 缓存 + `DotLoading` 消除逐帧重组**（BiliPai `570fe5559` `SkeletonBreathing.kt`）。
-   - 本仓实证：[Shimmer.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/modifier/Shimmer.kt#L46-L126) 虽已接视口门控，但仍使用 `composed {}`、`onGloballyPositioned` 写尺寸状态，且在 `drawWithContent` 中每帧新建 `Brush.linearGradient`；[DotLoading.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/ui/DotLoading.kt#L34-L54) 用 `.alpha(alpha)` 在组合阶段读取动画值引发逐帧重组。拟改 `drawWithCache` 缓存单个 `LinearGradient` + 复用 `Matrix.setTranslate`/`setLocalMatrix`，并将 `DotLoading` 的 `.alpha` 移入 `graphicsLayer { alpha = ... }`。
+   - 本仓实证：[Shimmer.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/modifier/Shimmer.kt) 虽已接视口门控，但仍使用 `composed {}`、`onGloballyPositioned` 写尺寸状态，且在 `drawWithContent` 中每帧新建 `Brush.linearGradient`；[DotLoading.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/ui/DotLoading.kt#L34-L54) 用 `.alpha(alpha)` 在组合阶段读取动画值引发逐帧重组。拟改 `drawWithCache` 缓存单个 `LinearGradient` + 复用 `Matrix.setTranslate`/`setLocalMatrix`，并将 `DotLoading` 的 `.alpha` 移入 `graphicsLayer { alpha = ... }`。
 
 ### 已落地原 P3 池（4 项，原按需观察 → 已在 `B2-5` 与 Batch 5 全部吸收）
 

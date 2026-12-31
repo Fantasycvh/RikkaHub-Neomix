@@ -170,6 +170,36 @@ class DocsStatusAuditTest(unittest.TestCase):
             ("L", "drafts/old.md"), ("L", "other.md"),
         ])
 
+    def test_unclosed_link_before_chinese_punctuation_reported(self):
+        self.doc("[a](missing1.md。 [b](missing2.md，\n[c](missing3.md：\n")
+        self.assertEqual(sorted(r for k, r in self.kinds() if k == "L"),
+                         ["missing1.md", "missing2.md", "missing3.md"])
+
+    def test_valid_title_link_and_closed_anchor_not_flagged(self):
+        self.doc('见 [ok](other.md "标题")。另见 [锚点](other.md#L1-L2)。')
+        self.doc("one\ntwo\nthree\n", "docs/other.md")
+        self.assertEqual(self.kinds(), [])
+
+    def test_markdown_link_line_anchor_overflow_reported(self):
+        self.code(10)
+        self.doc("[x](../app/src/main/java/Fixture.kt#L9-L12) 与 [ok](../app/src/main/java/Fixture.kt#L2-L5)")
+        self.assertEqual(self.kinds(), [("N", "../app/src/main/java/Fixture.kt#L9-L12")])
+        self.assertEqual(self.run_main(["--strict"]), 1)
+
+    def test_scan_covers_module_readmes_and_skips_skill_assets(self):
+        self.doc("见 `app/src/main/java/Gone.kt` 与 [dead](../docs/missing.md)", "ai/README.md")
+        self.doc("[dead](missing.md)", "app/src/main/assets/builtin_skills/x/README.md")
+        self.doc("[dead](missing.md)", ".agents/skills/foo/README.md")
+        self.assertCountEqual(self.kinds(), [
+            ("L", "../docs/missing.md"), ("P", "app/src/main/java/Gone.kt"),
+        ])
+
+    def test_non_git_fallback_skips_local_scratch_and_build_dirs(self):
+        self.doc("[dead](missing.md)", ".workbuddy/memory/note.md")
+        self.doc("[dead](missing.md)", ".trae/documents/note.md")
+        self.doc("[dead](missing.md)", "build/generated/README.md")
+        self.assertEqual(self.kinds(), [])
+
     def test_format_without_a_value_cannot_eat_strict(self):
         self.doc("[dead](gone.md)")
         self.assertEqual(self.run_main(["--format", "--strict"]), 2)

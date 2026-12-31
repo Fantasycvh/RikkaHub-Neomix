@@ -1,7 +1,7 @@
 # 导航统计（P0-4 埋点）设计稿
 
-> 状态：**M1 已提交（559c4cf6d）+ release R8 路由名混淆修复待提交**（2026-11-22）——debug 变体真机验证通过；release 首装实测发现 `Screen::class.simpleName` 被 R8 混淆成 crc/esc 等短名（debug 不混淆未暴露），修复 = `app/proguard-rules.pro` 对 Screen 类族 keepnames + build.gradle.kts release 挂载，重装重验通过（新链路记录正确类名，旧混淆名历史数据已 Reset 清零）。
-> 上游：[ui-simplification-proposal.md](../../research/ui-simplification-proposal.md)（P0-4）· [design-ui-overhaul-research.md](../completed/design-ui-overhaul-research.md)
+> 状态：**M1 已实施并验收（2026-12-31 自 `drafts/` 归档）**——埋点主体已提交（`559c4cf6dc`），release R8 路由名混淆修复已提交（`e8ef7e47dd`），规则现位于 `app/src/main/keepRules/diagnostics-and-navigation.keep`（旧 `app/proguard-rules.pro` 已于 `40725bf3f1` 收口迁移），release 真机重装重验通过；另有导航统计落盘串行化修复 `cc21a7f0fe`。
+> 上游：[ui-simplification-proposal.md](../../research/ui-simplification-proposal.md)（P0-4）· [design-ui-overhaul-research.md](design-ui-overhaul-research.md)
 > 硬约束：不引入遥测/上报（Firebase 已移除，纯本地统计）；不动 IME 宿主拓扑；LayoutInspector 坑照旧。
 
 ---
@@ -81,7 +81,7 @@ LaunchedEffect(topScreen) { NavStats.recordPageEnter(topScreen?.let { it::class.
 | 风险 | 对策 |
 |------|------|
 | nav3 手势补投导致重复计数 | 同名去重 + 只对相邻转移记录（已在 §2.2 说明） |
-| **R8 混淆路由类名**（release 实测：simpleName → crc/esc） | `app/proguard-rules.pro` 对 `Screen` 类族 `-keepnames`，release 构建挂载该文件 |
+| **R8 混淆路由类名**（release 实测：simpleName → crc/esc） | `app/src/main/keepRules/diagnostics-and-navigation.keep` 对 `Screen` 类族 `-keepnames`（AGP 9 自动合并 `src/main/keepRules/`） |
 | JSON 文件损坏 | init 时 runCatching 丢弃重建，等价于重置计数 |
 | 长期膨胀 | 路由封顶 61 类 + 转移对封顶 61²，量级可控；Debug 可重置 |
 | 隐私 | 类名不含参数；无上报通道 |

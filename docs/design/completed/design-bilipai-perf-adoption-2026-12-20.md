@@ -79,7 +79,7 @@
 #### `B2-4` · `Shimmer` 零分配 Shader 缓存 + `DotLoading` 消除逐帧重组（#6）
 - **借鉴来源**：BiliPai `570fe5559` 的 `SkeletonBreathing.kt`。
 - **改动面**：
-  1. [Shimmer.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/modifier/Shimmer.kt#L46-L126)：保留 `rememberDecorativeAnimationGate()` 视口/焦点/减弱动效门控，将绘制路径改为 `drawWithCache`——尺寸变化时才创建一次 `android.graphics.LinearGradient` 与 `android.graphics.Matrix`、`ShaderBrush` 包装器；每帧在 `onDrawWithContent` 内只读取 `translateAnimation.value`、`matrix.setTranslate(...)`、`shader.setLocalMatrix(matrix)` 并执行 `DstIn` 绘制，消除 `onGloballyPositioned` 写 `size` 状态与每帧重建 `Brush.linearGradient`。
+  1. [Shimmer.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/modifier/Shimmer.kt)：保留 `rememberDecorativeAnimationGate()` 视口/焦点/减弱动效门控，将绘制路径改为 `drawWithCache`——尺寸变化时才创建一次 `android.graphics.LinearGradient` 与 `android.graphics.Matrix`、`ShaderBrush` 包装器；每帧在 `onDrawWithContent` 内只读取 `translateAnimation.value`、`matrix.setTranslate(...)`、`shader.setLocalMatrix(matrix)` 并执行 `DstIn` 绘制，消除 `onGloballyPositioned` 写 `size` 状态与每帧重建 `Brush.linearGradient`。
   2. [DotLoading.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/ui/DotLoading.kt#L34-L54)：将 `.alpha(alpha)` 改为 `.graphicsLayer { alpha = animatedState.value }`，避免动画值在组合阶段读取引发逐帧重组。
 - **红线**：保持 `Shimmer` 对外函数签名、默认参数与视觉方向/宽度/时长一致；保持 `gate.modifier` 在 `!gate.active` 分支下依然挂载（滚入视口时唤醒）。
 - **验收**：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`python scripts/audit_ime_trap.py` 全过；`B4-1` 设备阶段抽查加载占位与流式点动画帧表现。

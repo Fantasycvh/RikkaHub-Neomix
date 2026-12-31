@@ -430,14 +430,14 @@ python scripts/audit_docs_status.py --strict
 
 ### 9.5 后续提交与验证范围 · 2026-12-16 复核
 
-12 月 14 日在 `c41915e717` 之后还有四笔提交。[ChatService](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt) 当前为 3,520 行，其中 [handleMessageComplete](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt#L1957) 为 380 行，原始基线为 871 行。
+12 月 14 日在 `c41915e717` 之后还有四笔提交。[ChatService](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt) 当前为 3,520 行，其中 [handleMessageComplete](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt) 为 380 行，原始基线为 871 行。
 
 | 提交 | 当前行为及测试 |
 |---|---|
 | `cdfd9bb19e` | 压缩测试独立验证等待预压缩任务及后继任务注册，避免互斥锁本身的等待掩盖缺陷。 |
 | `c550716009` | ChatService 与 ChatToolFactory 要求显式注入共享 GroupWorkspaceManager，移除各自创建默认实例的路径。 |
 | `3d60de6256` | [准备生成上下文](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatGenerationRequestFactory.kt#L459)时先登记当前回复并清除旧恢复快照，再执行可能挂起的文件记忆锚点读取。 |
-| `1962cc82c5` | 群聊删除、即时发送及[手动停止](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt#L3277)使用同一会话锁。停止持久化沿用已锁定的会话，避免删除完成后重新写回。 |
+| `1962cc82c5` | 群聊删除、即时发送及[手动停止](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt)使用同一会话锁。停止持久化沿用已锁定的会话，避免删除完成后重新写回。 |
 
 本次复核读取了本地 599 份 Debug JVM 测试 XML，共 4,725 项，通过 4,723 项，跳过 2 项，失败和错误均为 0。已逐名核对上述提交新增的 5 项测试均在报告中。报告未绑定 Git 提交，不能独立证明当前 HEAD 已重新构建及全量通过。本次未重跑 Gradle 或设备测试。IME 审计 A 和 A' 均为 0。
 

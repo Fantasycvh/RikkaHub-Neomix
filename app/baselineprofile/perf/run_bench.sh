@@ -11,18 +11,21 @@
 #   --scroll-rounds N 滚动 journey 的轮数
 #   --no-summary      只跑不汇总
 #
-# 前置：设备已连接（adb devices 可见）、:app 的 release 变体可安装（local.properties 配了签名）、
-# fixture 已就位（见模块 README.md）。本仓暂无 benchmark 专用变体，任务名若不同用 PERF_TASK 覆盖：
-#   PERF_TASK=:app:baselineprofile:connectedReleaseAndroidTest app/baselineprofile/perf/run_bench.sh
+# 前置：设备已连接（adb devices 可见）、:app 的 benchmark 变体可安装（签名配置见 local.properties）、
+# fixture 已就位（见模块 README.md）。androidx.baselineprofile 插件为测试与目标模块创建
+# benchmarkRelease 变体，默认任务为 :app:baselineprofile:connectedBenchmarkReleaseAndroidTest。
+# 需要覆盖变体或任务时可用 PERF_TASK 环境变量：
+#   PERF_TASK=:app:baselineprofile:connectedNonMinifiedReleaseAndroidTest app/baselineprofile/perf/run_bench.sh
 # 先确认任务名：
 #   ./gradlew :app:baselineprofile:tasks --all | grep -i connected
 #
-# 注意：本脚本与整条管线在本机 **未运行验证**（无设备），见 README.md。
+# 注意：设备限制（如 HyperOS 限制应用包可见性）可能导致 Macrobenchmark 插件直跑失败，
+# 此时按 docs/design/verification/bilipai-perf-adoption-2026-12-20.md 的 Shell 回退方案采集。
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(cd "$HERE/../.." && pwd)"
-TASK="${PERF_TASK:-:app:baselineprofile:connectedReleaseAndroidTest}"
+ROOT="$(cd "$HERE/../../.." && pwd)"
+TASK="${PERF_TASK:-:app:baselineprofile:connectedBenchmarkReleaseAndroidTest}"
 SERIAL="${ANDROID_SERIAL:-}"
 CLASS="app.androidrik.baselineprofile.JourneyBenchmarks"
 TESTS=""

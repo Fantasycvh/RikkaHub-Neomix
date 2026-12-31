@@ -1,7 +1,9 @@
 # 未在设备上验证
 
 以下功能**已实现**，但在本项目的开发记录里**没有真机 / 端到端验证**（或明确标注待验证），故不计入[本项目定制功能](customizations.md)。
-补验清单与逐条状态见 [`docs/planning/handoff-2026-09-04.md`](../planning/handoff-2026-09-04.md) §三.6「验证债」（**该节最后刷新 2026-10-12**）。
+> 本页只列明确标注「缺真机 / 端到端验证」的部分条目，**不是全量验证债台账**。
+> 旧交接文档 `handoff-2026-09-04.md` §三.6 最后刷新于 2026-10-12，**不再作为补验清单来源**；
+> 最新的验证缺口以 [`docs/design/drafts/`](../design/drafts/) 与 [`docs/design/in-progress/`](../design/in-progress/) 各稿状态行、以及 [`docs/design/verification/`](../design/verification/) 验收记录为准。
 
 | 功能 | 状态 | 为什么单列 |
 |---|---|---|

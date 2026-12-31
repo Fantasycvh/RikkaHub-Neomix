@@ -3,7 +3,7 @@
 > **日期**：2026-12-25
 > **状态**：**Phase 1–5 已实施并完成收口校验（2026-12-25）**（详见 [验收报告](../verification/ui-round5-yuihub-minechat-synthesis-2026-12-25.md)）
 > **代码基线**：DB `v91`（`SCHEMA_VERSION = 91`）· 路由 88 条 · `AppSkin` 6 套设计语言 + 第四轮 UI 改造 + IM 模式双阶段已落地
-> **上游参考**：[UI 精简核查快照](../../research/ui-simplification-proposal.md) · [Yuihub 启发抽屉与入口改造](design-ui-yuihub-inspired.md) · [MineChat 二轮吸收方案](../drafts/design-minechat-round2-adoption.md) · [会话级权限三档设计稿](../drafts/design-session-permission-modes.md) · [会话配置盒方案](design-chat-config-consolidation.md) · [第四轮 UI 改造设计稿](../drafts/design-ui-round4-chat-ia-visual-polish.md) · [IM 模式共存设计方案](design-im-mode-coexistence.md) · [AGENTS.md](../../../AGENTS.md)
+> **上游参考**：[UI 精简核查快照](../../research/ui-simplification-proposal.md) · [Yuihub 启发抽屉与入口改造](design-ui-yuihub-inspired.md) · [MineChat 二轮吸收方案](../drafts/design-minechat-round2-adoption.md) · [会话级权限三档设计稿](design-session-permission-modes.md) · [会话配置盒方案](design-chat-config-consolidation.md) · [第四轮 UI 改造设计稿](../drafts/design-ui-round4-chat-ia-visual-polish.md) · [IM 模式共存设计方案](design-im-mode-coexistence.md) · [AGENTS.md](../../../AGENTS.md)
 > **外部参照**：`<work>\projects\Yuihub`（`3.0.1`，AGPL-3.0）· `<work>\projects\minechat-release-analysis`（MineChat `2026-11-22` 样本）
 > **许可红线**：MineChat 为 AGPL 衍生却闭源分发，**严格零代码移植、零文案照搬**，仅在设计层吸收其交互形态与信息架构语义。
 
@@ -93,7 +93,7 @@
 
 ### 1.3 权限三档与对话内运行态控制台
 
-- **权限三档**（合流 [会话级权限三档设计稿](../drafts/design-session-permission-modes.md)）：
+- **权限三档**（合流 [会话级权限三档设计稿](design-session-permission-modes.md)）：
   - `PLAN`：在 `ChatToolFactory` 组装点**不注册**写/执行类工具，`memory_tool` 走闭包级拒绝写 action（读/搜索保留）；附加只读系统引导。
   - `GUARDED`：维持现行 `ApprovalBaselines` 审批行为不变。
   - `FULL`：组装点短路动态审批闭包（`requiresApproval = false`），但工作区可写根、二进制拒写、写冲突校验、命令超时与轮次预算等**不变守卫**照常生效。

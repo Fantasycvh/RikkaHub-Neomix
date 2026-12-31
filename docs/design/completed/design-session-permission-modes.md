@@ -1,8 +1,10 @@
 # 会话级权限三档（plan / guarded / full）设计稿
 
-> 来源：MineChat 二轮交互 #6（`design-minechat-round2-adoption.md` §九.6，2026-11-29 拍板
-> 「立项但排在五批次之后，先出设计稿」）。本稿是**评审件**——评审通过后按 §9 批次实施。
-> 状态：待评审（2026-11-30 初稿）。
+> 来源：MineChat 二轮交互 #6（[design-minechat-round2-adoption.md](../drafts/design-minechat-round2-adoption.md) §九.6，2026-11-29 拍板）。
+> 状态：**已实施并验收（2026-12-31 自 `drafts/` 归档）**——初稿 2026-11-30；后在第五轮 Phase 1 统一控制内核落地（`2e70d947fc`，
+> `SessionControl.kt` / `SessionPermissionPolicy.kt` / `ChatSessionControlSection.kt`），加固提交 `52e33863e1`、`0f7c8fda39`、`8558d486dd`；
+> 第五轮 Phase 5 三语齐平与真机验收（`057293e343`，含 `Round5SessionControlDeviceTest`）见
+> [验收报告](../verification/ui-round5-yuihub-minechat-synthesis-2026-12-25.md)。边界注记：群聊默认维持 `GUARDED`，群级档位覆写与工具白名单级 override 属后续扩展（与 §1.4 / 非目标一致）。
 
 ## 1. 背景与问题
 

@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""仓库入口文档、docs/ 与仓库现状的一致性核查（AGENTS.md「重构与架构维护」周度体检的机器检查，只读）。
+"""仓库入口文档、docs/、模块 README 等 Markdown 与仓库现状的一致性核查（只读）。
 
-三类可机械判定的失真，其余（结论是否被代码推翻）留给人工：
+三类可机械判定的失真（L 类同时覆盖未闭合括号），其余（结论是否被代码推翻）留给人工：
 
-  L  相对链接失效：`[x](y)` / `![x](y)` 指向的本地文件不存在
+  L  相对链接失效或未闭合：`[x](y)` 指向的本地文件不存在，或 `](x.md` 缺少右括号
+     （包含中文标点紧贴路径的写法，如 `](x.md。`）
   P  路径引用失效：反引号里的**完整仓库相对路径**（app/… 、scripts/… 等）不存在
      ——需人工判读：可能是他仓引用、计划中的新文件，或真的移位/删除
-  N  行号越界：`Foo.kt:1234` 超过文件实际行数（重构后行号漂移的典型残留）
+  N  行号越界：`Foo.kt:1234` 或本地链接 `Foo.kt#L10-L20` / `x.md#L123` 超过文件实际行数
+     （重构或拆文件后漂移的典型残留）
+
+扫描范围：
+  git 已跟踪及未被 gitignore 忽略的 `.md` 文件（非 git 目录如单测临时目录回退遍历并跳过构建/缓存目录），
+  排除第三方技能参考库（`.agents/skills/`）和随包内置技能提示词资产（`app/src/main/assets/`，
+  后者含教学用示例文件名而非本仓文件引用），跳过符号链接条目与指向同一真实文件的其他条目。
 
 刻意不做的事（否则噪声淹没信号）：
   - 不校验 `data/ai/…`、`/profile.md`、`A/data/…` 这类缩写或 git --stat 截断串
@@ -25,22 +32,30 @@ import fnmatch
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.parse
 
-DOCS_DIR = "docs"
+SKIP_DIR_NAMES = {".git", ".gradle", ".idea", ".tmp", "build", "node_modules", ".workbuddy", ".trae"}
+SKIP_SCAN_REL_DIRS = (".agents/skills", "app/src/main/assets")
+CODE_EXTS = (".kt", ".kts", ".java", ".py", ".ts", ".tsx", ".js", ".json",
+             ".xml", ".yml", ".yaml", ".gradle", ".toml", ".md", ".sh")
+
 TOP_DIRS = (
     "app", "ai", "common", "document", "material3", "search", "speech", "web",
     "workspace", "terminal", "mediagen", "oauth", "gradle", "scripts",
     "build-logic", "web-ui", "bettertext-text", "bettertext-markdown",
-    "plugin-api", "plugin-manager", "docs",
+    "plugin-api", "plugin-manager", "docs", "ui",
 )
-CODE_EXTS = (".kt", ".kts", ".java", ".py", ".ts", ".tsx", ".js", ".json",
-             ".xml", ".yml", ".yaml", ".gradle", ".toml", ".md", ".sh")
 
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 # A missing closing parenthesis otherwise silently drops a moved Markdown link from LINK_RE.
-UNCLOSED_MD_RE = re.compile(r'!?\[[^\]\n]*\]\(((?!https?://)[^\s()]+\.md)(?=\s|$)(?!\s*(?:"[^"]*")?\s*\))')
+# Also catch `](x.md。` / `](x.md，` where full-width punctuation immediately follows `.md`.
+UNCLOSED_MD_RE = re.compile(
+    r'!?\[[^\]\n]*\]\(((?!https?://)[^\s()<>]+\.md)'
+    r'(?=\s|[\u3000-\u303f\uff01-\uff60,;:!?]|$)(?!\s*(?:"[^"]*")?\s*\))'
+)
+LINK_LINE_ANCHOR_RE = re.compile(r"^L(\d+)(?:-L?(\d+))?$")
 CODE_SPAN_RE = re.compile(r"`([^`\n]+)`")
 FENCE_RE = re.compile(r"```.*?```", re.S)
 PATH_RE = re.compile(
@@ -104,7 +119,8 @@ def line_count(path):
 
 def check_doc(root, doc_path, rules, findings):
     base = os.path.dirname(doc_path)
-    raw = open(doc_path, encoding="utf-8", errors="ignore").read()
+    with open(doc_path, encoding="utf-8", errors="ignore") as handle:
+        raw = handle.read()
     rel_doc = os.path.relpath(doc_path, root).replace("\\", "/")
     skip_paths = any(
         fnmatch.fnmatch(rel_doc, pattern)
@@ -128,6 +144,15 @@ def check_doc(root, doc_path, rules, findings):
         resolved = os.path.normpath(os.path.join(base, bare))
         if not os.path.exists(resolved):
             findings.append(Finding("L", rel_doc, target, ""))
+            continue
+        fragment = target.partition("#")[2]
+        anchor_match = LINK_LINE_ANCHOR_RE.match(fragment) if fragment else None
+        if anchor_match and os.path.isfile(resolved):
+            end_line = max(int(anchor_match.group(1)), int(anchor_match.group(2) or 0))
+            total = line_count(resolved)
+            if end_line > total:
+                findings.append(Finding("N", rel_doc, target,
+                                        f"#L 锚点越界：文件实际 {total} 行"))
 
     for match in CODE_SPAN_RE.finditer(raw):
         if skip_paths:
@@ -161,19 +186,52 @@ def check_doc(root, doc_path, rules, findings):
                                         f"文件实际 {total} 行"))
 
 
+def list_markdown_files(root):
+    """优先取 git 跟踪 + 未被 gitignore 忽略的 .md；非 git 目录（如单测临时目录）回退遍历。"""
+    candidates = None
+    if os.path.exists(os.path.join(root, ".git")):
+        try:
+            proc = subprocess.run(
+                ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.md"],
+                cwd=root, capture_output=True, check=True,
+            )
+            candidates = [
+                os.path.join(root, rel)
+                for rel in proc.stdout.decode("utf-8").split("\0") if rel
+            ]
+        except (OSError, subprocess.CalledProcessError):
+            candidates = None
+    if candidates is None:
+        candidates = []
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if d not in SKIP_DIR_NAMES]
+            candidates.extend(os.path.join(dirpath, n) for n in filenames if n.endswith(".md"))
+
+    result = []
+    seen_real = set()
+    for path in sorted(set(candidates)):
+        rel = os.path.relpath(path, root).replace("/", os.sep).replace("\\", "/")
+        parts = rel.split("/")
+        if any(part in SKIP_DIR_NAMES for part in parts[:-1]):
+            continue
+        if any(rel == skip or rel.startswith(skip + "/") for skip in SKIP_SCAN_REL_DIRS):
+            continue
+        if not os.path.isfile(path) or os.path.islink(path):
+            continue
+        real_key = os.path.normcase(os.path.realpath(path))
+        if real_key in seen_real:
+            continue
+        seen_real.add(real_key)
+        result.append(path)
+    return result
+
+
 def scan(root, rules=None):
     root = os.path.abspath(root)
     rules = rules or load_ignore(root)
     findings = []
-    for name in ("AGENTS.md", "README.md", "CONTRIBUTING.md", ".github/pull_request_template.md"):
-        guide = os.path.join(root, name)
-        if os.path.isfile(guide):
-            check_doc(root, guide, rules, findings)
-    docs_root = os.path.join(root, DOCS_DIR)
-    for dirpath, _dirnames, filenames in os.walk(docs_root):
-        for name in filenames:
-            if name.endswith(".md"):
-                check_doc(root, os.path.join(dirpath, name), rules, findings)
+    for path in list_markdown_files(root):
+        check_doc(root, path, rules, findings)
     order = {"L": 0, "P": 1, "N": 2}
     findings.sort(key=lambda f: (order[f.kind], f.doc, f.ref))
     return findings

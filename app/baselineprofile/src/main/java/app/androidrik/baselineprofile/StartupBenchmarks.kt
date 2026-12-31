@@ -18,7 +18,7 @@ import org.junit.runner.RunWith
  *
  * 运行（task 名以 `./gradlew :app:baselineprofile:tasks --all` 为准）：
  * ```
- * ./gradlew :app:baselineprofile:connectedReleaseAndroidTest \
+ * ./gradlew :app:baselineprofile:connectedBenchmarkReleaseAndroidTest \
  *   -Pandroid.testInstrumentationRunnerArguments.class=app.androidrik.baselineprofile.StartupBenchmarks
  * ```
  * 指标：TTID + 帧；本仓 App 未调用 `reportFullyDrawn()`，TTFD 恒缺（后续工作）。

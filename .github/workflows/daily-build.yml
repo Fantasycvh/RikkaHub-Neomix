@@ -1,8 +1,8 @@
 name: Daily Build
 
 on:
-  # 自动触发（原每日 UTC 18:00 定时）已禁用：本仓暂不发预编译包，
-  # 且签名的 repo secrets 尚未配置。需要时在 Actions 页面手动运行。
+  # 自动触发（原每日 UTC 18:00 定时）已禁用。当前仅手动 workflow_dispatch 触发，
+  # 使用已配置的签名 secrets 构建并重建滚动预发布 Release「Nightly Build」（tag: nightly）。
   workflow_dispatch:
     inputs:
       force:

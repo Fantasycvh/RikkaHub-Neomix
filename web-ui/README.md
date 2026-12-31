@@ -1,88 +1,37 @@
-# Welcome to React Router!
+# Neomix Web UI（`web-ui/`）
 
-A modern, production-ready template for building full-stack React applications using React Router.
+Neomix 内嵌 Web 访问界面的前端工程，基于 React Router 7（**SPA 模式，`ssr: false`**）与 Vite 构建，使用 **pnpm** 管理依赖。
 
-[![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/remix-run/react-router-templates/tree/main/default)
+构建产物通过 `pnpm run build` 末尾的 `tsx copy.ts` 复制到 `../web/src/main/resources/static/`，打包进 Android APK，由 App 内置的 Ktor 服务提供访问。
 
-## Features
+## 环境要求
 
-- 🚀 Server-side rendering
-- ⚡️ Hot Module Replacement (HMR)
-- 📦 Asset bundling and optimization
-- 🔄 Data loading and mutations
-- 🔒 TypeScript by default
-- 🎉 TailwindCSS for styling
-- 📖 [React Router docs](https://reactrouter.com/)
+- Node.js 22（与仓库 CI 对齐）
+- pnpm 11（仓库含 `pnpm-lock.yaml`）
 
-## Getting Started
-
-### Installation
-
-Install the dependencies:
+## 快速开始
 
 ```bash
-npm install
+pnpm install --frozen-lockfile
+pnpm run dev        # 开发服务器，/api 代理到 http://localhost:8080
+pnpm run typecheck  # 类型生成 + TypeScript 检查
+pnpm run build      # 生产构建并复制静态资源到 :web 模块
 ```
 
-### Development
+本地开发联调前，请先在 Android 设备/模拟器中启动 Neomix 的 Web 服务（默认端口 `8080`），必要时执行 `adb forward tcp:8080 tcp:8080`。本工程没有独立的 Gradle 后端启动命令。
 
-Start the development server with HMR:
+## 常用脚本
 
-```bash
-npm run dev
-```
+| 命令 | 作用 |
+| --- | --- |
+| `pnpm run build` | 构建并复制静态资源到 `../web/src/main/resources/static/` |
+| `pnpm run typecheck` | `react-router typegen` + `tsc` |
+| `pnpm run lint` | `oxlint app --fix` |
+| `pnpm run fmt` / `fmt:check` | `oxfmt` 格式化 / 检查 |
+| `pnpm run test:latex` / `test:markdown` / `test:i18n` | 公式、Markdown 清理、国际化测试 |
+| `pnpm run test:web-auth` / `test:web-files` / `test:web-export` | 鉴权、文件 URL、导出逻辑测试 |
 
-Your application will be available at `http://localhost:5173`.
+## 更多说明
 
-## Building for Production
-
-Create a production build:
-
-```bash
-npm run build
-```
-
-## Deployment
-
-### Docker Deployment
-
-To build and run using Docker:
-
-```bash
-docker build -t my-app .
-
-# Run the container
-docker run -p 3000:3000 my-app
-```
-
-The containerized application can be deployed to any platform that supports Docker, including:
-
-- AWS ECS
-- Google Cloud Run
-- Azure Container Apps
-- Digital Ocean App Platform
-- Fly.io
-- Railway
-
-### DIY Deployment
-
-If you're familiar with deploying Node applications, the built-in app server is production-ready.
-
-Make sure to deploy the output of `npm run build`
-
-```
-├── package.json
-├── package-lock.json (or pnpm-lock.yaml, or bun.lockb)
-├── build/
-│   ├── client/    # Static assets
-│   └── server/    # Server-side code
-```
-
-## Styling
-
-This template comes with [Tailwind CSS](https://tailwindcss.com/) already configured for a simple default starting
-experience. You can use whatever CSS framework you prefer.
-
----
-
-Built with ❤️ using React Router.
+- 面向 AI 代理与贡献者的架构、路径映射与开发约定：[`AGENTS.md`](AGENTS.md)
+- Android 整体构建与 Web 打包流程：[`docs/guides/build.md`](../docs/guides/build.md)

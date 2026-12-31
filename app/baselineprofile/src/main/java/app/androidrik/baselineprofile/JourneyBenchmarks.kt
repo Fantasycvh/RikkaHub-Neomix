@@ -26,7 +26,7 @@ import org.junit.runner.RunWith
  * 与 [StartupBenchmarks] 的分工：那边只测启动、不要求任何数据；这边测「有数据 + 有交互」的帧时间，
  * 所以 `@BeforeClass` 会先校验 fixture（见 [FixtureVerifier]），数据不满足会直接失败。
  *
- * 运行：`app/baselineprofile/perf/run_bench.sh --serial <serial>`，参数见脚本与模块 README.md。
+ * 运行：`app/baselineprofile/perf/run_bench.sh <serial>`（默认 connectedBenchmarkReleaseAndroidTest），参数见脚本与模块 README.md。
  */
 @RunWith(AndroidJUnit4::class)
 @LargeTest
