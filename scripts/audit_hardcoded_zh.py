@@ -10,9 +10,12 @@
   - 跳过 `@Preview` 标注的 composable 内部（预览文案不进产品）；
   - 跳过 `debug/` 目录与 `Perf*.kt`（性能探针不走 i18n）。
 
-门禁（`--strict`）：`app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/` 下
-任何文件命中数超过基线即 exit 1；其余目录只统计不拦。基线存在
-`scripts/hardcoded_zh_baseline.json`，用 `--write-baseline` 重写。
+门禁（`--strict`）：以下三个目录（`GATED_PREFIXES`）下任何文件命中数超过基线即 exit 1；
+其余目录只统计不拦。基线存在 `scripts/hardcoded_zh_baseline.json`，用 `--write-baseline` 重写。
+
+  - `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/`
+  - `app/src/main/java/app/androidrik/rikkahub/ui/pages/assistant/detail/`
+  - `app/src/main/java/app/androidrik/rikkahub/ui/components/ui/`
 
 用法：
   python scripts/audit_hardcoded_zh.py [repo-root] [--format text|json] [--strict] [--write-baseline]
@@ -28,8 +31,15 @@ import sys
 SRC_ROOT = os.path.join("app", "src", "main", "java")
 BASELINE_PATH = os.path.join("scripts", "hardcoded_zh_baseline.json")
 EXCEPTIONS_PATH = os.path.join("scripts", "hardcoded_zh_exceptions.json")
-GATED_PREFIX = os.path.join("app", "src", "main", "java", "app", "androidrik", "rikkahub",
-                            "ui", "pages", "setting") + os.sep
+_PKG_UI = os.path.join("app", "src", "main", "java", "app", "androidrik", "rikkahub", "ui")
+GATED_PREFIXES = (
+    os.path.join(_PKG_UI, "pages", "setting") + os.sep,
+    os.path.join(_PKG_UI, "pages", "assistant", "detail") + os.sep,
+    os.path.join(_PKG_UI, "components", "ui") + os.sep,
+)
+GATED_DISPLAY = ", ".join(
+    prefix.replace("\\", "/").split("rikkahub/", 1)[-1].rstrip("/") for prefix in GATED_PREFIXES
+)
 
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 STRING_RE = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
@@ -157,7 +167,10 @@ def main(argv: list[str]) -> int:
             baseline = {}
 
     exempt = load_exceptions(root)
-    gated = {k: v for k, v in counts.items() if k.startswith(GATED_PREFIX) and k not in exempt}
+    gated = {
+        k: v for k, v in counts.items()
+        if any(k.startswith(p) for p in GATED_PREFIXES) and k not in exempt
+    }
     regressions = []
     for path, n in sorted(gated.items()):
         allowed = baseline.get(path, 0)
@@ -188,14 +201,14 @@ def main(argv: list[str]) -> int:
         print("硬编码中文（生产 Kotlin 字面量）Top 文件：")
         for path, n in sorted(counts.items(), key=lambda kv: -kv[1])[:30]:
             print(f"  {n:4d}  {path}")
-        print(f"\n合计 {total} 处 / {len(counts)} 文件；门禁目录（ui/pages/setting）{sum(gated.values())} 处"
+        print(f"\n合计 {total} 处 / {len(counts)} 文件；门禁目录（{GATED_DISPLAY}）{sum(gated.values())} 处"
               f"（豁免 {len(exempt)} 个数据型文件）")
         if regressions:
             print("\n[门禁] 新增硬编码（超过基线）：")
             for path, allowed, n in regressions:
                 print(f"  {path}: {allowed} → {n}")
         else:
-            print("[门禁] ui/pages/setting 无新增")
+            print(f"[门禁] {GATED_DISPLAY} 无新增")
 
     if strict and regressions:
         return 1
