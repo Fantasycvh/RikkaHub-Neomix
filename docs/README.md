@@ -112,7 +112,7 @@
 | [`deepseek-endpoint-notes-2026-10-28.md`](deepseek-endpoint-notes-2026-10-28.md) | DeepSeek 端点行为实测记录（证据时效留档） |
 | [`references/chat-generation-pipeline.md`](references/chat-generation-pipeline.md) | 上游：对话生成管线说明 |
 | [`references/other projects/`](references/other%20projects/) | 同类应用评估**原文**（按应用一文件）：rikkahub-agent / SoLab / Yuihub / SillyTavern / senera / 华灯 / agentd / bigeye / billion-context / archify / NMoi-Agent / BiliPai / Miffan / dsh-Go / OpenHands / Cuplivo+Kelivo / L3Hub / Eta；索引入口见 `peer-apps-benchmark.md` |
-| [`releases/`](releases/) | **发布说明存档**（按 tag 存 release 正文原文；`1.0.28-beta.7` 起带 arm64-v8a APK，含 SHA-256 与签名指纹；最新见 [`1.0.28-beta.27.md`](releases/1.0.28-beta.27.md)，索引见 [`releases/README.md`](releases/README.md)） |
+| [`releases/`](releases/) | **发布说明存档**（按 tag 存 release 正文原文；`1.0.28-beta.7` 起带 arm64-v8a APK，含 SHA-256 与签名指纹；顶层只留最新一版存档，历史存档在 [`releases/legacy/`](releases/legacy/)，索引见 [`releases/README.md`](releases/README.md)） |
 | [`design/verification/`](design/verification/) | **实施 / 真机验收记录**（47 篇，按 `主题-日期.md` 命名；设计稿状态行里的「验证」多指向此目录，含群聊 G01–G07、外置语言包、16 KB 对齐、会话拓扑等 2026-12 记录）。其中 [`longfile-audit-2026-12-05.md`](design/verification/longfile-audit-2026-12-05.md) 是**周度超长文件盘点**的首份基线（脚本 `scripts/audit_longfile.py`） |
 | `icon.png` / `img/` / `sponsors/` / `donate.png` | 上游：README 用图与赞助素材 |
 

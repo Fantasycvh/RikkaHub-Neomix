@@ -35,6 +35,6 @@ adb shell am instrument -w -e class app.androidrik.rikkahub.data.cards.CardBacku
 
 ## 本地 Release
 
-使用 `:app:assembleRelease --offline --max-workers=2` 构建完整应用，未调整版本号或发布。arm64 APK 为 31,792,773 B（30.32 MiB），SHA-256 为 `01b2c2acfef6c53b280b782fba247a832f1de0202bca8c3b54d82b2043129751`。相较 [beta.30 登记资产](../../releases/1.0.28-beta.30.md) 的 78,988,223 B 下降约 59.75%，主要来自此前 T1 移除的 TeX/ICU 资源及库，不能将差值归因于本轮修复。
+使用 `:app:assembleRelease --offline --max-workers=2` 构建完整应用，未调整版本号或发布。arm64 APK 为 31,792,773 B（30.32 MiB），SHA-256 为 `01b2c2acfef6c53b280b782fba247a832f1de0202bca8c3b54d82b2043129751`。相较 [beta.30 登记资产](../../releases/legacy/1.0.28-beta.30.md) 的 78,988,223 B 下降约 59.75%，主要来自此前 T1 移除的 TeX/ICU 资源及库，不能将差值归因于本轮修复。
 
 arm64 包内 DEX、原生库、Web 静态文件分别占 12,241,898、7,490,398、3,236,698 B。未发现压缩后大于 50 KiB 且内容相同的重复条目。arm64 的 apksigner 验签、R8 必需类检查（609 项）、DEX 方法大小检查均通过。arm64、x86_64 及 universal 三个 APK 的 16 KB 原生库检查均通过。本轮未把正式包安装到日常使用环境。

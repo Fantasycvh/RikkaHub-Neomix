@@ -22,8 +22,8 @@
 原 TikZ 时代的 `libtex_poc`（Tectonic）、`libpdf2svg_bridge` 及 `libicuuc78`/`libicudata78` 已随 T1 从仓库与 APK 中删除，本地可视化改走纯本地 HTML/SVG 卡片与随包绘图库（见[本项目定制功能](../features/customizations.md)）。
 
 打包体积（`assembleRelease` 后的实际 APK，arm64-v8a）：
-- beta.7 为 **59.7 MiB**；移除 TikZ 原生链之前的 beta.30 为 **75.3 MiB**（78,988,223 B，见[发布说明](../releases/1.0.28-beta.30.md)）。
-- **beta.31**（移除 TikZ 原生链后）为 **30.6 MiB**（32,083,747 B，较 beta.30 大幅缩小，见[发布说明](../releases/1.0.28-beta.31.md)）。
+- beta.7 为 **59.7 MiB**；移除 TikZ 原生链之前的 beta.30 为 **75.3 MiB**（78,988,223 B，见[发布说明](../releases/legacy/1.0.28-beta.30.md)）。
+- **beta.31**（移除 TikZ 原生链后）为 **30.6 MiB**（32,083,747 B，较 beta.30 大幅缩小，见[发布说明](../releases/legacy/1.0.28-beta.31.md)）。
 - 另：`libquickjs-android-wrapper.so` 来自 JS 插件沙箱的 Maven 依赖 `wang.harlon.quickjs`（`wrapper-android` 3.2.3），不属签入库。
 
 注意事项：
