@@ -130,6 +130,31 @@ class DocsStatusAuditTest(unittest.TestCase):
         self.doc("[x](missing.md)")
         self.assertEqual(audit.main(["audit_docs_status.py", str(self.root)]), 0)
 
+    def run_main(self, argv):
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return audit.main(["audit_docs_status.py", str(self.root)] + argv)
+
+    def test_strict_returns_one_on_line_overflow_only(self):
+        self.code(10)
+        self.doc("见 `app/src/main/java/Fixture.kt:9999`。")
+        self.assertEqual(self.kinds(), [("N", "app/src/main/java/Fixture.kt:9999")])
+        self.assertEqual(self.run_main(["--strict"]), 1)
+        self.assertEqual(self.run_main([]), 0)
+
+    def test_strict_ignores_dead_path_only(self):
+        self.doc("见 `app/src/main/java/Missing.kt`。")
+        self.assertEqual([k for k, _ in self.kinds()], ["P"])
+        self.assertEqual(self.run_main(["--strict"]), 0)
+
+    def test_strict_returns_zero_when_clean(self):
+        self.code(10)
+        self.doc("见 `app/src/main/java/Fixture.kt:5` 与 [ok](other.md)。")
+        self.doc("ok", "docs/other.md")
+        self.assertEqual(self.kinds(), [])
+        self.assertEqual(self.run_main(["--strict"]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

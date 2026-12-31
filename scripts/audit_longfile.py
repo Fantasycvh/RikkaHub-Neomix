@@ -15,6 +15,9 @@
   python scripts/audit_longfile.py F:/path/to/repo --format md
   python scripts/audit_longfile.py --threshold 600 --include-tests
   python scripts/audit_longfile.py --fail-on-new       # CI 棘轮：出现未裁决项即 exit 1
+  python scripts/audit_longfile.py --write-baseline scripts/longfile_baseline.json
+  python scripts/audit_longfile.py --fail-on-new --baseline scripts/longfile_baseline.json
+                                                       # 基线棘轮：只卡新增 pending，fail-closed
 
 裁决台账 scripts/longfile_decisions.json：
   {
@@ -30,6 +33,7 @@ import os
 import sys
 
 DEFAULT_THRESHOLD = 800
+BASELINE_VERSION = 1
 DEFAULT_EXTS = (".kt", ".kts", ".java", ".ts", ".tsx", ".js", ".py")
 # 构建产物 / 依赖缓存 / 编辑器与工具目录：永远不进盘点
 SKIP_DIRS = {
@@ -192,12 +196,52 @@ def render_text(hits, threshold):
     return "\n".join(out)
 
 
+def build_baseline_payload(hits, threshold):
+    """生成棘轮基线 JSON 对象（pending 排序；不读写裁决台账）。"""
+    return {
+        "version": BASELINE_VERSION,
+        "threshold": threshold,
+        "pending": sorted(hit.path for hit in hits if hit.pending),
+    }
+
+
+def load_baseline_pending(path, threshold):
+    """严格读取基线文件，返回 (pending 集合, 错误说明)；错误说明非 None 即 fail-closed。"""
+    if not os.path.isfile(path):
+        return None, f"基线文件不存在：{path}"
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as exc:
+        return None, f"基线文件无法解析为 JSON：{path}（{exc}）"
+    if not isinstance(data, dict):
+        return None, f"基线文件顶层必须是 JSON 对象：{path}"
+    version = data.get("version")
+    if isinstance(version, bool) or version != BASELINE_VERSION:
+        return None, f"基线文件 version 必须为 {BASELINE_VERSION}，实际为 {version!r}"
+    pending = data.get("pending")
+    if not isinstance(pending, list) or not all(isinstance(item, str) for item in pending):
+        return None, "基线文件 pending 必须是字符串数组"
+    baseline_threshold = data.get("threshold")
+    if isinstance(baseline_threshold, bool) or baseline_threshold != threshold:
+        return None, (
+            f"基线文件 threshold 与实际生效阈值不一致：基线 {baseline_threshold!r}，当前 {threshold}"
+        )
+    return set(pending), None
+
+
 def main(argv):
     # 手写解析：避免为一个只读盘点脚本引入 argparse 的 help/exit 行为差异，
     # 但要正确消费 `--opt value` 的值，别把它当成仓库根路径。
     positional, flags = [], set()
     threshold, fmt = DEFAULT_THRESHOLD, "text"
-    value_opts = {"--threshold": "threshold", "--format": "format"}
+    baseline_path, write_baseline_path = None, None
+    value_opts = {
+        "--threshold": "threshold",
+        "--format": "format",
+        "--baseline": "baseline",
+        "--write-baseline": "write_baseline",
+    }
     tokens = argv[1:]
     index = 0
     while index < len(tokens):
@@ -210,15 +254,37 @@ def main(argv):
                 else:
                     index += 1
                     value = tokens[index] if index < len(tokens) else ""
-                if value_opts[name] == "threshold":
+                field = value_opts[name]
+                if field == "threshold":
                     threshold = int(value)
-                else:
+                elif field == "format":
                     fmt = value
+                elif field == "baseline":
+                    if not value:
+                        print("--baseline 需要一个基线文件路径", file=sys.stderr)
+                        return 2
+                    baseline_path = value
+                else:
+                    if not value:
+                        print("--write-baseline 需要一个输出文件路径", file=sys.stderr)
+                        return 2
+                    write_baseline_path = value
             else:
                 flags.add(name)
         else:
             positional.append(token)
         index += 1
+
+    fail_on_new = "--fail-on-new" in flags
+    if write_baseline_path is not None and fail_on_new:
+        print("--write-baseline 不能与 --fail-on-new 同时使用", file=sys.stderr)
+        return 2
+    if write_baseline_path is not None and baseline_path is not None:
+        print("--write-baseline 不能与 --baseline 同时使用", file=sys.stderr)
+        return 2
+    if baseline_path is not None and not fail_on_new:
+        print("--baseline 必须与 --fail-on-new 同时使用（否则不会生效）", file=sys.stderr)
+        return 2
 
     root = os.path.abspath(
         positional[0] if positional
@@ -260,9 +326,35 @@ def main(argv):
         f"kept={len(hits) - len(pending)}",
         file=sys.stderr,
     )
-    if "--fail-on-new" in flags and pending:
-        print("出现未裁决的超长文件：先人工裁决（拆/不拆 + 理由）再改台账。", file=sys.stderr)
-        return 1
+    if write_baseline_path is not None:
+        baseline_payload = build_baseline_payload(hits, threshold)
+        try:
+            with open(write_baseline_path, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(baseline_payload, ensure_ascii=False, indent=2) + "\n")
+        except OSError as exc:
+            print(f"无法写入基线文件：{write_baseline_path}（{exc}）", file=sys.stderr)
+            return 1
+        print(
+            f"已写入 longfile 基线：{write_baseline_path}（pending={len(baseline_payload['pending'])}）",
+            file=sys.stderr,
+        )
+        return 0
+    if fail_on_new:
+        if baseline_path is not None:
+            baseline_pending, error = load_baseline_pending(baseline_path, threshold)
+            if error is not None:
+                print(f"longfile 基线校验失败：{error}", file=sys.stderr)
+                return 1
+            added = sorted({h.path for h in pending} - baseline_pending)
+            if added:
+                print("出现新增未裁决的超长文件（相对基线）：", file=sys.stderr)
+                for path in added:
+                    print(f"  + {path}", file=sys.stderr)
+                return 1
+            return 0
+        if pending:
+            print("出现未裁决的超长文件：先人工裁决（拆/不拆 + 理由）再改台账。", file=sys.stderr)
+            return 1
     return 0
 
 

@@ -136,6 +136,102 @@ class LongFileAuditTest(unittest.TestCase):
                            "--fail-on-new"])
         self.assertEqual(code, 0)
 
+    # ---- 基线棘轮（--baseline / --write-baseline） ----
+    def write_baseline(self, pending, version=1, threshold=50, name="baseline.json"):
+        path = self.root / name
+        path.write_text(
+            json.dumps({"version": version, "threshold": threshold, "pending": pending},
+                       ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return path
+
+    def run_main(self, argv):
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return audit.main(["audit_longfile.py", str(self.root)] + argv)
+
+    def test_baseline_passes_when_pending_is_subset_of_baseline(self):
+        self.source_file(200, "app/src/main/java/Pending.kt")
+        baseline = self.write_baseline(["app/src/main/java/Pending.kt", "app/src/main/java/Gone.kt"])
+        self.assertEqual(self.run_main(["--threshold", "50", "--fail-on-new", "--baseline", str(baseline)]), 0)
+
+    def test_baseline_fails_when_a_new_pending_appears(self):
+        self.source_file(200, "app/src/main/java/Pending.kt")
+        self.source_file(200, "app/src/main/java/NewPending.kt")
+        baseline = self.write_baseline(["app/src/main/java/Pending.kt"])
+        self.assertEqual(self.run_main(["--threshold", "50", "--fail-on-new", "--baseline", str(baseline)]), 1)
+
+    def test_fail_on_new_without_baseline_still_requires_zero_pending(self):
+        self.source_file(200, "app/src/main/java/Pending.kt")
+        self.assertEqual(self.run_main(["--threshold", "50", "--fail-on-new"]), 1)
+
+    def test_baseline_fails_closed_when_missing_or_invalid(self):
+        self.source_file(200, "app/src/main/java/Pending.kt")
+        missing = self.root / "missing-baseline.json"
+        self.assertEqual(self.run_main(["--threshold", "50", "--fail-on-new", "--baseline", str(missing)]), 1)
+
+        bad_version = self.write_baseline(["app/src/main/java/Pending.kt"], version=2, name="v2.json")
+        self.assertEqual(self.run_main(["--threshold", "50", "--fail-on-new", "--baseline", str(bad_version)]), 1)
+
+        bad_threshold = self.write_baseline(["app/src/main/java/Pending.kt"], threshold=999, name="t.json")
+        self.assertEqual(self.run_main(["--threshold", "50", "--fail-on-new", "--baseline", str(bad_threshold)]), 1)
+
+        not_json = self.root / "broken.json"
+        not_json.write_text("{not json", encoding="utf-8")
+        self.assertEqual(self.run_main(["--threshold", "50", "--fail-on-new", "--baseline", str(not_json)]), 1)
+
+        wrong_shape = self.root / "shape.json"
+        wrong_shape.write_text(json.dumps({"version": 1, "threshold": 50, "pending": "x"}), encoding="utf-8")
+        self.assertEqual(self.run_main(["--threshold", "50", "--fail-on-new", "--baseline", str(wrong_shape)]), 1)
+
+    def test_write_baseline_succeeds_with_pending_and_keeps_decisions_untouched(self):
+        self.source_file(200, "app/src/main/java/PendingB.kt")
+        self.source_file(200, "app/src/main/java/PendingA.kt")
+        self.source_file(200, "app/src/main/java/Kept.kt")
+        self.write_decisions(
+            verdicts={"app/src/main/java/Kept.kt": {"verdict": "keep", "reason": "理由"}}
+        )
+        decisions_path = self.root / "scripts" / "longfile_decisions.json"
+        decisions_before = decisions_path.read_bytes()
+        out = self.root / "scripts" / "baseline.json"
+
+        code = self.run_main(["--threshold", "50", "--write-baseline", str(out)])
+        self.assertEqual(code, 0)
+        data = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(data["version"], 1)
+        self.assertEqual(data["threshold"], 50)
+        self.assertEqual(
+            data["pending"],
+            ["app/src/main/java/PendingA.kt", "app/src/main/java/PendingB.kt"],
+        )
+        self.assertTrue(out.read_text(encoding="utf-8").endswith("\n"))
+        self.assertEqual(decisions_path.read_bytes(), decisions_before)
+        # 写出的基线可直接用于棘轮并放行
+        self.assertEqual(
+            self.run_main(["--threshold", "50", "--fail-on-new", "--baseline", str(out)]),
+            0,
+        )
+
+    def test_invalid_option_combinations_return_exit_two(self):
+        self.source_file(200, "app/src/main/java/Pending.kt")
+        baseline = self.write_baseline(["app/src/main/java/Pending.kt"])
+        out = self.root / "out.json"
+        self.assertEqual(
+            self.run_main(["--threshold", "50", "--write-baseline", str(out), "--fail-on-new"]),
+            2,
+        )
+        self.assertEqual(
+            self.run_main(["--threshold", "50", "--write-baseline", str(out), "--baseline", str(baseline)]),
+            2,
+        )
+        self.assertEqual(
+            self.run_main(["--threshold", "50", "--baseline", str(baseline)]),
+            2,
+        )
+        self.assertFalse(out.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

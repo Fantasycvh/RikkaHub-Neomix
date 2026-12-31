@@ -18,7 +18,8 @@
 用法：
   python scripts/audit_docs_status.py [repo-root] [--format text|md|json] [--strict]
 
-`--strict`：出现 L 类即 exit 1（供 CI 用）；默认永远 exit 0，只做周报。
+`--strict`：出现 L 或 N 类即 exit 1（AGENTS 契约要求 L、N 为 0）；P 仅报告供人工 triage。
+默认永远 exit 0，只做周报。
 """
 import fnmatch
 import json
@@ -233,7 +234,7 @@ def main(argv):
     print(render(findings, root, fmt))
     counts = {kind: sum(1 for f in findings if f.kind == kind) for kind in ("L", "P", "N")}
     print(f"DOCS L={counts['L']} P={counts['P']} N={counts['N']}", file=sys.stderr)
-    if "--strict" in flags and counts["L"]:
+    if "--strict" in flags and (counts["L"] or counts["N"]):
         return 1
     return 0
 
