@@ -2304,6 +2304,9 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="tool_ui_file">文件</string>
   <string name="workspace_page_name_duplicate">名称已存在</string>
   <string name="setting_mcp_page_name_invalid">名称不能为空</string>
+  <string name="setting_mcp_page_timeout">工具调用超时（秒）</string>
+  <string name="setting_mcp_page_timeout_desc">单次 MCP 工具调用允许的最长等待时间；外层兜底超时会在此基础上额外增加 60 秒。</string>
+  <string name="setting_mcp_page_timeout_range">允许范围：%1$d–%2$d 秒（默认 120 秒）</string>
   <string name="log_page_record_requests">记录请求</string>
   <string name="log_page_record_requests_desc">捕获请求标头、正文和响应元数据</string>
   <string name="log_page_write_to_file">导出到文件</string>

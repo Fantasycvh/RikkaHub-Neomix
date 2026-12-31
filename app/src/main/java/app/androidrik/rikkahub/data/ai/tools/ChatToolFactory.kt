@@ -22,9 +22,11 @@ import app.androidrik.mediagen.model.MediaGenerationRequest
 import app.androidrik.rikkahub.data.ai.GoalRunController
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.ai.SharedMemorySession
+import app.androidrik.rikkahub.data.ai.mcp.DEFAULT_MCP_TOOL_EXECUTION_TIMEOUT_MILLIS
 import app.androidrik.rikkahub.data.ai.mcp.McpManager
 import app.androidrik.rikkahub.data.ai.mcp.McpNameSanitizer
 import app.androidrik.rikkahub.data.ai.mcp.formatMcpServerInstructionsPrompt
+import app.androidrik.rikkahub.data.ai.mcp.toolExecutionTimeoutMillis
 import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
 import app.androidrik.rikkahub.data.ai.tools.local.LocalTools
 import app.androidrik.rikkahub.data.ai.resolveVisualCardGuidance
@@ -591,9 +593,7 @@ class ChatToolFactory(
         // provider schema，由 `get_tool_map` + `mcp_tool_call` 两个元工具替代——
         // provider schema 恒定（缓存断点不动），token 成本从 33K 级降到 O(小工具数)。
         // 开关关 / 无折叠档时零行为变化（全部原生）。
-        // MCP 工具的外层上限给得比默认宽：MCP 服务端可能是 LLM 驱动的重型服务（检索/分析），
-        // 60s 会误杀正常工作。它防的是「服务端不响应时无限悬挂」。
-        val mcpTimeoutMillis = 180_000L
+        // MCP 工具的外层上限比 MCP 请求超时宽 60s（默认 120s + 60s = 180s），按各服务器 timeoutSeconds 配置。
         val usedToolNames = mutableSetOf<String>()
         val providerTypeForMcp = model.findProvider(settings.providers, checkOverwrite = false)
         val effectiveProvider = model.findProvider(settings.providers)
@@ -614,6 +614,8 @@ class ChatToolFactory(
             val serverInstructions = mcpManager.getServerInstructions(serverId)
                 ?: settings.mcpServers.find { it.id == serverId }?.commonOptions?.instructions
             val instructionsPrompt = formatMcpServerInstructionsPrompt(serverName, serverInstructions)
+            val outerTimeoutMillis = settings.mcpServers.find { it.id == serverId }
+                ?.commonOptions?.toolExecutionTimeoutMillis() ?: DEFAULT_MCP_TOOL_EXECUTION_TIMEOUT_MILLIS
             val nativeTool = Tool(
                 name = functionName,
                 description = tool.description ?: "",
@@ -624,7 +626,7 @@ class ChatToolFactory(
                     { _, _ -> instructionsPrompt }
                 },
                 needsApproval = { tool.needsApproval },
-                executionTimeoutMillis = mcpTimeoutMillis,
+                executionTimeoutMillis = outerTimeoutMillis,
                 execute = { mcpManager.callTool(serverId, tool.name, it.jsonObject) },
             )
             McpToolEntry(
@@ -710,7 +712,10 @@ class ChatToolFactory(
                                 required = listOf("name", "arguments"),
                             )
                         },
-                        executionTimeoutMillis = mcpTimeoutMillis,
+                        executionTimeoutMillis = collapsed.maxOfOrNull { entry ->
+                            settings.mcpServers.find { it.id.toString() == entry.serverId }
+                                ?.commonOptions?.toolExecutionTimeoutMillis() ?: DEFAULT_MCP_TOOL_EXECUTION_TIMEOUT_MILLIS
+                        } ?: DEFAULT_MCP_TOOL_EXECUTION_TIMEOUT_MILLIS,
                         // 审批跟随被调用的底层工具（折叠不能变成审批绕行）
                         needsApproval = { args ->
                             resolveCollapsedEntry(collapsed, args.getStringContent("name").orEmpty())

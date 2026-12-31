@@ -16,7 +16,24 @@ data class McpCommonOptions(
     val clientCertificate: McpClientCertificate = McpClientCertificate(),
     /** 服务端在 MCP initialize 握手中返回的 instructions（可选），用于向模型传达工具使用指导。 */
     val instructions: String? = null,
+    /** 单次工具调用的 MCP 请求超时（秒，10–3600），默认 120 秒（上游 #2519）。 */
+    val timeoutSeconds: Int = DEFAULT_MCP_TIMEOUT_SECONDS,
 )
+
+const val DEFAULT_MCP_TIMEOUT_SECONDS: Int = 120
+const val MIN_MCP_TIMEOUT_SECONDS: Int = 10
+const val MAX_MCP_TIMEOUT_SECONDS: Int = 3600
+
+/** 外层工具兜底超时比 MCP 请求超时多留的余量（毫秒），确保 SDK 超时先于外层取消触发。 */
+const val MCP_OUTER_TIMEOUT_GRACE_MILLIS: Long = 60_000L
+const val DEFAULT_MCP_TOOL_EXECUTION_TIMEOUT_MILLIS: Long =
+    DEFAULT_MCP_TIMEOUT_SECONDS * 1_000L + MCP_OUTER_TIMEOUT_GRACE_MILLIS
+
+fun McpCommonOptions.effectiveTimeoutSeconds(): Int =
+    timeoutSeconds.coerceIn(MIN_MCP_TIMEOUT_SECONDS, MAX_MCP_TIMEOUT_SECONDS)
+
+fun McpCommonOptions.toolExecutionTimeoutMillis(): Long =
+    effectiveTimeoutSeconds() * 1_000L + MCP_OUTER_TIMEOUT_GRACE_MILLIS
 
 /**
  * MCP 客户端证书（mTLS 双向认证，上游 #1687）。
@@ -153,6 +170,7 @@ internal fun McpServerConfig.withBasicSettings(
                 headers = if (keep) draft.commonOptions.headers else emptyList(),
                 clientCertificate = if (keep) draft.commonOptions.clientCertificate else McpClientCertificate(),
                 oauth = commonOptions.oauth.takeIf { sameUrl },
+                timeoutSeconds = draft.commonOptions.timeoutSeconds,
             ),
         )
     }
@@ -175,6 +193,7 @@ internal fun McpServerConfig.withBasicSettings(
             },
             clientCertificate = draft.commonOptions.clientCertificate,
             oauth = commonOptions.oauth,
+            timeoutSeconds = draft.commonOptions.timeoutSeconds,
         )
     )
 }

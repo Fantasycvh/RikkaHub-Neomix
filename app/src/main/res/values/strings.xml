@@ -2257,6 +2257,9 @@
   <string name="tool_ui_file">file</string>
   <string name="workspace_page_name_duplicate">Name already exists</string>
   <string name="setting_mcp_page_name_invalid">Name cannot be empty</string>
+  <string name="setting_mcp_page_timeout">Tool call timeout (seconds)</string>
+  <string name="setting_mcp_page_timeout_desc">Maximum time to wait for a single MCP tool call. The outer safety timeout adds 60 seconds on top.</string>
+  <string name="setting_mcp_page_timeout_range">Allowed range: %1$d–%2$d seconds (default 120)</string>
   <string name="log_page_record_requests">Record requests</string>
   <string name="log_page_record_requests_desc">Capture request headers, bodies, and response metadata</string>
   <string name="log_page_write_to_file">Export to file</string>

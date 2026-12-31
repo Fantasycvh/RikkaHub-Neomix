@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import app.androidrik.rikkahub.ui.components.ui.AppButton as Button
 import androidx.compose.material3.HorizontalDivider
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -44,6 +46,8 @@ import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.View
 import me.rerere.hugeicons.stroke.ViewOff
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.ai.mcp.MAX_MCP_TIMEOUT_SECONDS
+import app.androidrik.rikkahub.data.ai.mcp.MIN_MCP_TIMEOUT_SECONDS
 import app.androidrik.rikkahub.data.ai.mcp.McpServerConfig
 import app.androidrik.rikkahub.ui.components.ui.FormItem
 import app.androidrik.rikkahub.ui.components.ui.Switch
@@ -230,6 +234,47 @@ internal fun McpCommonOptionsConfigure(
                             is McpServerConfig.SseTransportServer -> stringResource(R.string.setting_mcp_page_sse_url_placeholder)
                             is McpServerConfig.StreamableHTTPServer -> stringResource(R.string.setting_mcp_page_streamable_http_url_placeholder)
                         }
+                    )
+                }
+            )
+        }
+
+        HorizontalDivider()
+
+        // 工具调用超时（上游 #2519）
+        FormItem(
+            label = { Text(stringResource(R.string.setting_mcp_page_timeout)) },
+            description = { Text(stringResource(R.string.setting_mcp_page_timeout_desc)) }
+        ) {
+            var timeoutText by remember(config.id) {
+                mutableStateOf(config.commonOptions.timeoutSeconds.toString())
+            }
+            val parsedTimeout = timeoutText.toIntOrNull()
+            val timeoutInvalid = parsedTimeout == null ||
+                parsedTimeout !in MIN_MCP_TIMEOUT_SECONDS..MAX_MCP_TIMEOUT_SECONDS
+            OutlinedTextField(
+                value = timeoutText,
+                onValueChange = { input ->
+                    if (input.length <= 4 && input.all { it.isDigit() }) {
+                        timeoutText = input
+                        val seconds = input.toIntOrNull()
+                        if (seconds != null && seconds in MIN_MCP_TIMEOUT_SECONDS..MAX_MCP_TIMEOUT_SECONDS) {
+                            update(config.clone(commonOptions = config.commonOptions.copy(timeoutSeconds = seconds)))
+                        }
+                    }
+                },
+                label = { Text(stringResource(R.string.setting_mcp_page_timeout)) },
+                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                isError = timeoutInvalid,
+                supportingText = {
+                    Text(
+                        stringResource(
+                            R.string.setting_mcp_page_timeout_range,
+                            MIN_MCP_TIMEOUT_SECONDS,
+                            MAX_MCP_TIMEOUT_SECONDS,
+                        )
                     )
                 }
             )

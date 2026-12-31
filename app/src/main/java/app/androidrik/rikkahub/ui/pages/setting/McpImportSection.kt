@@ -25,10 +25,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.ai.mcp.DEFAULT_MCP_TIMEOUT_SECONDS
+import app.androidrik.rikkahub.data.ai.mcp.MAX_MCP_TIMEOUT_SECONDS
+import app.androidrik.rikkahub.data.ai.mcp.MIN_MCP_TIMEOUT_SECONDS
 import app.androidrik.rikkahub.data.ai.mcp.McpCommonOptions
 import app.androidrik.rikkahub.data.ai.mcp.McpServerConfig
 
@@ -42,7 +47,10 @@ internal fun parseMcpServersFromJson(json: String): List<McpServerConfig> {
         val headers = obj["headers"]?.jsonObject?.entries?.map { (k, v) ->
             k to (v.jsonPrimitive.contentOrNull ?: "")
         } ?: emptyList()
-        val commonOptions = McpCommonOptions(name = name, headers = headers)
+        val timeoutSeconds = (obj["timeoutSeconds"] as? JsonPrimitive)?.intOrNull
+            ?.coerceIn(MIN_MCP_TIMEOUT_SECONDS, MAX_MCP_TIMEOUT_SECONDS)
+            ?: DEFAULT_MCP_TIMEOUT_SECONDS
+        val commonOptions = McpCommonOptions(name = name, headers = headers, timeoutSeconds = timeoutSeconds)
         when (type) {
             "sse" -> McpServerConfig.SseTransportServer(commonOptions = commonOptions, url = url)
             else -> McpServerConfig.StreamableHTTPServer(commonOptions = commonOptions, url = url)

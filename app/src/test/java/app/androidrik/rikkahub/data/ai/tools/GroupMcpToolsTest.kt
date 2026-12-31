@@ -45,6 +45,13 @@ class GroupMcpToolsTest {
         assertEquals(listOf(UIMessagePart.Text("public result")), tool.execute(args)); assertEquals(1, calls)
     }
 
+    @Test fun customServerTimeoutConfiguresGroupToolOuterBudget() {
+        val custom = server.copy(commonOptions = server.commonOptions.copy(timeoutSeconds = 300))
+        val tool = createGroupToolSegments(settings.copy(mcpServers = listOf(custom)), context, access, mcpCall = invoke)
+            .flatMap { it.tools }.single()
+        assertEquals(360_000L, tool.executionTimeoutMillis)
+    }
+
     @Test fun queuedToolRejectsLiveGroupOrMemberRevocationAndForeignConversation() = runBlocking {
         val tool = assembled(); val original = c
         c = c.copy(upstreamConfig = c.upstreamConfig!!.copy(groupChat = group.copy(mcpGrants = emptySet())))

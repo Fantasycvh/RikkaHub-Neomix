@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.data.ai.tools
 
 import app.androidrik.ai.core.Tool
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.rikkahub.data.ai.mcp.toolExecutionTimeoutMillis
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.model.*
 import kotlinx.serialization.json.JsonObject
@@ -23,7 +24,8 @@ internal fun createGroupMcpSegments(settings: Settings, context: GroupChatContex
             Tool(name = grant.functionName(), description = "MCP · ${server.commonOptions.name} · ${definition.name}\n" +
                 "Only for this group and this speaker; every call requires user approval.\n${definition.description.orEmpty()}",
                 parameters = { definition.inputSchema }, needsApproval = { true },
-                concurrentSafe = false, resourceAccess = null, executionTimeoutMillis = 180_000L,
+                concurrentSafe = false, resourceAccess = null,
+                executionTimeoutMillis = server.commonOptions.toolExecutionTimeoutMillis(),
                 execute = { arguments ->
                     authorize()
                     requireNotNull(call) { "MCP 只能在绑定群聊中执行" }(grant, arguments.jsonObject, authorize)

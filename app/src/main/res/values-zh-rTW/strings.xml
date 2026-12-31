@@ -2267,6 +2267,9 @@
   <string name="backup_page_s3_path_style_desc">使用 endpoint/bucket/object。關閉後使用 bucket.endpoint/object。</string>
   <string name="workspace_page_name_duplicate">名稱已存在</string>
   <string name="setting_mcp_page_name_invalid">名稱不能為空</string>
+  <string name="setting_mcp_page_timeout">工具呼叫超時（秒）</string>
+  <string name="setting_mcp_page_timeout_desc">單次 MCP 工具呼叫允許的最長等待時間；外層保底超時會在此基礎上額外增加 60 秒。</string>
+  <string name="setting_mcp_page_timeout_range">允許範圍：%1$d–%2$d 秒（預設 120 秒）</string>
   <string name="setting_asr_configure_base_url">Base URL</string>
   <string name="setting_asr_configure_sample_rate">取樣率</string>
   <string name="setting_asr_configure_segment_duration">分段時長</string>
