@@ -531,6 +531,19 @@ internal suspend fun Call.await(): Response {
             }
 
             override fun onResponse(call: Call, response: Response) {
+                if (!continuation.isActive) {
+                    response.closeQuietly()
+                    return
+                }
+                // 搜索接口都读取完整正文。收到响应头就恢复协程会提前解绑 cancel，
+                // 让后续 body.string() 在慢响应上阻塞。直接填充原有 Okio 缓冲区，不复制正文。
+                try {
+                    response.body.source().request(Long.MAX_VALUE)
+                } catch (e: Exception) {
+                    response.closeQuietly()
+                    onFailure(call, e as? IOException ?: IOException("Failed to read search response", e))
+                    return
+                }
                 continuation.resume(response) { cause, _, _ ->
                     response.closeQuietly()
                 }

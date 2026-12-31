@@ -2,6 +2,8 @@ package app.androidrik.search
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -13,6 +15,12 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -60,6 +68,40 @@ class SearchCallAwaitCancellationTest {
         withTimeout(2_000) { job.join() }
         assertTrue(job.isCancelled)
         assertTrue(call.isCanceled())
+    }
+
+    @Test
+    fun `cancellation after headers still cancels call and closes stalled body`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val closed = CompletableDeferred<Unit>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val source = object : ForwardingSource(Buffer().writeUtf8("pong")) {
+                override fun read(sink: Buffer, byteCount: Long): Long {
+                    started.complete(Unit)
+                    check(release.await(5, TimeUnit.SECONDS))
+                    return super.read(sink, byteCount)
+                }
+
+                override fun close() {
+                    super.close()
+                    closed.complete(Unit)
+                }
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(source.buffer().asResponseBody()).build()
+        }.build()
+        val call = client.newCall(request)
+        val job = launch(Dispatchers.IO) { call.await().use { it.body.string() } }
+        try {
+            withTimeout(5_000) { started.await() }
+            job.cancel()
+            assertTrue(call.isCanceled())
+        } finally {
+            release.countDown()
+            job.join()
+        }
+        withTimeout(5_000) { closed.await() }
     }
 
     @Test
