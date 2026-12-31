@@ -1,8 +1,8 @@
 # 设置治理第二轮（Round-B）：持久化残骸清理与工程收口规划
 
 > **日期**：2026-12-31
-> **状态**：**已定稿（逐题协商确认完成），待授权实施**。本轮协商已锁定范围、非目标、迁移路线、拆分单元、门禁语义与真机验收口径（见 §10 决策日志）。
-> **授权边界**：用户已明确授权「协商后定稿并本地提交规划文档」，故本文仅执行本地 `git commit`。**未授权 `git push`、未授权任何文档外部提交/发布，也未授权立即实施代码**。后续分批实施与实施期本地提交须由用户另行明确启动授权。
+> **状态**：**已实施并通过验收（2026-12-31，本地 commit，未 push）**。用户已授权按 RB0–RB11 批次实施并本地分批 commit；`git push` 与任何文档外部提交/发布均未执行。验收报告见 [settings-round-b-acceptance-2026-12-31.md](../verification/settings-round-b-acceptance-2026-12-31.md)，实施验收记录见文末 §11。
+> **授权边界**：规划阶段仅被授权本地提交规划文档；后续实施授权来自用户「按最新提交的规划准备实施」指令，全部实施与收口仍只做本地 `git commit`。
 > **上游与关联**：[AGENTS.md](../../../AGENTS.md) · [IA-RoundA 规划与验收记录](design-settings-ia-round-a-2026-12-31.md) · [设置全局搜索现行设计](../completed/design-settings-search.md) · [会话配置盒方案](design-chat-config-consolidation.md) · [交互卡片方案（T1 §8.4）](design-interactive-cards-and-selection-quote-2026-12-26.md)
 
 ---
@@ -532,3 +532,37 @@ private fun assertIsolatedPackage() {
 | D12 | `AssistantDetailVM.kt` 降到 ≤15 的方式 | 注入 `Context`（构造末尾加参数、`ViewModelModule` 传 `get()`），真实本地化 1 处用户可见任务标题 + 1 处时间校验提示，使计数 **16→14** | 无测试直接构造它，加参数成本仅 1 处 DI；不用「提取重复中文常量」凑计数（那只是降字面量个数而不改善用户可见本地化），也不动 AI prompt 文本与其余存量 `require` 基线 |
 | D13 | Round-A §9.2 真机欠账验收口径 | **隔离包自动化全覆盖**（入口映射/8 组合、群聊弹窗标题、三语刷新、权限两态与生命周期返回刷新、文本框 120ms/字符注入与数字框数字注入）+ **皮肤视觉截图读图核验**（`builtin.default` 与 `builtin.paper` × 深浅色） | 明确区分自动化实测、截图读图核验与映射/生命周期模拟的覆盖粒度；不伪称用户亲手点过，不把 PNG 入库，不碰常规包 |
 | D14 | 授权与交付边界 | 本次仅把定稿规划写入 `docs/design/drafts/design-settings-round-b-2026-12-31.md` 并做一次**本地 `git commit`** | 用户原指令「协商后定稿提交」与「暂不推送」纪律；实施代码与后续分批提交待用户另行明确启动授权 |
+
+---
+
+## 11. 实施与验收记录（2026-12-31，本地 commit，未 push）
+
+> 授权依据：用户在规划定稿提交后指令「按最新提交的规划准备实施」。全部成果只执行本地 `git commit`，**未执行 `git push`**，未做任何文档外部提交或发布；未向任何常规包名安装 APK。完整验收数据与诚实清单见 [Round-B 验收报告](../verification/settings-round-b-acceptance-2026-12-31.md)。
+
+### 11.1 提交链（规划定稿 `188da2c3fc` 之后共 12 个实施/收口提交，全部本地）
+
+| 批次 | 完整哈希 | 类型 | 说明 |
+|---|---|---|---|
+| RB0 | `38320822d01ebb9ffb1b9a353590086d0f5a7b2b` | test | 表征先行：`ModeInjectionLegacyFallbackCharacterizationTest`（6 例）+ `SettingsRoundBPExtractionContractTest`（3 例），零生产源码改动 |
+| RB1 | `c1e1ad37081d9679f785fd52faf02b5244297bf1` | chore(scripts) | `audit_docs_status.py --strict` 卡 L+N；`audit_longfile.py` 新增 `--baseline`/`--write-baseline`；自测 13→19、19→22 |
+| RB2 | `a7824c0c314b308f7fd917bff79f93b0a8aa1fd8` | fix(settings) | 三份 `strings.xml` 新增 20 key；正则导入导出与助手详情提示三语化；`RegexFileOperation` 枚举分支；`AssistantDetailVM` 注入 `Context`，计数 16→14 |
+| RB3 | `8d71a0176cca5459ac2325edb63f1965c4bfd5f9` | chore(scripts) | ZH 门禁扩至 `pages/setting`、`pages/assistant/detail`、`components/ui`；新增 `test_audit_hardcoded_zh.py`（7 例）；基线/豁免零改动 |
+| RB4 | `62fc09f4a1a167bca7d99a759129419b38ef2a47` | feat(settings) | `PreferenceStoreV8Migration`（7→8 原子迁移）；删除 `developerMode` 字段与 `mode_injections` 回退；`RecoverySettings` 临时副本补 V8；新增 `PreferenceStoreV8MigrationTest`（8 例） |
+| RB5 | `4c30b933c8cd17e8225fa1f85b4a20cd400c5fdf` | refactor(settings) | MCP 工具/技能配置 → `McpToolsSection.kt`；宿主 1472→1240 |
+| RB6 | `b1980882c4403d151c1cc2a15acabbb14566fa64` | refactor(settings) | MCP 通用选项 → `McpCommonOptionsSection.kt`；宿主 1240→728 |
+| RB7 | `fad9529aa711e6ad2cc4661b4bb1572b9b5ef18f` | refactor(settings) | MCP 导入解析与弹窗 → `McpImportSection.kt`；宿主 728→634 |
+| RB8 | `35e55f08ac8ee95d10f7873c2e01850140dbc070` | refactor(chat) | `ChatInput` 的 `resolveComposerMaxLines` + `TextInputRow` → `ChatInputTextRow.kt`；宿主 896→620 |
+| RB9 | `82ead26a15635b0a6158a976ac0d0dce3f5e51bc` | refactor(settings) | Typography 字体/字号段 → `TypographyFontSection.kt`；宿主 851→589 |
+| RB10 | `7950c139485f85333f362af9d71189e7e32f6f45` | chore(settings) | 移除 3 条 `split` 台账；生成 `scripts/longfile_baseline.json`（version 1、threshold 800、pending 46）；更新 `AGENTS.md` 命令 |
+| RB11 测试 | `cce06fc326bb5890fc13913bfc2576c1ec6c1fad` | test(settings) | 新增 `SettingsRoundBAcceptanceDeviceTest`（6 例）与 `SettingsRoundBAcceptanceJvmTest`（3 例） |
+| RB11 收口 | 本文件所在提交（`git log -1`） | docs(settings) | 验收报告、本文状态与 §11、IA-RoundA §12 第 4/5 项落地标注；无源码改动 |
+
+### 11.2 验收结论（RB11 收口实测）
+
+- **JVM 全量与构建**：`./gradlew :app:cleanTestDebugUnitTest :app:testDebugUnitTest :app:assembleDebug` exit 0；JUnit XML 汇总 `suites=753 tests=5662 skipped=2 failures=0 errors=0`。
+- **四个脚本自测**：`test_audit_ime_trap.py` 16、`test_audit_longfile.py` 19、`test_audit_docs_status.py` 22、`test_audit_hardcoded_zh.py` 7，全部 `OK` 且 exit 0。
+- **静态门禁**：`audit_ime_trap.py` `A=0 A'=0` exit 0；`audit_hardcoded_zh.py --format json --strict` exit 0（`scanned=1449 total=1569 gated_regressions=[]`）；`audit_docs_status.py --strict` exit 0 且 `L=P=N=0`；`audit_longfile.py --fail-on-new --baseline scripts/longfile_baseline.json` exit 0（`hit=58 pending=46 kept=12`，与基线 46 条一致、无新增 pending）；ZH 基线与豁免文件及两个 CI workflow 自实施起点 diff 为空。
+- **隔离包（`app.androidrik.rikkahub.nativeverification.debug`，设备 `23076RA4BC`，Android 15 / API 35）**：`SettingsRoundBAcceptanceDeviceTest` `OK (6 tests)`（0 skipped）；`SettingSearchRevealDeviceTest` `OK (8 tests)`；D3-4 在宿主预置 `pm revoke` / `pm grant` 两态下各 `OK (1 test)`，已恢复设备初态。RB4 阶段 `RecoveryBackupInstrumentedTest` `OK (7 tests)`（RB11 未重跑）。
+- **视觉读图**：`builtin.default` / `builtin.paper` × 浅色 / 深色 4 张截图（存本地忽略目录 `build/roundb-screenshots/`，未入库）逐张读图，未发现真实可读性缺陷，无额外 `fix` 提交。
+- **诚实边界**：所有设备侧结论为自动化实测、生命周期/权限预置与测试框架逐字符注入，非用户手工点击；覆盖粒度与未覆盖项见验收报告 §8。
+- **工作区**：`git status --porcelain` 在收口提交后为空。

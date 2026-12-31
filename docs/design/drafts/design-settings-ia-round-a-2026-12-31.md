@@ -647,7 +647,9 @@ python scripts/audit_longfile.py --format json
 2. **自动策略与预设替代内部阈值**：把护栏/预算/后台步数等参数收编为有名字的策略预设，默认不向普通用户展示裸阈值。
 3. **回滚/形态开关退役**：在一种形态稳定验收后，评估退役 `chatInputConfigBox`（关态旧面板分支）、`taskCenterEnabled` 等入口回滚开关，以及 `IM` 模式与经典模式的长期产品关系（属于产品形态决策，不在本轮）。
 4. **持久化残骸清理**：未接消费者的 `developerMode` 字段及死索引遗留键的无损迁移清理（参照 V4 迁移“先映射、后删旧字段”模式）。
+   - **落地状态（Round-B，2026-12-31）**：第 4 项部分已于 Round-B 落地：`developerMode` 与 `mode_injections` 已清，`enableDiagramRendering` 按契约保留。详见 [Round-B 规划](design-settings-round-b-2026-12-31.md) 与[验收报告](../verification/settings-round-b-acceptance-2026-12-31.md)。
 5. **基础设施小修**：`audit_longfile.py --fail-on-new` 名称与“全仓零 pending”实现不一致的问题，以及 `--strict` 覆盖范围、硬编码中文门禁目录覆盖范围的完善（单独立项，不混入设置 UI 改动）。
+   - **落地状态（Round-B，2026-12-31）**：第 5 项已于 Round-B 收口：`audit_longfile.py` 新增 `--baseline`/`--write-baseline` 并落盘基线，`audit_docs_status.py --strict` 卡 `L+N`，硬编码中文门禁扩至 `pages/setting`、`pages/assistant/detail`、`components/ui`。
 
 ---
 
