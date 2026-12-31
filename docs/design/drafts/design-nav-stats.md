@@ -56,7 +56,7 @@ object NavStats {
 }
 ```
 
-- 写盘：单线程 executor + 3s debounce 合并写；文件 `filesDir/nav_stats.json`，IO 失败静默（同 Logging 纪律）。
+- 写盘：单线程 executor 合并排队期间的变更，取快照后到达的事件另排一次写入。后台写入、同步 `flush()` 和重新初始化按顺序访问 `filesDir/nav_stats.json`，同目录临时文件写完后原子替换，失败保留旧文件。
 - 记录口径：`Screen::class.simpleName`（61 条路由天然分组，data class 的 id 参数不参与——页面身份而非实例身份）。
 
 ### 2.2 挂载点：RouteActivity（零逐页接线）

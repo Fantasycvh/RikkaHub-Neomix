@@ -1,11 +1,11 @@
 package app.androidrik.rikkahub.utils
 
+import app.androidrik.rikkahub.data.files.writeFileAtomically
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 @Serializable
 data class NavStatsData(
@@ -30,15 +30,19 @@ object NavStats {
     private var file: File? = null
     private var data = NavStatsData()
     private var lastPage: String? = null
-    private val writePending = AtomicBoolean(false)
+    // 文件读写按 ioLock 串行化。需要两把锁时先取 ioLock，再取状态锁 this。
+    private val ioLock = Any()
+    private var writePending = false
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "nav-stats").apply { isDaemon = true }
     }
 
     /** App 启动时调用一次；文件损坏或为空按全新统计处理（丢弃重建，等价于重置）。 */
-    fun init(file: File) {
+    fun init(file: File) = synchronized(ioLock) {
         synchronized(this) {
-            this.file = file
+            // Activity 重建也会调用 init。先把尚未取走的快照写回原文件，再切换或重读。
+            writeSnapshot()
+            this.file = if (file.isAbsolute) file else file.absoluteFile
             this.data = runCatching {
                 file.takeIf { it.exists() && it.length() > 0 }
                     ?.let { json.decodeFromString<NavStatsData>(it.readText()) }
@@ -53,7 +57,7 @@ object NavStats {
      */
     fun recordPageEnter(name: String?) {
         if (name.isNullOrBlank()) return
-        val changed = synchronized(this) {
+        synchronized(this) {
             if (name == lastPage) return
             val from = lastPage
             lastPage = name
@@ -62,9 +66,8 @@ object NavStats {
                 transitions = if (from == null) data.transitions else data.transitions +
                     ("$from>$name" to (data.transitions["$from>$name"] ?: 0L) + 1L),
             )
-            true
+            scheduleFlushLocked()
         }
-        if (changed) scheduleFlush()
     }
 
     fun snapshot(): NavStatsData = synchronized(this) { data }
@@ -73,29 +76,34 @@ object NavStats {
         synchronized(this) {
             data = NavStatsData()
             lastPage = null
+            scheduleFlushLocked()
         }
-        scheduleFlush()
     }
 
     /** 同步落盘（测试与需要即时持久化的场景用）。 */
-    fun flush() {
-        val target = file ?: return
-        val snapshot = synchronized(this) { data }
-        runCatching {
-            target.parentFile?.mkdirs()
-            target.writeText(json.encodeToString(snapshot))
+    fun flush() = synchronized(ioLock) {
+        writeSnapshot(force = true)
+    }
+
+    /** 在状态锁内调用。等待取快照的任务只需一个，它会取最新计数。 */
+    private fun scheduleFlushLocked() {
+        if (file == null || writePending) return
+        writePending = true
+        executor.execute {
+            synchronized(ioLock) { writeSnapshot() }
         }
     }
 
-    private fun scheduleFlush() {
-        // 合并写：已有排队写未完成时只标记，写线程取最新快照，突发导航只产生一次 IO
-        if (!writePending.compareAndSet(false, true)) return
-        executor.execute {
-            try {
-                flush()
-            } finally {
-                writePending.set(false)
-            }
+    /** 在 ioLock 内取快照并写盘，避免旧快照晚于同步 flush 发布。 */
+    private fun writeSnapshot(force: Boolean = false) {
+        val (target, snapshot) = synchronized(this) {
+            if (!writePending && !force) return
+            // 取走快照时即允许下一次排队，后台 IO 期间的变化不能被这次写入吞掉。
+            writePending = false
+            (file ?: return) to data
+        }
+        runCatching {
+            writeFileAtomically(target, json.encodeToString(snapshot))
         }
     }
 }
