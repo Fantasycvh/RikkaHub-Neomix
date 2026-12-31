@@ -5985,4 +5985,24 @@ Not counted here: the encoded size of images/documents (their count is shown ins
     <string name="setting_network_web_remote_title">Remote access (Web service)</string>
     <string name="setting_network_lan_permission_desc">Check local network permission status and grant access</string>
     <string name="setting_about_debug_tools_title">Debug tools</string>
+    <string name="regex_import_json">Import JSON</string>
+    <string name="regex_export_json">Export JSON</string>
+    <string name="regex_export_all_json">Export all JSON</string>
+    <string name="regex_import_export_hint">Supports a single SillyTavern script or an array; imports append with deduplication, and exports include only rules of the current assistant.</string>
+    <string name="regex_file_export_failed">Regex export failed: %1$s</string>
+    <string name="regex_file_unknown_error">Unknown error</string>
+    <string name="regex_file_invalid_request">Request is no longer valid. Please import or export again.</string>
+    <string name="regex_file_select_json_required">Please select a JSON file</string>
+    <string name="regex_file_read_failed">Cannot read the selected file</string>
+    <string name="regex_file_open_target_failed">Cannot open the target file</string>
+    <string name="regex_file_too_large">File exceeds the 4 MiB limit</string>
+    <string name="regex_file_imported_toast">Imported %1$d regexes, skipped %2$d</string>
+    <string name="regex_file_saved_toast">Regex scripts saved</string>
+    <string name="regex_file_import_done_title">Regex import complete</string>
+    <string name="regex_file_import_done_summary">%1$d added, %2$d duplicates or skipped</string>
+    <string name="regex_file_warnings_header">Warnings (%1$d):</string>
+    <string name="regex_file_warnings_omitted">%1$d additional warnings omitted</string>
+    <string name="regex_file_got_it">Got it</string>
+    <string name="memory_followup_task_title">Follow-up · %1$s</string>
+    <string name="memory_followup_future_time_required">Please choose a future follow-up time</string>
 </resources>

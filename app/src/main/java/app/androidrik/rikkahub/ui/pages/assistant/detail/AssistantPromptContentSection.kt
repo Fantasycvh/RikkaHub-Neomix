@@ -645,7 +645,7 @@ internal fun AssistantPromptContent(
                                 enabled = !regexFileActions.busy,
                             ) {
                                 Icon(Lucide.Upload, contentDescription = null)
-                                Text("导入 JSON", modifier = Modifier.padding(start = 4.dp))
+                                Text(stringResource(R.string.regex_import_json), modifier = Modifier.padding(start = 4.dp))
                             }
                             TextButton(
                                 onClick = {
@@ -656,11 +656,11 @@ internal fun AssistantPromptContent(
                                 enabled = !regexFileActions.busy && assistant.regexes.isNotEmpty(),
                             ) {
                                 Icon(Lucide.Download, contentDescription = null)
-                                Text("导出全部 JSON", modifier = Modifier.padding(start = 4.dp))
+                                Text(stringResource(R.string.regex_export_all_json), modifier = Modifier.padding(start = 4.dp))
                             }
                         }
                         Text(
-                            text = "支持 SillyTavern 单条脚本或数组；导入追加并去重，导出仅包含当前助手的规则。",
+                            text = stringResource(R.string.regex_import_export_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

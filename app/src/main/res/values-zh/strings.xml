@@ -5987,4 +5987,24 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
     <string name="setting_network_web_remote_title">远程访问（Web 服务）</string>
     <string name="setting_network_lan_permission_desc">查看局域网权限状态并授权</string>
     <string name="setting_about_debug_tools_title">调试工具</string>
+    <string name="regex_import_json">导入 JSON</string>
+    <string name="regex_export_json">导出 JSON</string>
+    <string name="regex_export_all_json">导出全部 JSON</string>
+    <string name="regex_import_export_hint">支持 SillyTavern 单条脚本或数组；导入追加并去重，导出仅包含当前助手的规则。</string>
+    <string name="regex_file_export_failed">正则脚本导出失败：%1$s</string>
+    <string name="regex_file_unknown_error">未知错误</string>
+    <string name="regex_file_invalid_request">操作已失效，请重新导入/导出</string>
+    <string name="regex_file_select_json_required">请选择 JSON 文件</string>
+    <string name="regex_file_read_failed">无法读取所选文件</string>
+    <string name="regex_file_open_target_failed">无法打开目标文件</string>
+    <string name="regex_file_too_large">文件超过 4 MiB 限制</string>
+    <string name="regex_file_imported_toast">已导入 %1$d 条正则，跳过 %2$d 条</string>
+    <string name="regex_file_saved_toast">正则脚本已保存</string>
+    <string name="regex_file_import_done_title">正则导入完成</string>
+    <string name="regex_file_import_done_summary">新增 %1$d 条，重复或跳过 %2$d 条</string>
+    <string name="regex_file_warnings_header">警告（%1$d 条）：</string>
+    <string name="regex_file_warnings_omitted">其余 %1$d 条警告已省略</string>
+    <string name="regex_file_got_it">知道了</string>
+    <string name="memory_followup_task_title">跟进 · %1$s</string>
+    <string name="memory_followup_future_time_required">请选择未来的跟进时间</string>
 </resources>

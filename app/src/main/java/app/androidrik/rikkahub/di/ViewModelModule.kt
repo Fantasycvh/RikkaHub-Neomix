@@ -119,6 +119,7 @@ val viewModelModule = module {
             scheduledTasks = get(),
             scheduledKeeper = get(),
             scheduledRuns = get(),
+            context = get(),
         )
     }
     viewModelOf(::TranslatorVM)

@@ -375,7 +375,7 @@ internal fun AssistantRegexCard(
                         enabled = exportEnabled,
                     ) {
                         Icon(Lucide.Download, contentDescription = null)
-                        Text("导出 JSON", modifier = Modifier.padding(start = 4.dp))
+                        Text(stringResource(R.string.regex_export_json), modifier = Modifier.padding(start = 4.dp))
                     }
                     TextButton(onClick = { onDeleteRegex(regex.id) }) {
                         Icon(HugeIcons.Delete01, null)

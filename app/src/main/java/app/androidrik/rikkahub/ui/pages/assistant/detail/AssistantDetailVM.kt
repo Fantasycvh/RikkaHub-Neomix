@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.pages.assistant.detail
 
+import android.content.Context
 import android.util.Log
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import app.androidrik.rikkahub.AppScope
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.ai.regex.splitSlashPattern
@@ -104,6 +106,7 @@ class AssistantDetailVM(
     private val scheduledTasks: ScheduledTaskRepository,
     private val scheduledKeeper: ScheduledTaskSweeperKeeper,
     private val scheduledRuns: ScheduledRunRegistry,
+    private val context: Context,
 ) : ViewModel() {
     private val assistantId = Uuid.parse(id)
 
@@ -190,11 +193,14 @@ class AssistantDetailVM(
         require(conversation.assistantId == assistantId && !conversation.memoryDisabled) { "接收会话不允许使用此记忆库" }
         val latest = requireNotNull(memoryRepository.getMemoryInStore(storeId, memory.id)) { "记忆已删除" }
         require(latest.kind == MemoryKind.TASK && latest.taskStatus == MemoryTaskStatus.OPEN) { "只能跟进未完成的待办" }
-        require(runAt > System.currentTimeMillis()) { "请选择未来的跟进时间" }
+        require(runAt > System.currentTimeMillis()) { context.getString(R.string.memory_followup_future_time_required) }
         val followUp = MemoryFollowUp(id, storeId, memory.id, runAt + 48 * 60 * 60_000L, startHour, endHour)
         require(scheduledRuns.activeRunIdOfTask(followUp.taskId()) == null) { "该事项正在跟进，请等待本轮结束后再安排" }
         scheduledTasks.create(conversationId = conversationId.toString(),
-            assistantId = assistantId.toString(), title = "跟进 · ${latest.description.ifBlank { latest.content }.take(48)}",
+            assistantId = assistantId.toString(), title = context.getString(
+                R.string.memory_followup_task_title,
+                latest.description.ifBlank { latest.content }.take(48),
+            ),
             prompt = "根据最新记忆对该事项发起一次简短跟进。", scheduleType = ScheduleType.ONCE,
             payload = SchedulePayload(runAt = runAt, memoryFollowUp = followUp), idleOnly = true)
         scheduledKeeper.rearm(scheduledTasks)

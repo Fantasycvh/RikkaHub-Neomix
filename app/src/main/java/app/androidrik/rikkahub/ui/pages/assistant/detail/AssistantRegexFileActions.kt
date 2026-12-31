@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.ui.pages.assistant.detail
 
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.annotation.StringRes
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
@@ -21,6 +22,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.export.RegexScriptFile
@@ -40,6 +42,10 @@ import kotlin.uuid.Uuid
 private const val MAX_IMPORT_BYTES = 4 * 1024 * 1024
 private const val MAX_WARNING_LINES = 8
 private const val MAX_WARNING_LENGTH = 512
+
+internal enum class RegexFileOperation { IMPORT, EXPORT }
+
+internal class RegexFileTransferException(@StringRes val messageRes: Int) : Exception()
 
 @Stable
 class RegexFileActions internal constructor(
@@ -81,22 +87,23 @@ private fun rememberRegexFileActionsForAssistant(
     var pendingExport by remember { mutableStateOf<PendingExport?>(null) }
     var importReport by remember { mutableStateOf<ImportReport?>(null) }
 
-    fun showError(error: Throwable, operation: String = "导入") {
+    fun showError(error: Throwable, operation: RegexFileOperation = RegexFileOperation.IMPORT) {
+        val detail = when (error) {
+            is RegexFileTransferException -> context.getString(error.messageRes)
+            else -> error.message ?: context.getString(R.string.regex_file_unknown_error)
+        }
+        val message = when (operation) {
+            RegexFileOperation.IMPORT -> context.getString(R.string.export_import_failed, detail)
+            RegexFileOperation.EXPORT -> context.getString(R.string.regex_file_export_failed, detail)
+        }
         currentToaster.show(
-            message = if (operation == "导入") {
-                context.getString(
-                    R.string.export_import_failed,
-                    error.message ?: "未知错误",
-                )
-            } else {
-                "正则脚本导出失败：${error.message ?: "未知错误"}"
-            },
+            message = message,
             type = ToastType.Error,
         )
     }
 
     fun showInvalidRequest() {
-        currentToaster.show("操作已失效，请重新导入/导出", type = ToastType.Error)
+        currentToaster.show(context.getString(R.string.regex_file_invalid_request), type = ToastType.Error)
     }
 
     val openDocumentLauncher = rememberLauncherForActivityResult(
@@ -125,17 +132,21 @@ private fun rememberRegexFileActionsForAssistant(
                         if (cursor.moveToFirst()) cursor.getString(0) else null
                     }
                     if (!displayName.isNullOrBlank() && !displayName.endsWith(".json", ignoreCase = true)) {
-                        error("请选择 JSON 文件")
+                        throw RegexFileTransferException(R.string.regex_file_select_json_required)
                     }
                     val input = context.contentResolver.openInputStream(uri)
-                        ?: error("无法读取所选文件")
+                        ?: throw RegexFileTransferException(R.string.regex_file_read_failed)
                     val text = input.use { readUtf8Bounded(it, MAX_IMPORT_BYTES) }
                     RegexScriptFile.parse(text)
                 }
                 val merge = request.onImport(imported)
                 importReport = ImportReport(imported, merge)
                 currentToaster.show(
-                    message = "已导入 ${merge.added} 条正则，跳过 ${imported.skipped + merge.skipped} 条",
+                    message = context.getString(
+                        R.string.regex_file_imported_toast,
+                        merge.added,
+                        imported.skipped + merge.skipped,
+                    ),
                     type = ToastType.Success,
                 )
             } catch (cancelled: CancellationException) {
@@ -165,14 +176,14 @@ private fun rememberRegexFileActionsForAssistant(
             try {
                 withContext(Dispatchers.IO) {
                     val output = context.contentResolver.openTruncatingOutputStream(uri)
-                        ?: error("无法打开目标文件")
+                        ?: throw RegexFileTransferException(R.string.regex_file_open_target_failed)
                     output.use { it.write(request.text.toByteArray(Charsets.UTF_8)) }
                 }
-                currentToaster.show("正则脚本已保存", type = ToastType.Success)
+                currentToaster.show(context.getString(R.string.regex_file_saved_toast), type = ToastType.Success)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                showError(error, operation = "导出")
+                showError(error, operation = RegexFileOperation.EXPORT)
             } finally {
                 busyState.value = false
             }
@@ -211,7 +222,7 @@ private fun rememberRegexFileActionsForAssistant(
                     } catch (error: Exception) {
                         pendingExport = null
                         busyState.value = false
-                        showError(error, operation = "导出")
+                        showError(error, operation = RegexFileOperation.EXPORT)
                     }
                 }
             },
@@ -231,7 +242,7 @@ private fun rememberRegexFileActionsForAssistant(
                     } catch (error: Exception) {
                         pendingExport = null
                         busyState.value = false
-                        showError(error, operation = "导出")
+                        showError(error, operation = RegexFileOperation.EXPORT)
                     }
                 }
             },
@@ -241,27 +252,40 @@ private fun rememberRegexFileActionsForAssistant(
     importReport?.let { report ->
         AlertDialog(
             onDismissRequest = { importReport = null },
-            title = { Text("正则导入完成") },
+            title = { Text(stringResource(R.string.regex_file_import_done_title)) },
             text = {
                 Column(
                     modifier = Modifier
                         .heightIn(max = 360.dp)
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    Text("新增 ${report.merge.added} 条，重复或跳过 ${report.imported.skipped + report.merge.skipped} 条")
+                    Text(
+                        stringResource(
+                            R.string.regex_file_import_done_summary,
+                            report.merge.added,
+                            report.imported.skipped + report.merge.skipped,
+                        )
+                    )
                     if (report.imported.warnings.isNotEmpty()) {
-                        Text("警告（${report.imported.warnings.size} 条）：")
+                        Text(stringResource(R.string.regex_file_warnings_header, report.imported.warnings.size))
                         report.imported.warnings
                             .take(MAX_WARNING_LINES)
                             .forEach { warning -> Text(warning.take(MAX_WARNING_LENGTH)) }
                         if (report.imported.warnings.size > MAX_WARNING_LINES) {
-                            Text("其余 ${report.imported.warnings.size - MAX_WARNING_LINES} 条警告已省略")
+                            Text(
+                                stringResource(
+                                    R.string.regex_file_warnings_omitted,
+                                    report.imported.warnings.size - MAX_WARNING_LINES,
+                                )
+                            )
                         }
                     }
                 }
             },
             confirmButton = {
-                AppTextButton(onClick = { importReport = null }) { Text("知道了") }
+                AppTextButton(onClick = { importReport = null }) {
+                    Text(stringResource(R.string.regex_file_got_it))
+                }
             },
         )
     }
@@ -284,7 +308,7 @@ private data class ImportReport(
     val merge: RegexScriptMergeResult,
 )
 
-private fun readUtf8Bounded(input: java.io.InputStream, maxBytes: Int): String {
+internal fun readUtf8Bounded(input: java.io.InputStream, maxBytes: Int): String {
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
     val output = java.io.ByteArrayOutputStream()
     var total = 0
@@ -292,7 +316,7 @@ private fun readUtf8Bounded(input: java.io.InputStream, maxBytes: Int): String {
         val read = input.read(buffer)
         if (read < 0) break
         total += read
-        if (total > maxBytes) error("文件超过 4 MiB 限制")
+        if (total > maxBytes) throw RegexFileTransferException(R.string.regex_file_too_large)
         output.write(buffer, 0, read)
     }
     return output.toByteArray().toString(Charsets.UTF_8)

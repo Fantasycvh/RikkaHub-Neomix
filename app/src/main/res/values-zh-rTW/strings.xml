@@ -5985,4 +5985,24 @@
     <string name="setting_network_web_remote_title">遠端存取（Web 服務）</string>
     <string name="setting_network_lan_permission_desc">查看區域網權限狀態並授權</string>
     <string name="setting_about_debug_tools_title">調試工具</string>
+    <string name="regex_import_json">匯入 JSON</string>
+    <string name="regex_export_json">匯出 JSON</string>
+    <string name="regex_export_all_json">匯出全部 JSON</string>
+    <string name="regex_import_export_hint">支援 SillyTavern 單條腳本或陣列；匯入追加並去重，匯出僅包含當前助手的規則。</string>
+    <string name="regex_file_export_failed">正則腳本匯出失敗：%1$s</string>
+    <string name="regex_file_unknown_error">未知錯誤</string>
+    <string name="regex_file_invalid_request">操作已失效，請重新匯入/匯出</string>
+    <string name="regex_file_select_json_required">請選擇 JSON 檔案</string>
+    <string name="regex_file_read_failed">無法讀取所選檔案</string>
+    <string name="regex_file_open_target_failed">無法開啟目標檔案</string>
+    <string name="regex_file_too_large">檔案超過 4 MiB 限制</string>
+    <string name="regex_file_imported_toast">已匯入 %1$d 條正則，跳過 %2$d 條</string>
+    <string name="regex_file_saved_toast">正則腳本已儲存</string>
+    <string name="regex_file_import_done_title">正則匯入完成</string>
+    <string name="regex_file_import_done_summary">新增 %1$d 條，重複或跳過 %2$d 條</string>
+    <string name="regex_file_warnings_header">警告（%1$d 條）：</string>
+    <string name="regex_file_warnings_omitted">其餘 %1$d 條警告已省略</string>
+    <string name="regex_file_got_it">知道了</string>
+    <string name="memory_followup_task_title">跟進 · %1$s</string>
+    <string name="memory_followup_future_time_required">請選擇未來的跟進時間</string>
 </resources>
