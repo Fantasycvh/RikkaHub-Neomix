@@ -37,6 +37,7 @@
 | 12-20 peer P3 三件（SavedState 闸门 / `reasoningTokens` / 瞬态错误文案） | **全部已落地**：`8dad2e6c43` / `7530f0c06e` / `4ea122e441` |
 | 12-27 新候选 5 + 需拍板 4 中的 3 项 | **全部已落地**：DiffView 截断 `ef5f82e0fe`、remend 锁 `^1.5.3` `28a0e14a9d`、MCP 改 URL 清 OAuth `d9e8648a19`、Temperature/TopP 逗号小数 `3e67c182b0`、AnySearch `31df575925`；ChatGPT SIWC `1da6f23bd6`（后续加固 `867451ed04`/`02ea3de0a1`）、mcp4k `41900b8f47` + MCP 技能 `70b33a25df`、多工作区 `aba5430bcb`；仅 `#2488` API Key 保险库为用户拍板**不做**（非待办） |
 | 12-29 上游新候选 6 + 需拍板 2 | **全部已落地**：压缩流式化与常驻失败卡 `96c3c28b0c`（加固 `ed998c1ebd`）、请求体流式 JSON 与节点分批 `2786e67859`、上传内容嗅探 `c099d38624`、长附件 `read_document` 按需读取 `36ac1697f2`、Google schema 白名单 `561f075747`（迁移 `9670c8aa40`）、提供商类别筛选 `7c945ea7f6`（修正 `c0a4ff45d6`）；云沙箱工作区 `439e2fd5e6`（重名异常 `fcdaa2606b`、交互终端 `3daa192038`）、快速模型自动审批 `f7c1160876`（范围与恢复加固 `14b8673d25`） |
+| `#2519` MCP Custom Timeout（原列观察小项） | **已落地 `085226dfb4`（12-31 晚）**：按服务器 `McpCommonOptions.timeoutSeconds`（默认 120s，范围 10–3600s）配置工具请求超时；SDK `RequestOptions.timeout` 取实时配置（改超时不断连），外层 `executionTimeoutMillis` 为请求超时 +60s（默认仍为 180s），折叠桥与群聊 MCP 同步接入，MCP 编辑页提供三语输入项、JSON 导入支持 `timeoutSeconds` |
 | `#2504` 对话内嵌 HTML 与网络 SVG（12-29 观察） | **HTML/卡片主体已有等价**：`#2467` 包 1–5（12-26 前已落地，统一自适应卡片引擎 + HTML/SVG 卡片）覆盖 HTML 卡片主体；仅「纯网络 SVG 直链图片在 Markdown 中直接渲染」维持样本观察，不列未接大项 |
 
 #### C. 核实后仍未实施 / 维持观察的剩余项（防误销清单）
@@ -49,7 +50,7 @@
   5. TodoWrite 回执瘦身（12-12 候选 7，用户拍板**暂缓**，`TodoTools.kt` 仍为全量回执）。
   - 另：`#2488` 工作区终端 API Key 保险库为用户已拍板**不做**，不计待办。
 - **Eta #22「中断工具批次补桩」持久化半边**：核心风险已由请求侧 `ToolResultBalancingTransformer`（`506f869012`）覆盖——对缺结果的工具调用合成 `"do not re-run it automatically, ask the user first"`（`_meta.synthesized=true`）防 provider 拒收与模型重跑副作用工具，`AgentRunReconciler` 标 run 中断。差异仅在「是否把补桩写回持久会话」，降为可选增强，不再计独立 P2 缺口。
-- **观察且源码核实仍未做的小项**：`#2506` 端侧离线 TinyASR、`#2512` 日历修改/删除（`CalendarTool.kt` 现仅查询/创建）、`#2515` MCP 手动自定义图标、`#2519` MCP 自定义超时（核实仍硬编码 `mcpTimeoutMillis = 180_000L` 与 `120.seconds`）、`#2480` SSH 工作区 skill 挂载、`#2483` 单 `~` 删除线、`#2485` Ateve / `#2495` Keenable 搜索源、`#2504` 纯网络 SVG 直链渲染样本观察。
+- **观察且源码核实仍未做的小项**：`#2506` 端侧离线 TinyASR、`#2512` 日历修改/删除（`CalendarTool.kt` 现仅查询/创建）、`#2515` MCP 手动自定义图标、`#2480` SSH 工作区 skill 挂载、`#2483` 单 `~` 删除线、`#2485` Ateve / `#2495` Keenable 搜索源、`#2504` 纯网络 SVG 直链渲染样本观察。
 - **`#2501` 自定义提供商语音模型**：部分已有等价——TTS `TTSProviderSetting.OpenAI` 支持自定义 `baseUrl`/`model`/`voice` 走 `${baseUrl}/audio/speech`，ASR `OpenAIRealtime` 支持自定义 `websocketUrl`/`model`；未统一立项的是「直接把任意聊天提供商的语音模型挂为 ASR/TTS」，维持观察不列候选。
 
 ---
@@ -3175,7 +3176,7 @@ issue 的两个场景都能在本仓代码里找到对应逻辑：
 | `#2516` 工作区可用但无法通过 UI 打开（一直「正在打开工作区」） | open | 观察（同终端打开链）：与 `#2510`/`#2514` 同属工作区终端入口打开态；本仓打开链与上游 3.5.0 不同构，保留观察不列候选 |
 | `#2517` 希望为长文件按需读取功能添加开关 | open | ✅ **已落地 `9773f8579d`**（原判决：P3 新候选 1，见 §3.2）：新增 `Settings.documentOnDemandRead`（默认开），关闭时不注册 `read_document` 并直接内联全文 |
 | `#2518` `ask_user` 表单输入框长按/选词唤起工具栏崩溃 | open | **不同构免疫 + 反向印证不跟 `090f23017` 正确**：崩溃栈 `IllegalArgumentException: Extracting native reference is only supported from androidx.compose.ui.platform.AndroidClipboard instances` 源于把自定义 `Clipboard` 包装塞进 `LocalClipboard`（上游 `090f23017` ActionMode 拦截路径即此写法，本仓 12-30 判「不跟」）。本仓全仓无 `LocalClipboard provides`、无自定义 `Clipboard` 实现类，`ask_user` 表单走原生文本输入，不触发该崩溃 |
-| `#2519` MCP Custom Timeout（自定义 MCP 超时） | open | 观察（小缺口，记需求信号）：本仓外层工具执行超时硬编码 `mcpTimeoutMillis = 180_000L`（[ChatToolFactory.kt:596](../../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/ChatToolFactory.kt)），底层 MCP `RequestOptions(timeout = 120.seconds)` 亦写死（`McpSessionRegistry.kt:213`）。慢工具/长任务 MCP 确有超时不可配痛点，但涉及工具超时预算协调，暂列观察不单独立项 |
+| `#2519` MCP Custom Timeout（自定义 MCP 超时） | open | ✅ **已落地 `085226dfb4`**（12-31 晚）：新增 `McpCommonOptions.timeoutSeconds`（默认 120s，范围 10–3600s，兼容旧配置），替换原硬编码 `120.seconds` 与 `mcpTimeoutMillis = 180_000L`；外层兜底为请求超时 +60s（默认仍 180s），折叠桥 `mcp_tool_call` 与群聊 MCP 同步生效，编辑弹窗与 JSON 导入均支持，附 `McpToolTimeoutTest` |
 | `#2520` 「做梦」功能单独指定模型 | closed | **已有等价**：本仓记忆整理已有独立模型设置 `memoryConsolidationModelId`（[Settings.kt:115](../../app/src/main/java/app/androidrik/rikkahub/data/datastore/Settings.kt)，key `memory_consolidation_model`），与对话主模型解耦 |
 | `#2521` SSH 工作区 `sudo` 密码安全输入（一次性弹窗 `sudo -S` / 环境变量） | open | 观察（安全方向判据，需拍板才立项）：痛点真实——密码写进 shell 命令会进入对话历史与模型请求。本仓 SSH shell 工具支持密码经 stdin 传入的基础设施未接交互弹窗；建议记安全判据：凭据不拼进 `command`、不落对话与上下文，优先环境变量/交互式 stdin 通道。是否立项需拍板 |
 | `#2522` Keep current message after editing（编辑历史消息保留当前已输入内容） | open | ✅ **已落地 `2ef669ff48`**（原判决：P2 新候选 1，见 §3.1）：`previousDraft` 快照恢复，退出/提交编辑不再覆盖原草稿 |
