@@ -79,6 +79,7 @@ import app.androidrik.rikkahub.ui.theme.ColorMode
 import app.androidrik.rikkahub.ui.theme.RikkahubTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -97,7 +98,7 @@ import kotlin.uuid.Uuid
  * SPEC design-settings-round-b-2026-12-31 §6.1/§6.2（D3-1..D3-6）隔离包验收测试。
  *
  * 仅在 `app.androidrik.rikkahub.nativeverification.debug` 运行；所有 `pm` 权限切换只作用于本包，
- * 修改 `SettingsStore` 的用例在 finally 原样恢复快照。报告严格区分自动化实测/截图读图核验。
+ * 修改 `SettingsStore` 的用例在 finally 仅恢复对应字段。报告严格区分自动化实测/截图读图核验。
  */
 class SettingsRoundBAcceptanceDeviceTest {
 
@@ -340,13 +341,14 @@ class SettingsRoundBAcceptanceDeviceTest {
     @Test
     fun d3_5_persistedTextFieldsSurviveCharacterByCharacterInjectionAt120ms() {
         assertIsolatedPackage()
-        val commits = mutableMapOf<String, String>()
+        val commits = java.util.concurrent.ConcurrentHashMap<String, String>()
+        var externalName by mutableStateOf("")
         lateinit var states: Array<TextFieldState>
         setContentOnHost {
             MaterialTheme {
                 Column(Modifier.fillMaxSize().padding(16.dp)) {
                     val nameState = rememberPersistedTextFieldState(
-                        externalValue = "",
+                        externalValue = externalName,
                         onCommit = { commits["name"] = it },
                         debounceMillis = 0,
                         resetKey = "roundb-name",
@@ -384,16 +386,16 @@ class SettingsRoundBAcceptanceDeviceTest {
         }
         compose.waitForIdle()
 
-        val pinyinSequence = "abcdefghj"
+        val pinyinSequence = "abcdefghij"
         compose.onNodeWithTag("ime_name").performClick()
         compose.waitForIdle()
-        for (ch in pinyinSequence) {
+        for ((index, ch) in pinyinSequence.withIndex()) {
             compose.onNodeWithTag("ime_name").performTextInput(ch.toString())
+            // Simulate a persisted projection arriving one keystroke late during active editing.
+            compose.runOnIdle { externalName = pinyinSequence.take(index) }
             Thread.sleep(120)
+            compose.runOnIdle { assertEquals(pinyinSequence.take(index + 1), states[0].text.toString()) }
         }
-        compose.waitForIdle()
-        assertEquals(pinyinSequence, states[0].text.toString())
-        assertFalse("no rollback echo bcdefghija", states[0].text.toString() == "bcdefghija")
 
         val chineseSequence = "你好，世界！测试"
         compose.onNodeWithTag("ime_prompt").performClick()
@@ -506,7 +508,11 @@ class SettingsRoundBAcceptanceDeviceTest {
                         )
                     }
                 }
-                runBlocking { store.settingsFlow.first { it.displaySetting.appSkinId == skin && !it.dynamicColor } }
+                runBlocking {
+                    withTimeout(10_000) {
+                        store.settingsFlow.first { it.displaySetting.appSkinId == skin && !it.dynamicColor }
+                    }
+                }
 
                 for (mode in listOf(ColorMode.LIGHT, ColorMode.DARK)) {
                     compose.runOnIdle { modeState = mode }
@@ -529,7 +535,14 @@ class SettingsRoundBAcceptanceDeviceTest {
                 }
             }
         } finally {
-            runBlocking { store.update { before } }
+            runBlocking {
+                store.update { current ->
+                    current.copy(
+                        dynamicColor = before.dynamicColor,
+                        displaySetting = current.displaySetting.copy(appSkinId = before.displaySetting.appSkinId),
+                    )
+                }
+            }
         }
     }
 }

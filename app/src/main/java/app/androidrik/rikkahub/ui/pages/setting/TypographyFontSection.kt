@@ -79,7 +79,7 @@ internal fun TypographyFontSection(
         modifier = Modifier.settingAnchor("SettingAppearanceTypography.top").padding(horizontal = 8.dp),
         title = { Text(stringResource(R.string.setting_appearance_typography_section)) },
     ) {
-        item(anchorId = "typography.chat_font_family", 
+        item(anchorId = "typography.chat_font_family",
             headlineContent = { Text(stringResource(R.string.setting_display_page_chat_font_family_title)) },
             trailingValue = { CardGroupValueChip(appearance.typography.family.labelUI()) },
             supportingContent = {
@@ -103,7 +103,7 @@ internal fun TypographyFontSection(
                 )
             },
         )
-        item(anchorId = "typography.custom_font", 
+        item(anchorId = "typography.custom_font",
             headlineContent = { Text(stringResource(R.string.setting_display_page_custom_font_title)) },
             supportingContent = {
                 Text(
@@ -143,17 +143,17 @@ internal fun TypographyFontSection(
                 }
             },
         )
-        item(anchorId = "typography.font_split_cjk", 
+        item(anchorId = "typography.font_split_cjk",
             headlineContent = { Text(stringResource(R.string.setting_font_split_cjk_title)) },
             supportingContent = { Text(stringResource(R.string.setting_font_split_slot_desc)) },
             trailingValue = { CardGroupValueChip(stringResource(R.string.setting_font_split_reserved_chip)) },
         )
-        item(anchorId = "typography.font_split_latin", 
+        item(anchorId = "typography.font_split_latin",
             headlineContent = { Text(stringResource(R.string.setting_font_split_latin_title)) },
             supportingContent = { Text(stringResource(R.string.setting_font_split_slot_desc)) },
             trailingValue = { CardGroupValueChip(stringResource(R.string.setting_font_split_reserved_chip)) },
         )
-        item(anchorId = "typography.font_size", 
+        item(anchorId = "typography.font_size",
             headlineContent = { Text(stringResource(R.string.setting_display_page_font_size_title)) },
             supportingContent = {
                 Column {
@@ -184,7 +184,7 @@ internal fun TypographyFontSection(
                 }
             },
         )
-        item(anchorId = "typography.code_font_size", 
+        item(anchorId = "typography.code_font_size",
             headlineContent = { Text(stringResource(R.string.setting_display_page_code_font_size_title)) },
             trailingValue = { CardGroupValueChip("${draftCodeSp.roundToInt()} sp") },
             supportingContent = {
@@ -241,7 +241,7 @@ internal fun TypographyFontSection(
                 }
             },
         )
-        item(anchorId = "typography.terminal_font_size", 
+        item(anchorId = "typography.terminal_font_size",
             headlineContent = { Text(stringResource(R.string.setting_display_page_terminal_font_size_title)) },
             trailingValue = {
                 CardGroupValueChip(
