@@ -167,7 +167,7 @@ internal fun CardGroupScope.toolBudgetGuardrailsFoldItems(settings: Settings, vm
         SegmentedPill(
             options = listOf(0, 1, 2),
             selectedOption = settings.toolSchemaCompactLevel,
-            onOptionSelected = { level -> vm.updateSettings(settings.copy(toolSchemaCompactLevel = level)) },
+            onOptionSelected = { level -> vm.updateSettings { current -> current.copy(toolSchemaCompactLevel = level) } },
             optionToString = { level ->
                 stringResource(
                     when (level) {
@@ -240,7 +240,7 @@ internal fun CardGroupScope.toolBudgetGuardrailsFoldItems(settings: Settings, vm
         trailingContent = {
             Switch(
                 checked = settings.ruleReminderEnabled,
-                onCheckedChange = { enabled -> vm.updateSettings(settings.copy(ruleReminderEnabled = enabled)) },
+                onCheckedChange = { enabled -> vm.updateSettings { current -> current.copy(ruleReminderEnabled = enabled) } },
             )
         },
     )
@@ -272,11 +272,9 @@ internal fun CardGroupScope.toolBudgetGuardrailsFoldItems(settings: Settings, vm
             OutlinedNumberInput(
                 value = settings.workspaceTurnBudgetChars / 1024,
                 onValueChange = { kChars ->
-                    vm.updateSettings(
-                        settings.copy(
-                            workspaceTurnBudgetChars = if (kChars == 0) 0 else (kChars * 1024).coerceAtLeast(32_768)
-                        )
-                    )
+                    vm.updateSettings { current ->
+                        current.copy(workspaceTurnBudgetChars = if (kChars == 0) 0 else (kChars * 1024).coerceAtLeast(32_768))
+                    }
                 },
                 label = stringResource(R.string.setting_page_guardrails_unit_kchars),
                 modifier = Modifier.width(96.dp),
@@ -290,7 +288,7 @@ internal fun CardGroupScope.toolBudgetGuardrailsFoldItems(settings: Settings, vm
         trailingContent = {
             OutlinedNumberInput(
                 value = settings.workspaceTurnMaxSteps,
-                onValueChange = { steps -> vm.updateSettings(settings.copy(workspaceTurnMaxSteps = steps)) },
+                onValueChange = { steps -> vm.updateSettings { current -> current.copy(workspaceTurnMaxSteps = steps) } },
                 label = stringResource(R.string.setting_page_guardrails_unit_steps),
                 modifier = Modifier.width(96.dp),
             )
@@ -307,7 +305,7 @@ internal fun CardGroupScope.toolBackgroundAutomationFoldItems(settings: Settings
         trailingContent = {
             OutlinedNumberInput(
                 value = settings.subagentMaxConcurrentRuns,
-                onValueChange = { runs -> vm.updateSettings(settings.copy(subagentMaxConcurrentRuns = runs)) },
+                onValueChange = { runs -> vm.updateSettings { current -> current.copy(subagentMaxConcurrentRuns = runs) } },
                 label = stringResource(R.string.setting_page_guardrails_unit_runs),
                 modifier = Modifier.width(96.dp),
             )
@@ -320,7 +318,7 @@ internal fun CardGroupScope.toolBackgroundAutomationFoldItems(settings: Settings
         trailingContent = {
             OutlinedNumberInput(
                 value = settings.workspaceTaskMaxDurationMinutes,
-                onValueChange = { mins -> vm.updateSettings(settings.copy(workspaceTaskMaxDurationMinutes = mins)) },
+                onValueChange = { mins -> vm.updateSettings { current -> current.copy(workspaceTaskMaxDurationMinutes = mins) } },
                 label = stringResource(R.string.setting_page_guardrails_unit_minutes),
                 modifier = Modifier.width(96.dp),
             )
@@ -333,7 +331,7 @@ internal fun CardGroupScope.toolBackgroundAutomationFoldItems(settings: Settings
         trailingContent = {
             Switch(
                 checked = settings.taskCenterEnabled,
-                onCheckedChange = { enabled -> vm.updateSettings(settings.copy(taskCenterEnabled = enabled)) },
+                onCheckedChange = { enabled -> vm.updateSettings { current -> current.copy(taskCenterEnabled = enabled) } },
             )
         },
     )
@@ -344,7 +342,7 @@ internal fun CardGroupScope.toolBackgroundAutomationFoldItems(settings: Settings
         trailingContent = {
             Switch(
                 checked = settings.namespacedNotifications,
-                onCheckedChange = { enabled -> vm.updateSettings(settings.copy(namespacedNotifications = enabled)) },
+                onCheckedChange = { enabled -> vm.updateSettings { current -> current.copy(namespacedNotifications = enabled) } },
             )
         },
     )
@@ -355,7 +353,7 @@ internal fun CardGroupScope.toolBackgroundAutomationFoldItems(settings: Settings
         trailingContent = {
             Switch(
                 checked = settings.dynamicRunGate,
-                onCheckedChange = { enabled -> vm.updateSettings(settings.copy(dynamicRunGate = enabled)) },
+                onCheckedChange = { enabled -> vm.updateSettings { current -> current.copy(dynamicRunGate = enabled) } },
             )
         },
     )
@@ -366,7 +364,7 @@ internal fun CardGroupScope.toolBackgroundAutomationFoldItems(settings: Settings
         trailingContent = {
             Switch(
                 checked = settings.killShellTasksOnRunCancel,
-                onCheckedChange = { enabled -> vm.updateSettings(settings.copy(killShellTasksOnRunCancel = enabled)) },
+                onCheckedChange = { enabled -> vm.updateSettings { current -> current.copy(killShellTasksOnRunCancel = enabled) } },
             )
         },
     )
@@ -377,7 +375,7 @@ internal fun CardGroupScope.toolBackgroundAutomationFoldItems(settings: Settings
         trailingContent = {
             Switch(
                 checked = settings.workspaceTaskNoticeEnabled,
-                onCheckedChange = { enabled -> vm.updateSettings(settings.copy(workspaceTaskNoticeEnabled = enabled)) },
+                onCheckedChange = { enabled -> vm.updateSettings { current -> current.copy(workspaceTaskNoticeEnabled = enabled) } },
             )
         },
     )
@@ -388,7 +386,7 @@ internal fun CardGroupScope.toolBackgroundAutomationFoldItems(settings: Settings
         trailingContent = {
             Switch(
                 checked = settings.scheduledHeadlessEnabled,
-                onCheckedChange = { enabled -> vm.updateSettings(settings.copy(scheduledHeadlessEnabled = enabled)) },
+                onCheckedChange = { enabled -> vm.updateSettings { current -> current.copy(scheduledHeadlessEnabled = enabled) } },
             )
         },
     )
@@ -433,7 +431,7 @@ internal fun CardGroupScope.toolBackgroundAutomationFoldItems(settings: Settings
             trailingContent = {
                 OutlinedNumberInput(
                     value = settings.phoneUseTurnMaxSteps,
-                    onValueChange = { steps -> vm.updateSettings(settings.copy(phoneUseTurnMaxSteps = steps)) },
+                    onValueChange = { steps -> vm.updateSettings { current -> current.copy(phoneUseTurnMaxSteps = steps) } },
                     label = stringResource(R.string.setting_page_guardrails_unit_steps),
                     modifier = Modifier.width(96.dp),
                 )

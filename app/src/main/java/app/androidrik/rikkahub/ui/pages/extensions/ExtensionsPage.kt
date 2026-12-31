@@ -238,7 +238,7 @@ fun ExtensionsPage() {
                                 Switch(
                                     checked = settings.enableToolAutoApproval,
                                     onCheckedChange = { enabled ->
-                                        vm.updateSettings(settings.copy(enableToolAutoApproval = enabled))
+                                        vm.updateSettings { current -> current.copy(enableToolAutoApproval = enabled) }
                                     },
                                 )
                             },

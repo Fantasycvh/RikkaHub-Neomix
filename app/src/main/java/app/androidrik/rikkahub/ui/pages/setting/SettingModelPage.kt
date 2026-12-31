@@ -26,7 +26,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.androidrik.ai.provider.ModelType
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.ai.compression.MAX_COMPRESS_PRESETS
 import app.androidrik.rikkahub.data.ai.compression.clamped
+import app.androidrik.rikkahub.data.ai.compression.isCompressPresetNameAvailable
 import app.androidrik.rikkahub.data.ai.prompts.DEFAULT_COMPRESS_PROMPT
 import app.androidrik.rikkahub.data.ai.prompts.DEFAULT_OCR_PROMPT
 import app.androidrik.rikkahub.data.ai.prompts.DEFAULT_SUGGESTION_PROMPT
@@ -193,13 +195,13 @@ fun SettingModelPage(vm: SettingVM = koinViewModel()) {
                         anchorId = "model.fallback_chat_model",
                         titleRes = R.string.setting_model_page_fallback_model,
                         state = fallbackModelState,
-                        onClear = { vm.updateSettings(settings.copy(fallbackChatModelId = null)) },
+                        onClear = { vm.updateSettings { current -> current.copy(fallbackChatModelId = null) } },
                     )
                     compactModelRow(
                         anchorId = "model.fast_model",
                         titleRes = R.string.setting_model_page_fast_model,
                         state = fastModelState,
-                        onClear = { vm.updateSettings(settings.copy(fastModelId = null)) },
+                        onClear = { vm.updateSettings { current -> current.copy(fastModelId = null) } },
                     )
                 }
 
@@ -321,14 +323,14 @@ fun SettingModelPage(vm: SettingVM = koinViewModel()) {
         }
 
         // 选择器与编辑器 Sheet 统一挂在 Column 之外（页面 Composable 上下文），回调与原实现完全一致
-        ModelListSheet(state = chatModelState, onSelect = { vm.updateSettings(settings.copy(chatModelId = it.id)) })
-        ModelListSheet(state = fallbackModelState, onSelect = { vm.updateSettings(settings.copy(fallbackChatModelId = it.id)) })
-        ModelListSheet(state = fastModelState, onSelect = { vm.updateSettings(settings.copy(fastModelId = it.id)) })
-        ModelListSheet(state = titleModelState, onSelect = { vm.updateSettings(settings.copy(titleModelId = it.id)) })
-        ModelListSheet(state = suggestionModelState, onSelect = { vm.updateSettings(settings.copy(suggestionModelId = it.id)) })
-        ModelListSheet(state = translateModelState, onSelect = { vm.updateSettings(settings.copy(translateModeId = it.id)) })
-        ModelListSheet(state = ocrModelState, onSelect = { vm.updateSettings(settings.copy(ocrModelId = it.id)) })
-        ModelListSheet(state = compressModelState, onSelect = { vm.updateSettings(settings.copy(compressModelId = it.id)) })
+        ModelListSheet(state = chatModelState, onSelect = { vm.updateSettings { current -> current.copy(chatModelId = it.id) } })
+        ModelListSheet(state = fallbackModelState, onSelect = { vm.updateSettings { current -> current.copy(fallbackChatModelId = it.id) } })
+        ModelListSheet(state = fastModelState, onSelect = { vm.updateSettings { current -> current.copy(fastModelId = it.id) } })
+        ModelListSheet(state = titleModelState, onSelect = { vm.updateSettings { current -> current.copy(titleModelId = it.id) } })
+        ModelListSheet(state = suggestionModelState, onSelect = { vm.updateSettings { current -> current.copy(suggestionModelId = it.id) } })
+        ModelListSheet(state = translateModelState, onSelect = { vm.updateSettings { current -> current.copy(translateModeId = it.id) } })
+        ModelListSheet(state = ocrModelState, onSelect = { vm.updateSettings { current -> current.copy(ocrModelId = it.id) } })
+        ModelListSheet(state = compressModelState, onSelect = { vm.updateSettings { current -> current.copy(compressModelId = it.id) } })
 
         when (editingPrompt) {
             PROMPT_EDITOR_TITLE -> TaskPromptEditorSheet(
@@ -384,20 +386,25 @@ fun SettingModelPage(vm: SettingVM = koinViewModel()) {
                 builtInNames = builtInNames,
                 onDismiss = { showPresetManager = false },
                 onSavePreset = { index, preset ->
-                    val clamped = preset.clamped()
-                    val updated = if (index == null) {
-                        settings.compressPresets + clamped
-                    } else {
-                        settings.compressPresets.toMutableList().also { it[index] = clamped }
+                    val original = index?.let { settings.compressPresets.getOrNull(it) }
+                    vm.updateSettings { current ->
+                        val presets = current.compressPresets
+                        // Another edit can move or remove the preset while the dialog is open.
+                        val slot = if (index == null) null else presets.indexOf(original ?: return@updateSettings current)
+                        if (slot == -1 || (slot == null && presets.size >= MAX_COMPRESS_PRESETS) ||
+                            !isCompressPresetNameAvailable(preset.name, presets, builtInNames, slot)
+                        ) return@updateSettings current
+                        val clamped = preset.clamped()
+                        current.copy(compressPresets = if (slot == null) presets + clamped else {
+                            presets.toMutableList().apply { this[slot] = clamped }
+                        })
                     }
-                    vm.updateSettings(settings.copy(compressPresets = updated))
                 },
                 onDeletePreset = { index ->
-                    vm.updateSettings(
-                        settings.copy(
-                            compressPresets = settings.compressPresets.filterIndexed { i, _ -> i != index },
-                        )
-                    )
+                    val original = settings.compressPresets.getOrNull(index)
+                    vm.updateSettings { current ->
+                        if (original == null) current else current.copy(compressPresets = current.compressPresets - original)
+                    }
                 },
             )
         }
@@ -410,7 +417,7 @@ fun SettingModelPage(vm: SettingVM = koinViewModel()) {
                 confirmButton = {
                     TextButton(
                         onClick = {
-                            vm.updateSettings(settings.copy(pruneCompressedPrefix = true))
+                            vm.updateSettings { current -> current.copy(pruneCompressedPrefix = true) }
                             showPruneConfirm = false
                         }
                     ) { Text(stringResource(R.string.common_confirm)) }

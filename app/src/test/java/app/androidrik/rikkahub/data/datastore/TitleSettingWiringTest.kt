@@ -45,7 +45,7 @@ class TitleSettingWiringTest {
 
         assertTrue(
             "设置页没有把这个开关接上 updateSettings",
-            page.contains("settings.copy(enableAutoTitle = it)"),
+            page.contains("vm.updateSettings { current -> current.copy(enableAutoTitle = it) }"),
         )
         assertTrue(
             "开关没有绑定到设置值",

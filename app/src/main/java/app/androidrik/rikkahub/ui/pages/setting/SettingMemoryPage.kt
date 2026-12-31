@@ -161,8 +161,8 @@ fun SettingMemoryPage(
                     description = stringResource(R.string.setting_model_page_memory_consolidation_model_desc),
                     modelId = settings.memoryConsolidationModelId,
                     providers = settings.providers,
-                    onSelect = { vm.updateSettings(settings.copy(memoryConsolidationModelId = it.id)) },
-                    onClear = { vm.updateSettings(settings.copy(memoryConsolidationModelId = null)) },
+                    onSelect = { vm.updateSettings { current -> current.copy(memoryConsolidationModelId = it.id) } },
+                    onClear = { vm.updateSettings { current -> current.copy(memoryConsolidationModelId = null) } },
                     emptyText = stringResource(R.string.setting_model_page_memory_consolidation_empty),
                 )
                 if (settings.memoryConsolidationModelId != null) {
@@ -176,7 +176,7 @@ fun SettingMemoryPage(
                         ReasoningButton(
                             reasoningLevel = settings.memoryConsolidationReasoningLevel ?: ReasoningLevel.AUTO,
                             onUpdateReasoningLevel = { level ->
-                                vm.updateSettings(settings.copy(memoryConsolidationReasoningLevel = level))
+                                vm.updateSettings { current -> current.copy(memoryConsolidationReasoningLevel = level) }
                             },
                         )
                     }

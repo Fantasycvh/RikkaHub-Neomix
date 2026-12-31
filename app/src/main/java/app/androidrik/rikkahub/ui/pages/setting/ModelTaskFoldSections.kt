@@ -38,7 +38,7 @@ internal fun CardGroupScope.titleGenerationFoldItems(
         trailingContent = {
             Switch(
                 checked = settings.enableAutoTitle,
-                onCheckedChange = { vm.updateSettings(settings.copy(enableAutoTitle = it)) },
+                onCheckedChange = { vm.updateSettings { current -> current.copy(enableAutoTitle = it) } },
             )
         },
     )
@@ -47,7 +47,7 @@ internal fun CardGroupScope.titleGenerationFoldItems(
             anchorId = "model.title_model",
             titleRes = R.string.setting_model_page_title_model,
             state = titleModelState,
-            onClear = { vm.updateSettings(settings.copy(titleModelId = null)) },
+            onClear = { vm.updateSettings { current -> current.copy(titleModelId = null) } },
         )
     }
     promptRow(
@@ -72,7 +72,7 @@ internal fun CardGroupScope.suggestionFoldItems(
         trailingContent = {
             Switch(
                 checked = settings.enableSuggestion,
-                onCheckedChange = { enabled -> vm.updateSettings(settings.copy(enableSuggestion = enabled)) },
+                onCheckedChange = { enabled -> vm.updateSettings { current -> current.copy(enableSuggestion = enabled) } },
             )
         },
     )
@@ -81,7 +81,7 @@ internal fun CardGroupScope.suggestionFoldItems(
             anchorId = "model.suggestion_model",
             titleRes = R.string.setting_model_page_suggestion_model,
             state = suggestionModelState,
-            onClear = { vm.updateSettings(settings.copy(suggestionModelId = null)) },
+            onClear = { vm.updateSettings { current -> current.copy(suggestionModelId = null) } },
         )
     }
     promptRow(
@@ -107,7 +107,7 @@ internal fun CardGroupScope.translateFoldItems(
             ReasoningButton(
                 reasoningLevel = ReasoningLevel.fromBudgetTokens(settings.translateThinkingBudget),
                 onUpdateReasoningLevel = { level ->
-                    vm.updateSettings(settings.copy(translateThinkingBudget = level.budgetTokens))
+                    vm.updateSettings { current -> current.copy(translateThinkingBudget = level.budgetTokens) }
                 },
             )
         },

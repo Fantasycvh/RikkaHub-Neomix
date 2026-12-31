@@ -40,7 +40,7 @@ internal fun CardGroupScope.compressContextFoldItems(
         anchorId = "model.compress_model",
         titleRes = R.string.setting_model_page_compress_model,
         state = compressModelState,
-        onClear = { vm.updateSettings(settings.copy(compressModelId = null)) },
+        onClear = { vm.updateSettings { current -> current.copy(compressModelId = null) } },
         emptyTextRes = R.string.setting_model_page_compress_model_follow,
     )
     promptRow(
@@ -163,7 +163,7 @@ internal fun CardGroupScope.compressContextFoldItems(
             Switch(
                 checked = settings.pruneCompressedPrefix,
                 onCheckedChange = { enabled ->
-                    if (enabled) onRequestPrune() else vm.updateSettings(settings.copy(pruneCompressedPrefix = false))
+                    if (enabled) onRequestPrune() else vm.updateSettings { current -> current.copy(pruneCompressedPrefix = false) }
                 },
             )
         },

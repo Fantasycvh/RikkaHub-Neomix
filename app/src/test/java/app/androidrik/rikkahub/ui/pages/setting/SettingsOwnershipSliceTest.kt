@@ -23,6 +23,23 @@ import java.io.File
  */
 class SettingsOwnershipSliceTest {
 
+    @Test
+    fun `moved controls only commit their own fields even when a previous edit is still pending`() {
+        val pages = listOf(
+            "extensions/ExtensionsPage.kt",
+            "setting/ToolAutomationFoldSections.kt",
+            "setting/SettingMemoryPage.kt",
+            "setting/SettingModelPage.kt",
+            "setting/ModelTaskFoldSections.kt",
+            "setting/ModelCompressFoldSection.kt",
+        )
+        val staleWrite = Regex("""vm\.updateSettings\s*\(\s*settings\.copy\s*\(""")
+        for (page in pages) {
+            val source = readMain("app/androidrik/rikkahub/ui/pages/$page")
+            assertFalse("Stale whole-settings write in $page", staleWrite.containsMatchIn(source))
+        }
+    }
+
     private fun readMain(relativePath: String): String {
         val candidates = listOf(
             File("src/main/java/$relativePath"),

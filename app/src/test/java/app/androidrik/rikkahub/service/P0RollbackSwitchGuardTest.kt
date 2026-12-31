@@ -36,7 +36,7 @@ class P0RollbackSwitchGuardTest {
         )) {
             assertTrue(
                 "工具与自动化页缺少 $field 开关（附录 C 的回滚面不完整）",
-                Regex("""settings\.copy\(\s*$field\s*=\s*\w+\s*\)""").containsMatchIn(page),
+                Regex("""vm\.updateSettings\s*\{\s*current\s*->\s*current\.copy\(\s*$field\s*=\s*\w+\s*\)""").containsMatchIn(page),
             )
         }
     }
