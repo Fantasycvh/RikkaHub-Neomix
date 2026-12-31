@@ -115,7 +115,7 @@ object ExaSearchService : SearchService<SearchServiceOptions.ExaOptions> {
                 .addHeader("Authorization", "Bearer $apiKey")
                 .build()
 
-            val response = httpClient.newCall(request).execute()
+            val response = httpClient.newCall(request).await()
             if (response.isSuccessful) {
                 val bodyRaw = response.body.string()
                 val response = runCatching {
@@ -131,7 +131,7 @@ object ExaSearchService : SearchService<SearchServiceOptions.ExaOptions> {
                 println(response.body.string())
                 error("response failed #${response.code}")
             }
-        }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 
     override suspend fun scrape(
@@ -149,7 +149,7 @@ object ExaSearchService : SearchService<SearchServiceOptions.ExaOptions> {
                 .addHeader("Authorization", "Bearer $apiKey")
                 .build()
 
-            val response = httpClient.newCall(request).execute()
+            val response = httpClient.newCall(request).await()
             if (response.isSuccessful) {
                 val bodyRaw = response.body.string()
                 val data = runCatching {
@@ -165,7 +165,7 @@ object ExaSearchService : SearchService<SearchServiceOptions.ExaOptions> {
                 println(response.body.string())
                 error("response failed #${response.code}")
             }
-        }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 
     @Serializable

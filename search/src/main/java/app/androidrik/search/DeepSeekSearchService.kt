@@ -402,7 +402,7 @@ object DeepSeekSearchService : SearchService<SearchServiceOptions.DeepSeekOption
                 .addHeader("Content-Type", "application/json")
                 .build()
 
-            val (code, bodyRaw) = httpClient.newCall(request).execute().use { response ->
+            val (code, bodyRaw) = httpClient.newCall(request).await().use { response ->
                 response.code to response.body.string()
             }
 

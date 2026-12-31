@@ -520,6 +520,9 @@ enum class DoubaoSearchMode {
 
 internal suspend fun Call.await(): Response {
     return suspendCancellableCoroutine { continuation ->
+        // 先注册取消联动再 enqueue：协程若已进入即取消，invokeOnCancellation 会立即触发并标记 call.cancel()，
+        // 后续 OkHttp 回调里的 continuation.isActive / resume(onCancellation) 均能安全收敛。
+        continuation.invokeOnCancellation { this@await.cancel() }
         enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 if (continuation.isActive) {

@@ -71,7 +71,7 @@ object BochaSearchService : SearchService<SearchServiceOptions.BochaOptions> {
                 .addHeader("Content-Type", "application/json")
                 .build()
 
-            val response = httpClient.newCall(request).execute()
+            val response = httpClient.newCall(request).await()
             if (response.isSuccessful) {
                 val bodyRaw = response.body.string()
                 val bochaResponse = runCatching {
@@ -101,7 +101,7 @@ object BochaSearchService : SearchService<SearchServiceOptions.BochaOptions> {
                 println(response.body.string())
                 error("response failed #${response.code}")
             }
-        }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 
     override suspend fun scrape(
