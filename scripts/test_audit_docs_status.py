@@ -155,6 +155,24 @@ class DocsStatusAuditTest(unittest.TestCase):
         self.assertEqual(self.kinds(), [])
         self.assertEqual(self.run_main(["--strict"]), 0)
 
+    def test_range_end_is_checked_and_unterminated_last_line_counts(self):
+        self.doc("one\ntwo", "app/src/main/java/Fixture.kt")
+        self.doc("`app/src/main/java/Fixture.kt:2` and `app/src/main/java/Fixture.kt:1-3`")
+        self.assertEqual(self.kinds(), [("N", "app/src/main/java/Fixture.kt:1-3")])
+        self.assertEqual(self.run_main(["--strict"]), 1)
+
+    def test_public_entrypoints_and_unclosed_local_links_after_a_move(self):
+        self.doc("[old](docs/moved.md)", "CONTRIBUTING.md")
+        self.doc("[guide](../missing.md)", ".github/pull_request_template.md")
+        self.doc("[old](drafts/old.md · [ok](page.md)\n[bad](other.md")
+        self.assertCountEqual(self.kinds(), [
+            ("L", "docs/moved.md"), ("L", "../missing.md"),
+            ("L", "drafts/old.md"), ("L", "other.md"),
+        ])
+
+    def test_format_without_a_value_cannot_eat_strict(self):
+        self.doc("[dead](gone.md)")
+        self.assertEqual(self.run_main(["--format", "--strict"]), 2)
 
 if __name__ == "__main__":
     unittest.main()

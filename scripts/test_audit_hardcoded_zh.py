@@ -131,6 +131,35 @@ class HardcodedZhAuditTest(unittest.TestCase):
         self.assertEqual(payload["files"], {})
         self.assertEqual(payload["gated_regressions"], [])
 
+    def test_strict_check_cannot_rewrite_its_own_baseline(self):
+        self.kt(rel_ui("components", "ui", "Widget.kt"), 'val label = "新标签"\n')
+        self.write_baseline({})
+        baseline = self.scripts / "hardcoded_zh_baseline.json"
+        before = baseline.read_bytes()
+        self.assertEqual(self.run_script("--strict", "--write-baseline").returncode, 2)
+        self.assertEqual(baseline.read_bytes(), before)
+
+    def test_inline_composable_and_preview_in_a_comment_are_not_exempt(self):
+        path = self.kt(
+            rel_ui("components", "ui", "Widget.kt"),
+            '@Composable fun Label() { Text("中文") }\n'
+            'val action = "打开" // @Preview\n'
+            'val another = "取消"\n',
+        )
+        result, payload = self.run_json("--strict")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.regression_paths(payload), [path])
+        self.assertEqual(payload["gated_regressions"][0]["now"], 3)
+
+    def test_expression_preview_does_not_hide_the_next_function(self):
+        self.kt(
+            rel_ui("pages", "assistant", "detail", "Demo.kt"),
+            '@Preview\n@Composable fun PreviewLabel() = Text("预览")\n'
+            'fun label() = "中文"\n',
+        )
+        result, payload = self.run_json("--strict")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(payload["total"], 1)
 
 if __name__ == "__main__":
     unittest.main()

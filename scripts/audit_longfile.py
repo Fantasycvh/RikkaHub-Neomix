@@ -254,23 +254,29 @@ def main(argv):
                 else:
                     index += 1
                     value = tokens[index] if index < len(tokens) else ""
+                if not value or value.startswith("--"):
+                    print(f"{name} 缺少参数", file=sys.stderr)
+                    return 2
                 field = value_opts[name]
                 if field == "threshold":
+                    if not value.isdecimal() or int(value) <= 0:
+                        print("--threshold 需要正整数", file=sys.stderr)
+                        return 2
                     threshold = int(value)
                 elif field == "format":
+                    if value not in ("text", "tsv", "md", "json"):
+                        print(f"不支持的输出格式 {value}", file=sys.stderr)
+                        return 2
                     fmt = value
                 elif field == "baseline":
-                    if not value:
-                        print("--baseline 需要一个基线文件路径", file=sys.stderr)
-                        return 2
                     baseline_path = value
                 else:
-                    if not value:
-                        print("--write-baseline 需要一个输出文件路径", file=sys.stderr)
-                        return 2
                     write_baseline_path = value
+            elif token in ("--fail-on-new", "--include-tests"):
+                flags.add(token)
             else:
-                flags.add(name)
+                print(f"无法识别参数 {token}", file=sys.stderr)
+                return 2
         else:
             positional.append(token)
         index += 1
@@ -290,6 +296,16 @@ def main(argv):
         positional[0] if positional
         else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     )
+
+    if len(positional) > 1 or not os.path.isdir(root):
+        print("请指定一个有效的仓库目录", file=sys.stderr)
+        return 2
+    if write_baseline_path is not None:
+        ledger = os.path.join(root, "scripts", "longfile_decisions.json")
+        if (os.path.exists(ledger) and os.path.exists(write_baseline_path)
+                and os.path.samefile(ledger, write_baseline_path)):
+            print("不能用基线覆盖长文件裁决台账", file=sys.stderr)
+            return 2
 
     decisions = load_decisions(root)
     hits, _ = scan(

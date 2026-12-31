@@ -232,6 +232,26 @@ class LongFileAuditTest(unittest.TestCase):
         )
         self.assertFalse(out.exists())
 
+    def test_missing_root_cannot_pass_or_overwrite_baseline(self):
+        baseline = self.write_baseline(["keep.kt"])
+        before = baseline.read_bytes()
+        for flags in (["--fail-on-new", "--baseline"], ["--write-baseline"]):
+            rc = audit.main(["audit_longfile.py", str(self.root / "missing"), "--threshold", "50",
+                             *flags, str(baseline)])
+            self.assertNotEqual(rc, 0)
+            self.assertEqual(baseline.read_bytes(), before)
+
+    def test_missing_option_values_and_typos_cannot_disable_the_gate(self):
+        for flags in (["--format", "--fail-on-new"], ["--baseline", "--fail-on-new"],
+                      ["--threshold", "bad"], ["--fail-on-new", "--basline=missing"]):
+            self.assertEqual(self.run_main(flags), 2, flags)
+
+    def test_baseline_cannot_overwrite_decisions(self):
+        self.write_decisions(verdicts={})
+        path = self.root / "scripts" / "longfile_decisions.json"
+        before = path.read_bytes()
+        self.assertNotEqual(self.run_main(["--write-baseline", str(path)]), 0)
+        self.assertEqual(path.read_bytes(), before)
 
 if __name__ == "__main__":
     unittest.main()

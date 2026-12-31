@@ -18,7 +18,7 @@
   - `app/src/main/java/app/androidrik/rikkahub/ui/components/ui/`
 
 用法：
-  python scripts/audit_hardcoded_zh.py [repo-root] [--format text|json] [--strict] [--write-baseline]
+  python scripts/audit_hardcoded_zh.py [repo-root] [--format text|json] [--strict | --write-baseline]
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ GATED_DISPLAY = ", ".join(
 
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 STRING_RE = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
-PREVIEW_RE = re.compile(r"@Preview\b")
+PREVIEW_RE = re.compile(r"^\s*(?:@Composable\s+)?@Preview\b")
 
 
 def strip_line_comment(line: str) -> str:
@@ -89,16 +89,18 @@ def count_file(path: str) -> int:
         stripped = line.strip()
         if stripped.startswith("//") or stripped.startswith("*") or stripped.startswith("/*"):
             continue
-        if PREVIEW_RE.search(line):
+        code = strip_line_comment(line)
+        structure = STRING_RE.sub('""', code)
+        if PREVIEW_RE.search(structure):
             in_preview = True
             preview_depth = depth
-        code = strip_line_comment(line)
-        depth += code.count("{") - code.count("}")
+        depth += structure.count("{") - structure.count("}")
         if in_preview:
-            if depth <= preview_depth and "}" in code:
+            # An expression-bodied preview may have no closing brace at all.
+            if depth <= preview_depth and ("}" in structure or re.search(r"\bfun\b.*\)\s*=", structure)):
                 in_preview = False
             continue
-        if stripped.startswith("@Composable") or stripped.startswith("import "):
+        if stripped.startswith("import "):
             continue
         for literal in STRING_RE.findall(code):
             if CJK_RE.search(literal):
@@ -137,8 +139,9 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("root", nargs="?", default=os.getcwd())
     parser.add_argument("--format", choices=("text", "json"), default="text")
-    parser.add_argument("--strict", action="store_true")
-    parser.add_argument("--write-baseline", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--strict", action="store_true")
+    mode.add_argument("--write-baseline", action="store_true")
     args = parser.parse_args(argv[1:])
     root = args.root
     if not os.path.isdir(os.path.join(root, SRC_ROOT)):

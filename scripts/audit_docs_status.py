@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""AGENTS.md、docs/ 与仓库现状的一致性核查（AGENTS.md「重构与架构维护」周度体检的机器检查，只读）。
+"""仓库入口文档、docs/ 与仓库现状的一致性核查（AGENTS.md「重构与架构维护」周度体检的机器检查，只读）。
 
 三类可机械判定的失真，其余（结论是否被代码推翻）留给人工：
 
@@ -39,6 +39,8 @@ CODE_EXTS = (".kt", ".kts", ".java", ".py", ".ts", ".tsx", ".js", ".json",
              ".xml", ".yml", ".yaml", ".gradle", ".toml", ".md", ".sh")
 
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+# A missing closing parenthesis otherwise silently drops a moved Markdown link from LINK_RE.
+UNCLOSED_MD_RE = re.compile(r'!?\[[^\]\n]*\]\(((?!https?://)[^\s()]+\.md)(?=\s|$)(?!\s*(?:"[^"]*")?\s*\))')
 CODE_SPAN_RE = re.compile(r"`([^`\n]+)`")
 FENCE_RE = re.compile(r"```.*?```", re.S)
 PATH_RE = re.compile(
@@ -96,11 +98,8 @@ def strip_code(text):
 
 
 def line_count(path):
-    total = 0
     with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            total += chunk.count(b"\n")
-    return total
+        return sum(1 for _ in handle)
 
 
 def check_doc(root, doc_path, rules, findings):
@@ -112,7 +111,10 @@ def check_doc(root, doc_path, rules, findings):
         for pattern in rules.get("path_check_doc_ignore", [])
     )
 
-    for match in LINK_RE.finditer(strip_code(raw)):
+    prose = strip_code(raw)
+    for match in UNCLOSED_MD_RE.finditer(prose):
+        findings.append(Finding("L", rel_doc, match.group(1), "Markdown 链接缺少右括号"))
+    for match in LINK_RE.finditer(prose):
         target = match.group(1)
         if target.startswith(("http://", "https://", "mailto:", "#")) or "<" in target:
             continue
@@ -134,7 +136,7 @@ def check_doc(root, doc_path, rules, findings):
         line_no = None
         tail = LINE_TAIL_RE.search(token)
         if tail:
-            line_no = int(tail.group(1))
+            line_no = max(int(tail.group(1)), int(tail.group(2) or 0))
             token = token[: tail.start()]
         if not PATH_RE.match(token) or ignored(token, rules):
             continue
@@ -155,7 +157,7 @@ def check_doc(root, doc_path, rules, findings):
         if line_no is not None and target.endswith(CODE_EXTS):
             total = line_count(target)
             if line_no > total:
-                findings.append(Finding("N", rel_doc, f"{token}:{line_no}",
+                findings.append(Finding("N", rel_doc, match.group(1).strip(),
                                         f"文件实际 {total} 行"))
 
 
@@ -163,9 +165,10 @@ def scan(root, rules=None):
     root = os.path.abspath(root)
     rules = rules or load_ignore(root)
     findings = []
-    guide = os.path.join(root, "AGENTS.md")
-    if os.path.isfile(guide):
-        check_doc(root, guide, rules, findings)
+    for name in ("AGENTS.md", "README.md", "CONTRIBUTING.md", ".github/pull_request_template.md"):
+        guide = os.path.join(root, name)
+        if os.path.isfile(guide):
+            check_doc(root, guide, rules, findings)
     docs_root = os.path.join(root, DOCS_DIR)
     for dirpath, _dirnames, filenames in os.walk(docs_root):
         for name in filenames:
@@ -220,9 +223,15 @@ def main(argv):
                     fmt = inline
                 else:
                     index += 1
-                    fmt = tokens[index] if index < len(tokens) else "text"
+                    fmt = tokens[index] if index < len(tokens) else ""
+                if fmt not in ("text", "md", "json"):
+                    print("--format 需要 text、md 或 json", file=sys.stderr)
+                    return 2
+            elif token == "--strict":
+                flags.add(token)
             else:
-                flags.add(name)
+                print(f"无法识别参数 {token}", file=sys.stderr)
+                return 2
         else:
             positional.append(token)
         index += 1
@@ -230,6 +239,9 @@ def main(argv):
         positional[0] if positional
         else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     )
+    if len(positional) > 1 or not os.path.isdir(root):
+        print("请指定一个有效的仓库目录", file=sys.stderr)
+        return 2
     findings = scan(root)
     print(render(findings, root, fmt))
     counts = {kind: sum(1 for f in findings if f.kind == kind) for kind in ("L", "P", "N")}
