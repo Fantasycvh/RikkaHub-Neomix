@@ -437,10 +437,9 @@ Yuihub 把 `ChatDrawer` 重写为「会话 / 文件」双面板（1020 行），
 **采纳的两个低成本子集**：
 
 1. **抽屉新增「文件」分段**（不重排现有会话面板）：只加一个 tab 分支，复用 fork 现有文件列表组件（`WorkspaceDetailPage` 的文件列表刚加过 SVG 缩略图，形态成熟）。
-2. **缓存 + 文件名搜索**（纯 repository 层，与 UI 解耦，可直接借鉴）：
-   - `filesCache: MutableMap<String, List<WorkspaceFileEntry>>` + 预加载根目录 + 失效（`invalidateFilesCache`）
-   - `searchFilesByName`：BFS 遍历 + limit 80 + 防抖 250ms → **实现时漏了防抖与缓存失效，2026-09-16 补（`ffeba56b`）**：搜索改 `LaunchedEffect` + `delay(250)`（key 变化取消上一个协程即天然防抖）；`invalidateFilesCache()` 原为死代码（定义了无人调用）→ 进入文件面板时失效并重载
-   - 这两项可独立先做（`WorkspaceRepository` 侧），不依赖 UI 改造
+2. **缓存 + 文件名搜索**（讨论 #11 修正，2026-12-31）
+   - 只有打开文件面板后才读取目录。面板内按路径缓存成功结果，离开、切换工作区或文件变更后重新加载。聊天启动和隐藏抽屉不预连 SSH。
+   - `WorkspaceFilesPanel` 负责请求生命周期和 250ms 搜索防抖，`WorkspaceRepository.searchFilesByName` 按广度优先遍历，默认最多返回 80 项。根目录读取失败显示重试，单个不可访问的子目录可以跳过。
 
 ### 6.5.3 不跟：`ChatMessageNerdLine` 精简
 
@@ -487,7 +486,7 @@ Yuihub 把消息统计行改为图标化（tokens/缓存图标）。fork 的 ner
 - `app/.../ui/components/message/CompactionRow.kt`（不可展开，我们的改进点）
 - `app/.../data/ai/tools/WorkspaceTools.kt` `createPresentFileTool`（**附录 C 发送文件工具**）
 - `app/.../ui/components/message/ChatMessagePresentedFiles.kt` 文件卡片 + 打开/导出/分享（**附录 C**）
-- `app/.../ui/pages/chat/ChatDrawer.kt` / `ChatDrawerVM.kt` 侧滑双面板 + `filesCache` / `searchFilesByName`（**附录 C 两个子集**）
+- `app/.../ui/pages/chat/ChatDrawer.kt` / `DrawerFilesPanel.kt` 文件面板 + `DrawerFileLoader` / `searchFilesByName`（**附录 C 两个子集**）
 - `app/.../data/repository/WorkspaceRepository.kt` `searchFilesByName`（BFS + limit）
 - 提交 `e0cb5101`（自动压缩）、`6857dd18`（修复自动压缩失效）、`3c31a625`（侧滑文件页/发送文件工具）
 

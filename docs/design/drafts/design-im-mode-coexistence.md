@@ -43,7 +43,7 @@
 1. **抽屉独有能力分工**：
    - 跨助手会话流：`HomeConversationsTab` 走 `ConversationDAO.getAllLightConversationsPaging(kind)`，固定 `WHERE hidden = 0 AND (:kind IS NULL OR conversation_kind = :kind) ORDER BY $CONVERSATION_ORDER_BY_TIME`，严守单点排序常量护栏，不混入单助手 `sort_order`。
    - 群聊：统一时间流 + 条件筛选芯片；长按支持置顶 / 群详情（`GroupChatSheet`） / 删除（`ChatService.deleteGroupConversation`）。
-   - 工作区文件：IM 模式下 `ChatTopBar`「更多」菜单在绑定工作区且非群聊时显示「工作区文件」，点击弹出 `AppModalBottomSheet` 复用 `WorkspaceFilesPanel`（通过 `ChatDrawerVM` 可选 `workspaceIdOverride` 保证读取当前会话助手工作区）。
+   - 工作区文件：IM 模式下 `ChatTopBar`「更多」菜单在绑定工作区且非群聊时显示「工作区文件」，点击弹出 `AppModalBottomSheet` 复用 `WorkspaceFilesPanel`，直接传入当前会话助手的工作区 ID，关闭面板即取消读取。
    - 抽屉头部/底部入口收敛至 `ProfilePage`（头像昵称编辑、`Greeting`、`BackupReminderCard`、历史/收藏/统计磁贴、媒体创作/AI 翻译/按开关显示的任务中心、设置）。助手管理从「助手」Tab 顶栏进入 `Screen.Assistant`。
 2. **显式 `assistantId` 透传**：`Screen.Chat.assistantId` → `ChatPage` → `ChatVM` → `ChatService.initializeConversation(id, assistantId)` → `ConversationHistoryLoader`；仅在新建未落库会话时使用显式 `assistantId` 并同步全局当前助手，已存在会话忽略该参数，无效/已删 id 回退当前助手。
 3. **草稿生命周期**：`ChatDraftStore` 维护 `draftPreviews: StateFlow<Map<Uuid, String>>` 与 `draftConversationIds` 原子发布；IM 首页会话行有草稿时展示 `[草稿]` + 单行预览；结合决策 A3 清理 0 消息空草稿占位行。

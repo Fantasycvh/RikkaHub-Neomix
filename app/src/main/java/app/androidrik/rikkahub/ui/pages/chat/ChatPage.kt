@@ -179,8 +179,6 @@ import app.androidrik.rikkahub.ui.hooks.EditStateContent
 import app.androidrik.rikkahub.ui.hooks.useEditState
 import app.androidrik.rikkahub.utils.base64Decode
 import app.androidrik.rikkahub.ui.navigation.isAllowedFileType
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.fillMaxHeight
 import app.androidrik.rikkahub.ui.components.ui.AppModalBottomSheet
 import app.androidrik.rikkahub.ui.pages.home.NewChatAssistantSheet
@@ -618,6 +616,7 @@ fun ChatPage(
                         settings = setting,
                         glassState = drawerGlassState,
                         drawerModifier = Modifier.fillMaxWidth(),
+                        drawerVisible = drawerOpen,
                     )
                 },
                 content = {
@@ -1383,50 +1382,31 @@ private fun ChatPageContent(
             onDismiss = { showNewChatAssistantPicker = false },
         )
     }
+    var imFilesPath by remember(imBoundWorkspaceId) { mutableStateOf("") }
     if (showWorkspaceFilesSheet && imBoundWorkspaceId != null) {
-        val activity = LocalActivity.current as? ComponentActivity
-        if (activity != null) {
-            val drawerVm: ChatDrawerVM = koinViewModel(viewModelStoreOwner = activity)
-            val workspaceFiles by drawerVm.workspaceFiles.collectAsStateWithLifecycle()
-            val filesPath by drawerVm.filesPath.collectAsStateWithLifecycle()
-            val filesSearchResults by drawerVm.filesSearchResults.collectAsStateWithLifecycle()
-            var filesSearchInput by rememberSaveable(imBoundWorkspaceId.toString()) { mutableStateOf("") }
-            LaunchedEffect(imBoundWorkspaceId) {
-                drawerVm.invalidateFilesCache(imBoundWorkspaceId)
-            }
-            LaunchedEffect(filesPath, imBoundWorkspaceId) {
-                drawerVm.loadWorkspaceFiles(imBoundWorkspaceId)
-            }
-            LaunchedEffect(filesSearchInput, imBoundWorkspaceId) {
-                delay(250)
-                drawerVm.searchWorkspaceFiles(filesSearchInput, imBoundWorkspaceId)
-            }
-            AppModalBottomSheet(onDismissRequest = { showWorkspaceFilesSheet = false }) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.85f)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.home_page_workspace_files),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                    )
-                    WorkspaceFilesPanel(
-                        workspaceId = imBoundWorkspaceId.toString(),
-                        files = workspaceFiles,
-                        path = filesPath,
-                        searchQuery = filesSearchInput,
-                        searchResults = filesSearchResults,
-                        onSearchChange = { filesSearchInput = it },
-                        onEnterDir = { drawerVm.enterFilesDir(it, imBoundWorkspaceId) },
-                        onUpDir = { drawerVm.navigateFilesUp(imBoundWorkspaceId) },
-                        onChanged = { drawerVm.invalidateFilesCache(imBoundWorkspaceId) },
-                        navController = navController,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+        var filesSearchInput by rememberSaveable(imBoundWorkspaceId.toString()) { mutableStateOf("") }
+        AppModalBottomSheet(onDismissRequest = { showWorkspaceFilesSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.85f)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.home_page_workspace_files),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                )
+                WorkspaceFilesPanel(
+                    workspaceId = imBoundWorkspaceId.toString(),
+                    active = true,
+                    path = imFilesPath,
+                    onPathChange = { imFilesPath = it },
+                    searchQuery = filesSearchInput,
+                    onSearchChange = { filesSearchInput = it },
+                    navController = navController,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }

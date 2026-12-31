@@ -30,10 +30,7 @@ import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.repository.FolderRepository
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.data.task.TaskStateMappings
-import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.service.ChatService
-import app.androidrik.workspace.WorkspaceFileEntry
-import app.androidrik.workspace.WorkspaceStorageArea
 import app.androidrik.workspace.WorkspaceTaskSnapshot
 import kotlin.uuid.Uuid
 
@@ -258,94 +255,6 @@ class ChatDrawerVM(
         viewModelScope.launch {
             // 经 ChatService 移动：活跃会话会先同步内存态，避免后续整对象保存覆盖 folder_id
             chatService.moveConversationToFolder(conversationId, folderId)
-        }
-    }
-
-    // ---- 抽屉「文件」面板（工作区文件浏览，子集：目录导航 + 缓存 + 文件名搜索）----
-
-    /** 目录级缓存：workspaceId → (path → 文件列表)，切回时秒开且避免跨助手串缓存 */
-    private val filesCache: MutableMap<String, MutableMap<String, List<WorkspaceFileEntry>>> = mutableMapOf()
-    private var activeWorkspaceKey: String? = null
-
-    private fun syncWorkspaceContext(workspaceKey: String) {
-        if (activeWorkspaceKey != workspaceKey) {
-            activeWorkspaceKey = workspaceKey
-            _filesPath.value = ""
-            _filesSearchQuery.value = ""
-            _filesSearchResults.value = null
-        }
-    }
-
-    private val _filesPath = MutableStateFlow("")
-    val filesPath: StateFlow<String> = _filesPath.asStateFlow()
-
-    private val _workspaceFiles = MutableStateFlow<List<WorkspaceFileEntry>>(emptyList())
-    val workspaceFiles: StateFlow<List<WorkspaceFileEntry>> = _workspaceFiles.asStateFlow()
-
-    private val _filesSearchQuery = MutableStateFlow("")
-    val filesSearchQuery: StateFlow<String> = _filesSearchQuery.asStateFlow()
-
-    private val _filesSearchResults = MutableStateFlow<List<WorkspaceFileEntry>?>(null)
-    val filesSearchResults: StateFlow<List<WorkspaceFileEntry>?> = _filesSearchResults.asStateFlow()
-
-    /** 当前助手绑定的工作区 id；未绑定返回 null */
-    val boundWorkspaceId: Uuid? get() = settingsStore.settingsFlow.value.getCurrentAssistant().workspaceId
-
-    fun enterFilesDir(path: String, workspaceIdOverride: Uuid? = null) {
-        val workspaceId = workspaceIdOverride ?: boundWorkspaceId
-        if (workspaceId != null) syncWorkspaceContext(workspaceId.toString())
-        _filesPath.value = path
-        loadWorkspaceFiles(workspaceIdOverride)
-    }
-
-    fun navigateFilesUp(workspaceIdOverride: Uuid? = null) {
-        val workspaceId = workspaceIdOverride ?: boundWorkspaceId
-        if (workspaceId != null) syncWorkspaceContext(workspaceId.toString())
-        val parent = _filesPath.value.substringBeforeLast('/', "").trim('/')
-        enterFilesDir(parent, workspaceIdOverride)
-    }
-
-    fun invalidateFilesCache(workspaceIdOverride: Uuid? = null) {
-        val targetKey = (workspaceIdOverride ?: boundWorkspaceId)?.toString()
-        if (targetKey != null) {
-            syncWorkspaceContext(targetKey)
-            filesCache.remove(targetKey)
-        } else {
-            filesCache.clear()
-        }
-        // 批量操作（导入/删除/重命名）后立刻重拉当前目录与活动搜索结果，
-        // 否则界面继续显示旧列表，已被删除/改名的路径还能被再次操作。
-        loadWorkspaceFiles(workspaceIdOverride)
-        if (_filesSearchQuery.value.isNotBlank()) searchWorkspaceFiles(_filesSearchQuery.value, workspaceIdOverride)
-    }
-
-    fun loadWorkspaceFiles(workspaceIdOverride: Uuid? = null) {
-        val workspaceId = workspaceIdOverride ?: boundWorkspaceId ?: return
-        val workspaceKey = workspaceId.toString()
-        syncWorkspaceContext(workspaceKey)
-        val path = _filesPath.value
-        viewModelScope.launch {
-            val dirCache = filesCache.getOrPut(workspaceKey) { mutableMapOf() }
-            val entries = dirCache[path] ?: run {
-                val loaded = workspaceRepo.listFiles(workspaceKey, WorkspaceStorageArea.FILES, path)
-                dirCache[path] = loaded
-                loaded
-            }
-            _workspaceFiles.value = entries
-        }
-    }
-
-    fun searchWorkspaceFiles(query: String, workspaceIdOverride: Uuid? = null) {
-        val workspaceId = workspaceIdOverride ?: boundWorkspaceId
-        if (workspaceId != null) syncWorkspaceContext(workspaceId.toString())
-        _filesSearchQuery.value = query
-        if (workspaceId == null) return
-        if (query.isBlank()) {
-            _filesSearchResults.value = null
-            return
-        }
-        viewModelScope.launch {
-            _filesSearchResults.value = workspaceRepo.searchFilesByName(workspaceId.toString(), query)
         }
     }
 }

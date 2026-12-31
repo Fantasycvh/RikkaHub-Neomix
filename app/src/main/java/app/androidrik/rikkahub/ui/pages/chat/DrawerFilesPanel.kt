@@ -12,6 +12,9 @@ import androidx.compose.material3.MaterialTheme
 import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,29 +29,49 @@ import com.composables.icons.lucide.Import
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.ui.context.Navigator
 import app.androidrik.rikkahub.utils.openTruncatingOutputStream
+import app.androidrik.rikkahub.ui.components.ui.AppTextButton
 import app.androidrik.workspace.WorkspaceFileEntry
+import app.androidrik.workspace.WorkspaceStorageArea
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
  * 抽屉「文件」面板：工作区文件浏览（FILES 区）。
  * 目录导航 + 文件名搜索；点击目录进入，点击文件跳工作区文件详情页。
- * 列表数据来自 ChatDrawerVM（目录级缓存 + BFS 搜索）。
+ * 目录缓存仅在本次打开期间有效，关闭、切换工作区、修改文件时失效。
  */
 @Composable
 internal fun WorkspaceFilesPanel(
     workspaceId: String,
-    files: List<WorkspaceFileEntry>,
+    active: Boolean,
     path: String,
+    onPathChange: (String) -> Unit,
     searchQuery: String,
-    searchResults: List<WorkspaceFileEntry>?,
     onSearchChange: (String) -> Unit,
-    onEnterDir: (String) -> Unit,
-    onUpDir: () -> Unit,
-    onChanged: () -> Unit,
     navController: Navigator,
     modifier: Modifier = Modifier,
-) {
+) = key(workspaceId) {
     val repository = org.koin.compose.koinInject<app.androidrik.rikkahub.data.repository.WorkspaceRepository>()
+    var revision by remember { mutableIntStateOf(0) }
+    val onChanged = { revision += 1 }
+    // The sliding drawer stays composed offscreen. Only an open Files panel may start remote I/O.
+    val loader = remember(active, revision) {
+        DrawerFileLoader(
+            list = { repository.listFiles(workspaceId, WorkspaceStorageArea.FILES, it) },
+            search = { repository.searchFilesByName(workspaceId, it) },
+        )
+    }
+    var listing by remember(loader, path, searchQuery) {
+        mutableStateOf<Result<List<WorkspaceFileEntry>>?>(null)
+    }
+    if (active) {
+        LaunchedEffect(loader, path, searchQuery) {
+            listing = loader.load(path, searchQuery)
+        }
+    }
     val workspaceEntity by androidx.compose.runtime.produceState<app.androidrik.rikkahub.data.db.entity.WorkspaceEntity?>(
         initialValue = null,
         key1 = workspaceId,
@@ -90,7 +113,7 @@ internal fun WorkspaceFilesPanel(
         exportPath = if (searchQuery.isBlank()) path else ""
         exportPicker.launch("workspace-files.zip")
     }
-    val visible = if (searchQuery.isNotBlank()) searchResults.orEmpty() else files
+    val visible = listing?.getOrNull().orEmpty()
     // 搜索结果可能同时含目录与其后代：删除折叠到最外层目录（递归删除会带上后代），
     // 重命名禁止祖先/后代同批（先改父目录会让子项旧路径失效，与预览不符）。
     val chosenPaths = visible.filter { it.path in selected }.map { it.path }
@@ -143,10 +166,19 @@ internal fun WorkspaceFilesPanel(
                 Icon(com.composables.icons.lucide.Lucide.Import, contentDescription = stringResource(R.string.workspace_detail_import_file))
             }
         }
+        if (active && listing == null) {
+            androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        val failed = listing?.isFailure == true
+        if (failed) {
+            AppTextButton(onClick = onChanged) { Text(stringResource(R.string.card_action_retry)) }
+        }
         app.androidrik.rikkahub.ui.components.workspace.WorkspaceFileBrowser(
             entries = visible, path = path,
             area = app.androidrik.workspace.WorkspaceStorageArea.FILES,
-            loading = false, error = null, compact = true, showAreaSelector = false,
+            loading = listing == null,
+            error = if (failed) stringResource(R.string.workspace_detail_load_files_failed) else null,
+            compact = true, showAreaSelector = false,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp),
             modifier = Modifier.weight(1f),
             selecting = selecting, selectedPaths = selected,
@@ -155,9 +187,9 @@ internal fun WorkspaceFilesPanel(
             onLongPress = if (localFiles) {
                 { entry -> selecting = true; selected = selected + entry.path }
             } else null,
-            onGoUp = onUpDir,
+            onGoUp = { onPathChange(path.substringBeforeLast('/', "").trim('/')) },
             onOpen = { entry ->
-                if (entry.isDirectory) onEnterDir(entry.path)
+                if (entry.isDirectory) onPathChange(entry.path)
                 else navController.navigate(Screen.WorkspaceFileEditor(workspaceId, "FILES", entry.path))
             },
             onDelete = { deleteEntries = listOf(it) },
@@ -177,5 +209,32 @@ internal fun WorkspaceFilesPanel(
                 { actions.rename(chosenForRename.mapNotNull { p -> visible.firstOrNull { it.path == p } }); selecting = false }
             } else null,
         )
+    }
+}
+
+/** One panel and workspace per loader. Never cache failed or cancelled listings. */
+internal class DrawerFileLoader(
+    private val list: suspend (String) -> List<WorkspaceFileEntry>,
+    private val search: suspend (String) -> List<WorkspaceFileEntry>,
+) {
+    private val directories = mutableMapOf<String, List<WorkspaceFileEntry>>()
+
+    suspend fun load(path: String, query: String): Result<List<WorkspaceFileEntry>> = try {
+        val entries = if (query.isBlank()) {
+            directories[path] ?: list(path).also {
+                currentCoroutineContext().ensureActive()
+                directories[path] = it
+            }
+        } else {
+            delay(250) // Debounce before walking the workspace.
+            search(query)
+        }
+        currentCoroutineContext().ensureActive()
+        Result.success(entries)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        currentCoroutineContext().ensureActive()
+        Result.failure(error)
     }
 }

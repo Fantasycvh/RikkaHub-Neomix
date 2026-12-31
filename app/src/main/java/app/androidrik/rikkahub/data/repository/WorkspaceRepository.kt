@@ -595,28 +595,12 @@ class WorkspaceRepository(
         query: String,
         limit: Int = 80,
     ): List<WorkspaceFileEntry> = withContext(Dispatchers.IO) {
-        val needle = query.trim().lowercase()
-        if (needle.isEmpty()) return@withContext emptyList()
+        if (query.trim().isEmpty()) return@withContext emptyList()
         val workspace = getById(id) ?: return@withContext emptyList()
         val backend = backendOf(workspace)
-        val results = mutableListOf<WorkspaceFileEntry>()
-        val pending = ArrayDeque<String>()
-        pending.add("")
-        while (pending.isNotEmpty() && results.size < limit) {
-            val dir = pending.removeFirst()
-            val entries = runCatching {
-                backend.listFiles(WorkspaceStorageArea.FILES, dir)
-            }.getOrElse { emptyList() }
-            for (entry in entries) {
-                if (results.size >= limit) break
-                if (entry.isDirectory) {
-                    pending.add(entry.path)
-                } else if (entry.name.lowercase().contains(needle)) {
-                    results.add(entry)
-                }
-            }
+        searchFilesByNameBfs(query, limit) { dir ->
+            runInterruptible { backend.listFiles(WorkspaceStorageArea.FILES, dir) }
         }
-        results
     }
 
     /**
@@ -1643,6 +1627,41 @@ internal fun normalizeNewFolderName(raw: String): String {
     }
     require(!name.startsWith(".l2s.")) { "Invalid folder name: $raw" }
     return name
+}
+
+internal suspend fun searchFilesByNameBfs(
+    query: String,
+    limit: Int = 80,
+    listDir: suspend (String) -> List<WorkspaceFileEntry>,
+): List<WorkspaceFileEntry> {
+    val needle = query.trim().lowercase()
+    if (needle.isEmpty() || limit <= 0) return emptyList()
+    val results = mutableListOf<WorkspaceFileEntry>()
+    val pending = ArrayDeque<String>()
+    pending.add("")
+    while (pending.isNotEmpty() && results.size < limit) {
+        val dir = pending.removeFirst()
+        currentCoroutineContext().ensureActive()
+        val entries = try {
+            listDir(dir)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            // A failed root listing is not an empty search. Still skip inaccessible subdirectories.
+            if (dir.isEmpty()) throw error
+            continue
+        }
+        for (entry in entries) {
+            if (results.size >= limit) break
+            if (entry.isDirectory) {
+                pending.add(entry.path)
+            } else if (entry.name.lowercase().contains(needle)) {
+                results.add(entry)
+            }
+        }
+    }
+    return results
 }
 
 private fun mimeTypeOf(fileName: String): String {

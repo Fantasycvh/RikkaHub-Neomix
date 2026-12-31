@@ -74,7 +74,6 @@ import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -120,7 +119,6 @@ import app.androidrik.rikkahub.ui.hooks.readBooleanPreference
 import app.androidrik.rikkahub.ui.modifier.onClick
 import app.androidrik.rikkahub.ui.navigation.navigateToChatPage
 import app.androidrik.rikkahub.utils.toDp
-import app.androidrik.workspace.WorkspaceFileEntry
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
@@ -133,6 +131,7 @@ fun ChatDrawerContent(
     current: Conversation,
     glassState: HazeState? = null,
     drawerModifier: Modifier = Modifier.width(300.dp),
+    drawerVisible: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -226,7 +225,7 @@ fun ChatDrawerContent(
     val bottomSheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
 
     // 抽屉面板：当前助手绑定工作区时提供「会话 / 文件」切换（文件段 = 工作区文件浏览）
-    val boundWorkspaceId = drawerVm.boundWorkspaceId
+    val boundWorkspaceId = settings.getCurrentAssistant().workspaceId
     val panel = DrawerPanel.entries.find { it.name == panelName } ?: DrawerPanel.CHATS
     val showGroupsPanel = panel == DrawerPanel.GROUPS
     val showFilesPanel = panel == DrawerPanel.FILES && boundWorkspaceId != null
@@ -237,27 +236,8 @@ fun ChatDrawerContent(
         if (boundWorkspaceId == null && panel == DrawerPanel.FILES) drawerVm.selectPanel(DrawerPanel.CHATS)
     }
 
-    // 文件面板状态（目录/搜索）
-    val workspaceFiles by drawerVm.workspaceFiles.collectAsStateWithLifecycle()
-    val filesPath by drawerVm.filesPath.collectAsStateWithLifecycle()
-    val filesSearchQuery by drawerVm.filesSearchQuery.collectAsStateWithLifecycle()
-    val filesSearchResults by drawerVm.filesSearchResults.collectAsStateWithLifecycle()
-    var filesSearchInput by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(filesPath) { drawerVm.loadWorkspaceFiles() }
-    // 每次进入文件面板都失效并重载：缓存只服务于「面板内目录导航秒开」，
-    // 而 AI 随时可能刚往工作区写过文件，不刷新会让用户看到过期目录。
-    LaunchedEffect(showFilesPanel, boundWorkspaceId) {
-        if (showFilesPanel && boundWorkspaceId != null) {
-            drawerVm.invalidateFilesCache()
-            drawerVm.loadWorkspaceFiles()
-        }
-    }
-    // 搜索防抖 250ms（避免每次按键都跑一遍 BFS 遍历）：
-    // LaunchedEffect 在 key 变化时会取消上一个协程，delay 因此天然实现防抖。
-    LaunchedEffect(filesSearchInput) {
-        delay(SEARCH_DEBOUNCE_MS)
-        drawerVm.searchWorkspaceFiles(filesSearchInput)
-    }
+    var filesPath by remember(boundWorkspaceId) { mutableStateOf("") }
+    var filesSearchInput by rememberSaveable(boundWorkspaceId) { mutableStateOf("") }
 
     // 文件夹相关状态
     var showMoveToFolderSheet by remember { mutableStateOf(false) }
@@ -500,14 +480,11 @@ fun ChatDrawerContent(
             } else if (showFilesPanel && boundWorkspaceId != null) {
                 WorkspaceFilesPanel(
                     workspaceId = boundWorkspaceId.toString(),
-                    files = workspaceFiles,
+                    active = drawerVisible,
                     path = filesPath,
+                    onPathChange = { filesPath = it },
                     searchQuery = filesSearchInput,
-                    searchResults = filesSearchResults,
                     onSearchChange = { filesSearchInput = it },
-                    onEnterDir = drawerVm::enterFilesDir,
-                    onUpDir = drawerVm::navigateFilesUp,
-                    onChanged = drawerVm::invalidateFilesCache,
                     navController = navController,
                     modifier = Modifier.weight(1f),
                 )
@@ -1096,11 +1073,6 @@ fun ChatDrawerContent(
         )
     }
 }
-
-
-/** 抽屉「会话 / 文件」面板切换器（助手绑定工作区时显示）。 */
-/** 文件面板搜索防抖窗口（避免每次按键触发一次 BFS 遍历）。 */
-private const val SEARCH_DEBOUNCE_MS = 250L
 
 
 private fun formatDrawerFileSize(bytes: Long): String = when {
