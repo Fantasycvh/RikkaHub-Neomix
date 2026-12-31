@@ -15,6 +15,13 @@ import org.junit.Test
  * 都返回 "Chinese"，选繁体也会被模型按简体输出。
  */
 class TranslationTargetLanguageTest {
+    @Test
+    fun `filtered translation distinguishes retained partial text from empty or withdrawn output`() {
+        assertEquals("draft\n\ncut", refusedTranslation("draft", false, "refused", "cut"))
+        assertEquals("refused", refusedTranslation("draft", true, "refused", "cut"))
+        assertEquals("refused", refusedTranslation("  ", false, "refused", "cut"))
+    }
+
 
     @Test
     fun `uses the English display name, not the locale code`() {

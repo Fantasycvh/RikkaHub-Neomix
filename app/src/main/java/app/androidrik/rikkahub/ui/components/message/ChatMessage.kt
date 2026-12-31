@@ -316,13 +316,13 @@ fun ChatMessage(
                 )
             }
 
-            // 输出不完整提示（本批）：仅末条可续写。没有正文的拒答在历史中也要保留提示。
+            // 输出不完整提示（本批）：仅末条可续写。保留部分内容的拒答在历史中也要标明截断原因。
             // 三档成因分开表述（成本/可续性不同）：裸断流与撞上限可续写，内容拦截不提供续写按钮。
             // DeepSeek 内置 web tools 官方约束（配料 01 §8 W10）：用过内置工具的轮次续写 400 ⇒
             // 无论哪档成因都不提供「继续生成」入口（自动续写已在 GenerationHandler 同步禁用）。
             val canContinueMessage = message.parts.none { it is UIMessagePart.ServerTool }
             if (message.role == MessageRole.ASSISTANT &&
-                (lastMessage || message.isEmptyRefusal)
+                (lastMessage || isContentFilterTruncation(message.finishReason))
             ) {
                 when {
                     message.finishIncomplete -> IncompleteOutputBanner(

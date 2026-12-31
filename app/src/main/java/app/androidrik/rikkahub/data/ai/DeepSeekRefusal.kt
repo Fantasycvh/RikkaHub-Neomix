@@ -5,6 +5,7 @@ import app.androidrik.ai.core.TokenUsage
 import app.androidrik.ai.core.accumulateRound
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.util.HttpException
 import kotlin.time.Clock
 import kotlinx.datetime.TimeZone
@@ -46,4 +47,17 @@ internal fun List<UIMessage>.withdrawDeepSeekReply(
         lastUsage = usage,
     )
     return if (original == null) this + reply else dropLast(1) + reply
+}
+
+/**
+ * Keep the text and reasoning already shown, but never replay unfinished tool calls from a
+ * refused step. Otherwise request balancing synthesizes results for calls that did not run.
+ * Earlier steps can reuse the same call ID, so preserve them by position.
+ */
+internal fun UIMessage.withoutRefusedToolCalls(previous: UIMessage?): UIMessage {
+    val boundary = previous?.takeIf { it.role == MessageRole.ASSISTANT && it.id == id }?.parts?.size ?: 0
+    val kept = parts.filterIndexed { index, part ->
+        index < boundary || part !is UIMessagePart.Tool || part.isExecuted
+    }
+    return if (kept.size == parts.size) this else copy(parts = kept)
 }

@@ -733,7 +733,7 @@ class GenerationToolLoopTest {
         assertEquals(8, final.lastUsage?.completionTokens)
         assertEquals(2, final.usage?.safetyTokens)
         assertTrue(final.parts.any { it is UIMessagePart.Tool && it.toolCallId == "old" && it.isExecuted })
-        assertTrue(final.parts.none { it is UIMessagePart.Tool && it.toolCallId == "new" && it.isExecuted })
+        assertTrue(final.parts.none { it is UIMessagePart.Tool && it.toolCallId == "new" })
     }
 
     @Test fun `DeepSeek withdraws a tool step before approval when withdrawal switch is enabled`() = runBlocking {
@@ -897,6 +897,32 @@ class GenerationToolLoopTest {
                 assertEquals("discard", saved.toText())
             }
         }
+    }
+
+    @Test fun `DeepSeek tool-only refusal cannot be replayed as a synthetic tool result`() = runBlocking {
+        val provider = ScriptedProvider { _, _ ->
+            toolCallStep(toolCall("denied", "local")).dropLast(1) + StreamChunk.Finish("content_filter")
+        }
+        val settings = Settings(providers = listOf(deepSeekSetting), chatModelId = model.id)
+        val user = UIMessage.user("test")
+        var final: UIMessage? = null
+        handler(provider).generateText(
+            settings = settings, model = model, messages = listOf(user),
+            assistant = Assistant(chatModelId = model.id),
+            tools = listOf(tool("local") { error("refused tools must never run") }),
+        ).collect { if (it is GenerationChunk.Messages) final = it.messages.last() }
+        val saved = checkNotNull(final)
+        assertEquals("content_filter", saved.finishReason)
+        assertTrue(saved.parts.isEmpty())
+        val next = ScriptedProvider { _, request ->
+            assertFalse(request.any { it.id == saved.id || it.getTools().isNotEmpty() })
+            textStep("ok")
+        }
+        handler(next).generateText(
+            settings = settings, model = model, messages = listOf(user, saved, UIMessage.user("next")),
+            assistant = Assistant(chatModelId = model.id),
+        ).collect {}
+        assertEquals(1, next.calls.get())
     }
 
     @Test fun `DeepSeek zero-output streaming refusal still records an empty refusal when withdrawal is off`() = runBlocking {

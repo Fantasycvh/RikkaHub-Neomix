@@ -80,10 +80,14 @@ internal class TranslationGenerator(
                 val deepSeek = provider.isDeepSeekEndpoint
                 val withdrawStreamRefusal = provider.withdrawDeepSeekStreamRefusal
                 var refused = false
-                suspend fun withdraw() {
+                suspend fun publishRefusal(withdraw: Boolean) {
                     refused = true
                     messages = snapshot
-                    translatedText = context.getString(R.string.message_content_refused)
+                    translatedText = refusedTranslation(
+                        translatedText, withdraw,
+                        context.getString(R.string.message_content_refused),
+                        context.getString(R.string.message_incomplete_output_filtered),
+                    )
                     onStreamUpdate?.invoke(translatedText)
                     emit(translatedText)
                 }
@@ -98,11 +102,7 @@ internal class TranslationGenerator(
                     ).collect { chunk ->
                         if (refused) return@collect
                         if (deepSeek && chunk is StreamChunk.Finish && isContentFilterTruncation(chunk.finishReason)) {
-                            if (withdrawStreamRefusal || translatedText.isBlank()) {
-                                withdraw()
-                            } else {
-                                refused = true
-                            }
+                            publishRefusal(withdrawStreamRefusal)
                             return@collect
                         }
                         messages = chunkHandler.handle(messages, chunk)
@@ -116,7 +116,7 @@ internal class TranslationGenerator(
                 } catch (e: Throwable) {
                     if (e is CancellationException) throw e
                     if (refused && e is java.io.IOException) return@withGenerationRetry
-                    if (deepSeek && e.isDeepSeekInputRejection()) return@withGenerationRetry withdraw()
+                    if (deepSeek && e.isDeepSeekInputRejection()) return@withGenerationRetry publishRefusal(withdraw = true)
                     messages = snapshot
                     throw e
                 }
@@ -184,3 +184,7 @@ private fun Locale.isTraditionalChinese(): Boolean =
         "Hans" -> false
         else -> country in setOf("TW", "HK", "MO")
     }
+
+/** Translation consumers receive plain text only, without a message finish reason or banner. */
+internal fun refusedTranslation(partial: String, withdraw: Boolean, refusal: String, truncated: String): String =
+    if (withdraw || partial.isBlank()) refusal else "$partial\n\n$truncated"

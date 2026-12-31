@@ -11,7 +11,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
-import app.androidrik.ai.ui.isEmptyRefusal
 import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.isContentFilterTruncation
@@ -449,9 +448,8 @@ internal fun buildChatRenderIndex(
             it is UIMessageAnnotation.QuotedMessage || it is UIMessageAnnotation.PartialFailure ||
                 it is UIMessageAnnotation.InvokedSkill
         } ||
-            message.isEmptyRefusal ||
-            (nodeIndex == nodes.lastIndex && message.role == MessageRole.ASSISTANT && (message.finishIncomplete ||
-                isOutputLimitTruncation(message.finishReason) || isContentFilterTruncation(message.finishReason)))
+            (message.role == MessageRole.ASSISTANT && (isContentFilterTruncation(message.finishReason) ||
+                (nodeIndex == nodes.lastIndex && (message.finishIncomplete || isOutputLimitTruncation(message.finishReason)))))
         val firstBodyGap = if (appearance.layout.showHeader || leading) appearance.layout.messageGapDp else 0f
         if (document == null) add("preparing", ChatMessageSlice.Preparing, firstBodyGap)
         else document.display.body.forEachIndexed { bodyIndex, section ->

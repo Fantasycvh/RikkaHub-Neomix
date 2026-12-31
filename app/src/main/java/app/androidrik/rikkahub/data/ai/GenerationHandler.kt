@@ -2123,6 +2123,11 @@ class GenerationHandler(
                         return messages
                     }
                     var flushed = chunkHandler.flush(messages)
+                    if (streamRefused) {
+                        val last = flushed.last()
+                        val clean = last.withoutRefusedToolCalls(snapshot.lastOrNull())
+                        if (clean !== last) flushed = flushed.dropLast(1) + clean
+                    }
                     if (pendingUsageUpdate && stepUsage != null) {
                         val last = flushed.lastOrNull()
                         if (last != null) {
