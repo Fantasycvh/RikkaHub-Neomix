@@ -522,6 +522,9 @@ fun ChatMessage(
                 }
             }
 
+            if (lastMessage && !loading) {
+                app.androidrik.rikkahub.ui.pages.chat.FollowUpSuggestionCard(message.id)
+            }
             EditedFilesList(
                 parts = message.parts,
                 assistant = messageAssistant,

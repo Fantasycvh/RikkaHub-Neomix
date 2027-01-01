@@ -1906,6 +1906,9 @@ private fun ChatPageContent(
                     }
                 },
                 app.androidrik.rikkahub.ui.components.cards.LocalCardChatHost provides cardChatHost,
+                LocalFollowUpSuggestion provides followUpSuggestionHost(
+                    conversation, assistant, generating = loadingJob != null, preview = previewMode,
+                ),
                 LocalChatFollowUp provides chatFollowUpAction(
                     conversation, assistant, available = !previewMode && loadingJob == null,
                 ),

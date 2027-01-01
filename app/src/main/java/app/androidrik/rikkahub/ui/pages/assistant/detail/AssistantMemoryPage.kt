@@ -234,6 +234,7 @@ fun AssistantMemoryPage(id: String, initialMemoryId: String? = null, expectedSto
             memories = memories,
             onMoveMemory = { memoryId, beforeId -> vm.moveMemory(storeId, memoryId, beforeId) },
             onUpdateAssistant = { vm.update(it) },
+            onSuggestFollowUps = { enabled -> vm.updateMemorySettings { it.copy(suggestFollowUps = enabled) } },
             onUpdateTimeReminderInterval = { minutes ->
                 vm.updateMemorySettings { it.copy(timeReminderIntervalMinutes = minutes) }
             },
@@ -341,6 +342,7 @@ internal fun AssistantMemoryContent(
     memories: List<AssistantMemory>,
     onMoveMemory: suspend (String, String?) -> Unit,
     onUpdateAssistant: (Assistant) -> Unit,
+    onSuggestFollowUps: (Boolean) -> Unit = { onUpdateAssistant(assistant.copy(suggestFollowUps = it)) },
     onUpdateTimeReminderInterval: (Int) -> Unit = { onUpdateAssistant(assistant.copy(timeReminderIntervalMinutes = it)) },
     onAddMemory: (AssistantMemory) -> Unit,
     onUpdateMemory: (AssistantMemory) -> Unit,
@@ -441,6 +443,7 @@ internal fun AssistantMemoryContent(
             triggerModeTitleRes = triggerModeTitleRes,
             visibleMemories = visibleMemories,
             onUpdateAssistant = onUpdateAssistant,
+            onSuggestFollowUps = onSuggestFollowUps,
             onOrganize = onOrganize,
             onFreezeAnchors = onFreezeAnchors,
             onRejectProposals = onRejectProposals,

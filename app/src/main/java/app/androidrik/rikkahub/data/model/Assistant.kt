@@ -71,6 +71,7 @@ data class Assistant(
     val contextMessageLimit: Int = 0,
     val streamOutput: Boolean = true,
     val enableMemory: Boolean = false,
+    val suggestFollowUps: Boolean = false,
     /** Request-local group context, never persisted as part of an assistant. */
     @Transient val groupChatContext: GroupChatContext? = null,
     /** Resolved for one chat turn or preview. Never inherited by independent agent runs. */

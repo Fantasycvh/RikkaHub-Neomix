@@ -48,7 +48,7 @@ internal fun chatFollowUpAction(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChatFollowUpSheet(
+internal fun ChatFollowUpSheet(
     draft: ChatFollowUpDraft,
     global: Boolean,
     onDismiss: () -> Unit,

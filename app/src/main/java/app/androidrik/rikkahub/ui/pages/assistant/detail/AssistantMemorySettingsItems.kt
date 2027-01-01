@@ -132,6 +132,7 @@ internal fun LazyListScope.memorySettingsItem(
     triggerModeTitleRes: Int,
     visibleMemories: List<AssistantMemory>,
     onUpdateAssistant: (Assistant) -> Unit,
+    onSuggestFollowUps: (Boolean) -> Unit,
     onOrganize: () -> Unit,
     onFreezeAnchors: () -> Unit,
     onRejectProposals: (Set<Long>) -> Unit,
@@ -185,6 +186,17 @@ internal fun LazyListScope.memorySettingsItem(
                             onCheckedChange = { enabled ->
                                 onUpdateAssistant(assistant.copy(enableMemory = enabled))
                             },
+                        )
+                    },
+                )
+                item(
+                    headlineContent = { Text("建议跟进") },
+                    supportingContent = { Text("在私聊回复后，本地识别有日期的计划。只有你确认后才保存待办并安排一次跟进。") },
+                    trailingContent = {
+                        Switch(
+                            checked = assistant.suggestFollowUps,
+                            onCheckedChange = onSuggestFollowUps,
+                            enabled = assistant.enableMemory && assistant.memoryMode == MemoryMode.ENTRIES,
                         )
                     },
                 )
