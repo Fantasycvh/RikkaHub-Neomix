@@ -12,7 +12,10 @@ private val FenceRegex = Regex("^ {0,3}(`{3,}|~{3,})")
  * 代码块、`$$`/`\[` 公式块、容器块及脚注定义块里的空行不拆；空行后缩进的内容是上一个列表项的延续，并回上一段。
  * 每段内容原样保留。
  */
-fun splitMarkdownParagraphs(text: String, streaming: Boolean = false): List<String> {
+fun splitMarkdownParagraphs(text: String, streaming: Boolean = false): List<String> =
+    scanParagraphs(text, streaming) {}
+
+private fun scanParagraphs(text: String, streaming: Boolean, onStart: (Int) -> Unit): List<String> {
     val chunks = mutableListOf<MutableList<String>>()
     var current: MutableList<String>? = null
     // 当前所在代码块的围栏，比如 ``` 或 ~~~~
@@ -26,6 +29,7 @@ fun splitMarkdownParagraphs(text: String, streaming: Boolean = false): List<Stri
     var next = 0
     var offset = 0
     for (line in text.lines()) {
+        val start = offset
         while (next < containers.size && containers[next].last < offset) next++
         val inside = next < containers.size && offset in containers[next]
         offset += line.length
@@ -64,6 +68,7 @@ fun splitMarkdownParagraphs(text: String, streaming: Boolean = false): List<Stri
                 previous.add("")
                 previous
             } else {
+                onStart(start)
                 mutableListOf<String>().also { chunks.add(it) }
             }
         }
@@ -71,4 +76,52 @@ fun splitMarkdownParagraphs(text: String, streaming: Boolean = false): List<Stri
         current = chunk
     }
     return chunks.map { it.joinToString("\n") }
+}
+
+/** Only a newly opened paragraph (not an indented list continuation) is a safe restart point. */
+internal class BubbleParagraphs private constructor(
+    val source: String,
+    val text: String,
+    val paragraphs: List<String>,
+    private val tailStart: Int = 0,
+) {
+    fun isPrefixOf(raw: String, processed: String): Boolean =
+        (source === raw || raw.startsWith(source)) &&
+            (text === processed || (raw === processed && source === text) || processed.startsWith(text))
+
+    companion object {
+        fun parse(
+            source: String,
+            text: String,
+            streaming: Boolean,
+            keepFootnotesTogether: Boolean,
+            previous: BubbleParagraphs? = null,
+        ): BubbleParagraphs {
+            val start = if (streaming && previous != null && previous.isPrefixOf(source, text)) {
+                previous.tailStart
+            } else 0
+            val tail = text.substring(start)
+            // Container guards and footnotes can reach across blank lines. As soon as a marker
+            // appears, use the original whole-document parser and discard the restart point.
+            if (!streaming || "[^" in tail || "[!" in tail || ":::" in tail || "!!!" in tail || "???" in tail) {
+                val all = if (keepFootnotesTogether && MarkdownFootnotes.hasDefinitions(text)) {
+                    listOf(text)
+                } else {
+                    splitMarkdownParagraphs(text, streaming)
+                }
+                return BubbleParagraphs(source, text, all)
+            }
+
+            var restart = start
+            val changed = if ('\n' !in tail && '\r' !in tail) {
+                if (tail.isBlank()) emptyList() else listOf(tail)
+            } else {
+                scanParagraphs(tail, streaming = true) { restart = start + it }
+            }
+            val all = if (start > 0 && previous != null) {
+                previous.paragraphs.subList(0, previous.paragraphs.lastIndex) + changed
+            } else changed
+            return BubbleParagraphs(source, text, all, restart)
+        }
+    }
 }

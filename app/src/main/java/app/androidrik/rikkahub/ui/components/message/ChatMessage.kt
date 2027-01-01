@@ -622,10 +622,16 @@ private fun MessageTextContent(
     val user = role == MessageRole.USER
     val baseColor = chatBubbleBaseColor(user)
     val cardConfig = remember(settings, assistant) { resolveCardRenderConfig(settings, assistant) }
-    val cardEligible = cardConfig.enabled && !loading && markdownSlice == null && prepared == null && content.isNotBlank()
-    val preprocessedCardText = remember(content, cardEligible, preprocessKey) {
-        if (cardEligible) preprocess?.invoke(content) ?: content else ""
+    val plainText = markdownSlice == null && prepared == null && content.isNotBlank()
+    val cardEligible = cardConfig.enabled && !loading && plainText
+    val splitEligible = !user && plainText && appearance.assistantBubble.visible &&
+        settings.splitAssistantBubbleByParagraph
+    // A transform may depend on the whole source. Evaluate once, then reuse for cards,
+    // paragraph splitting and the single-bubble fallback (which keeps the original line endings).
+    val processed = remember(content, cardEligible || splitEligible, preprocessKey) {
+        if (cardEligible || splitEligible) preprocess?.invoke(content) ?: content else null
     }
+    val preprocessedCardText = if (cardEligible) processed.orEmpty() else ""
     val cardPieces = remember(
         preprocessedCardText,
         cardEligible,
@@ -643,20 +649,12 @@ private fun MessageTextContent(
         }
     }
     val hasHtmlCards = remember(cardPieces) { cardPieces.any { it is MessagePiece.HtmlCard } }
-    // 助手气泡按空行拆多气泡（#2330）：只在气泡模式、纯文本路径（非切片/非预渲染文档/不含卡片）下生效
-    val splitByParagraph = !user && !hasHtmlCards && markdownSlice == null && prepared == null &&
-        appearance.assistantBubble.visible && settings.splitAssistantBubbleByParagraph &&
-        content.isNotBlank()
-    val paragraphs = remember(content, splitByParagraph, preprocessKey, loading) {
-        if (splitByParagraph) {
-            val preparedText = preprocess?.invoke(content) ?: content
-            if (me.rerere.bettertext.markdown.MarkdownFootnotes.hasDefinitions(preparedText)) {
-                listOf(preparedText)
-            } else {
-                splitMarkdownParagraphs(preparedText, streaming = loading).ifEmpty { listOf(preparedText) }
-            }
-        } else listOf(content)
-    }
+    val frame = if (splitEligible && !hasHtmlCards) {
+        key(documentKey, preprocessKey) {
+            rememberBubbleParagraphs(content, processed ?: content, loading, keepFootnotesTogether = true)
+        }
+    } else null
+    val paragraphs = frame?.paragraphs.orEmpty()
     SelectableContent(group = markdownSlice?.group ?: selectionGroup) {
         if (hasHtmlCards) {
             val cardMessageId = messageId ?: remember(content) { Uuid.random() }
@@ -755,10 +753,11 @@ private fun MessageTextContent(
                     }
                 } else {
                     if (markdownSlice?.preview != null) TextButton(onClick = { expanded = false }) { Text(stringResource(R.string.chat_message_long_collapse)) }
-                    MarkdownBlock(documentKey = documentKey, content = content, renderUnit = markdownSlice?.unit,
-                        renderDocument = prepared, onClickCitation = onClickCitation, streaming = loading,
+                    MarkdownBlock(documentKey = documentKey, content = frame?.text ?: processed ?: content,
+                        renderUnit = markdownSlice?.unit, renderDocument = prepared,
+                        onClickCitation = onClickCitation, streaming = loading,
                         blockFadeIn = loading && settings.enableGenerationSizeAnimation,
-                        preprocessKey = preprocessKey, preprocess = preprocess)
+                        preprocessKey = preprocessKey, preprocess = if (processed == null) preprocess else null)
                 }
             }
         }
@@ -1064,8 +1063,10 @@ private fun MessagePartsBlock(
                         val effectiveRegexes = remember(assistant, promptPresets) {
                             assistant?.effectiveRegexes(promptPresets)
                         }
-                        val preprocessKey = remember(effectiveRegexes, role, truncatedNotice, depth, userNickname) {
-                            listOf(effectiveRegexes, role, truncatedNotice, depth, userNickname)
+                        val preprocessKey = remember(
+                            effectiveRegexes, role, truncatedNotice, depth, displayMacroResolver,
+                        ) {
+                            listOf(effectiveRegexes, role, truncatedNotice, depth, displayMacroResolver)
                         }
                         MessageTextContent(role = role,
                             content = when {

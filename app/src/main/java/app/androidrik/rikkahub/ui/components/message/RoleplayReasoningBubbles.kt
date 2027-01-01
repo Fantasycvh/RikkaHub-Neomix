@@ -139,8 +139,11 @@ internal fun RoleplayInnerReasoningBubbles(
         )
     }
     val showEdit = reasoning.finishedAt != null && onEditRequest != null
-    val paragraphs = remember(displayContent, stepLoading, showEdit) {
-        splitMarkdownParagraphs(displayContent, streaming = stepLoading).filter { it.isNotBlank() }
+    val frame = key(messageId, reasoning.createdAt, assistant, depth, macroResolver, promptPresets) {
+        rememberBubbleParagraphs(visible, displayContent, stepLoading, keepFootnotesTogether = false)
+    }
+    val paragraphs = remember(frame, showEdit) {
+        frame.paragraphs.filter { it.isNotBlank() }
             // 正则隐藏全部正文时仍保留原思考块的编辑入口。
             .ifEmpty { if (showEdit) listOf("") else emptyList() }
     }
