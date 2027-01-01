@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="shared_memory_map_tab">Sharing map</string>
+  <string name="shared_memory_map_help">Read-only · Expand a memory, then a library to see who can read it in private chats. This does not grant permission to edit or contact you.</string>
+  <string name="shared_memory_map_stats">%1$d libraries · %2$d pending</string>
+  <string name="shared_memory_map_readers">Can read now: %1$s</string>
+  <string name="shared_memory_map_retained">If this entry is removed from this library, still readable by: %1$s</string>
+  <string name="shared_memory_map_none">No other assistants</string>
+  <string name="shared_memory_map_approved">Approved · v%1$d</string>
+  <string name="shared_memory_map_expanded">Expanded</string>
+  <string name="shared_memory_map_collapsed">Collapsed</string>
+</resources>

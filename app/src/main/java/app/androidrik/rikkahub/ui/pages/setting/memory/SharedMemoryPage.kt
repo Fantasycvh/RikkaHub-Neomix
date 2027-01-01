@@ -76,6 +76,7 @@ internal fun SharedMemoryPage(route: Screen.SharedMemories, vm: SharedMemoryVM =
     var picker by remember { mutableStateOf<Pair<SharedMemoryCatalog, SharingTarget>?>(null) }
     var review by remember { mutableStateOf<SharingChange?>(null) }
     var naming by remember { mutableStateOf<SharedMemoryCatalog?>(null) }
+    var showMap by rememberSaveable(route) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     fun runAction(action: suspend () -> Unit) {
         if (busy) return
@@ -109,7 +110,7 @@ internal fun SharedMemoryPage(route: Screen.SharedMemories, vm: SharedMemoryVM =
                 },
                 navigationIcon = { BackButton() },
                 actions = {
-                    if (route.libraryId == null || library != null) {
+                    if (!showMap && (route.libraryId == null || library != null)) {
                         IconButton(onClick = { naming = data }, enabled = data != null && !busy, modifier = Modifier.testTag("share_name")) {
                             if (library == null) Icon(Lucide.Plus, stringResource(R.string.shared_memory_create))
                             else Icon(Lucide.Pencil, stringResource(R.string.shared_memory_rename))
@@ -129,6 +130,9 @@ internal fun SharedMemoryPage(route: Screen.SharedMemories, vm: SharedMemoryVM =
         containerColor = CustomColors.topBarColors.containerColor,
     ) { padding ->
         val catalog = data
+        val rows = remember(catalog, showMap) {
+            if (showMap && catalog != null) catalog.sharedEntryMaps() else emptyList()
+        }
         val insets = padding + PaddingValues(16.dp)
         val pick: (SharingTarget) -> Unit = { target -> if (!busy && catalog != null) picker = catalog to target }
         when {
@@ -141,6 +145,20 @@ internal fun SharedMemoryPage(route: Screen.SharedMemories, vm: SharedMemoryVM =
             else -> LazyColumn(
                 Modifier.fillMaxSize(), contentPadding = insets, verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                item("views", "tabs") {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(!showMap, { showMap = false }, label = {
+                            Text(stringResource(R.string.shared_memory_title))
+                        })
+                        FilterChip(showMap, { showMap = true }, modifier = Modifier.testTag("share_map"), label = {
+                            Text(stringResource(R.string.shared_memory_map_tab))
+                        })
+                    }
+                }
+                if (showMap) {
+                    sharingMap(catalog, rows)
+                    return@LazyColumn
+                }
                 item("intro", "notice") { Hint(stringResource(R.string.shared_memory_intro)) }
                 if (catalog.libraries.isEmpty()) item("empty", "notice") {
                     Hint(stringResource(R.string.shared_memory_empty))

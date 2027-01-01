@@ -101,6 +101,19 @@ class SharedMemoryUiTest {
             compose.waitUntil(10_000) { vm.catalog.value?.receivedBy(reader.id.toString())?.size == 1 }
             val session = requireNotNull(shares.openSession(reader, false, false, emptySet()))
             assertEquals(listOf(memory.id), session.entries.map { it.id })
+            compose.runOnIdle { stack.add(Screen.SharedMemories()) }
+            tap("share_map")
+            compose.onNodeWithTag("share_name").assertDoesNotExist()
+            tap("share_map_entry_${memory.id}")
+            compose.onNodeWithText("Keep private").assertDoesNotExist()
+            compose.onNodeWithText(context.getString(R.string.shared_memory_map_readers, reader.name))
+                .performScrollTo().assertIsDisplayed()
+            val library = vm.catalog.value!!.libraries.single()
+            tap("share_map_library_${memory.id}_${library.id}")
+            val none = context.getString(R.string.shared_memory_map_none)
+            compose.onNodeWithText(context.getString(R.string.shared_memory_map_retained, none))
+                .performScrollTo().assertIsDisplayed()
+            assertEquals(1, db.sharedMemoryDao().grants().size)
             compose.runOnIdle { stack.add(Screen.SharedMemories(reader.id.toString())) }
             tap("share_tab_2")
             compose.onNodeWithText("Updated fact").assertIsDisplayed()
@@ -110,6 +123,10 @@ class SharedMemoryUiTest {
             tap("share_confirm")
             compose.waitUntil(10_000) { vm.catalog.value?.receivedBy(reader.id.toString())?.isEmpty() == true }
             assertNull(shares.openSession(reader, false, false, emptySet()))
+            compose.runOnIdle { stack.add(Screen.SharedMemories()) }
+            tap("share_map")
+            compose.onNodeWithTag("share_map_entry_${memory.id}").assertDoesNotExist()
+            compose.onNodeWithText(context.getString(R.string.shared_memory_no_entries)).assertIsDisplayed()
             assertEquals("Updated fact", repo.getMemoryInStore(source.id.toString(), memory.id)?.content)
         } finally {
             compose.runOnIdle { store.clear() }

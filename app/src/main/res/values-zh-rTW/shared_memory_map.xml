@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="shared_memory_map_tab">共享地圖</string>
+  <string name="shared_memory_map_help">唯讀 · 展開記憶，再展開共享庫，查看哪些助手可在私聊中讀取。共享不授權修改記憶或主動聯絡你。</string>
+  <string name="shared_memory_map_stats">%1$d 個庫 · %2$d 項待確認</string>
+  <string name="shared_memory_map_readers">目前可讀：%1$s</string>
+  <string name="shared_memory_map_retained">若撤銷本庫對此條的授權，仍可讀：%1$s</string>
+  <string name="shared_memory_map_none">無其他助手</string>
+  <string name="shared_memory_map_approved">已授權 · v%1$d</string>
+  <string name="shared_memory_map_expanded">已展開</string>
+  <string name="shared_memory_map_collapsed">已收合</string>
+</resources>
