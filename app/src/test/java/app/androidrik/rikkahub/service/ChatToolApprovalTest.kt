@@ -36,6 +36,27 @@ class ChatToolApprovalTest {
     private fun replaceSelected(value: UIMessage) =
         row.copy(messageNodes = listOf(root, leaf.copy(messages = listOf(sibling, value))))
 
+    /** commit-refactor-audit-2027-01-01 §3 第一批 B：审批和停止都数已执行的同 ID 调用，不数正文。 */
+    @Test
+    fun approvalAndRecoveryKeepDuplicateCallsInTheirOwnSlotsAfterTextChanges() {
+        val previous = call.copy(output = listOf(UIMessagePart.Text("old")))
+        val source = replaceSelected(message.copy(parts = listOf(previous, call)))
+        val captured = pendingApprovalCalls(source.currentMessages).single()
+        assertEquals(1, captured.ordinal)
+        val live = call.copy()
+        val latest = replaceSelected(message.copy(parts = listOf(previous, UIMessagePart.Text("new"), live)))
+        assertSame(live, checkNotNull(latest.resolveApprovalTarget(captured)).tool)
+
+        val completed = call.copy(output = listOf(UIMessagePart.Text("committed")))
+        val snapshot = message.copy(parts = listOf(previous, completed))
+        val restored = latest.withRestoredToolOutputs(listOf(snapshot))
+        val parts = restored.currentMessages.last().parts
+        assertSame(previous, parts.first())
+        assertEquals(UIMessagePart.Text("new"), parts[1])
+        assertSame(completed, parts.last())
+        assertNull(restored.resolveApprovalTarget(captured))
+    }
+
     @Test
     fun recheckUsesMessageOrdinalAndContentsButWritesToTheLiveInstance() {
         val captured = pendingApprovalCalls(row.currentMessages).first()

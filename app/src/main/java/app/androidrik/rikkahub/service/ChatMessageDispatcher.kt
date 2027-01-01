@@ -187,45 +187,45 @@ internal class ChatMessageDispatcher(
             session.immediateSendMutex.withLock {
                 if (!canSend(session)) return@withLock
                 session.withRefSuspend {
-                    session.taskHandoffInProgress = true
-                    try {
-                        val enqueued = synchronized(session) {
-                            if (session.deleting) return@synchronized false
-                            val groupPlan = resolveGroupEnqueuePlan(session, content)
-                            session.messageQueue.enqueueFirst(
-                                content,
-                                answer,
-                                annotations,
-                                allowPhoneUse = allowPhoneUse,
-                                groupSpeakers = groupPlan.speakers,
-                                groupParameters = groupPlan.parameters,
-                                groupReplyMode = groupPlan.replyMode,
-                                groupDiscussion = groupPlan.discussion,
-                            )
-                            true
-                        }
-                        if (!enqueued) return@withRefSuspend
-                        turnHooks.stopGeneration(session, reason = InterruptReason.QueueJumped, preserveTasks = true)
-                        synchronized(session) {
-                            if (!canSend(session)) {
-                                session.taskHandoffInProgress = false
-                                return@synchronized
+                    session.withTaskHandoff(
+                        requestDelivery = { turnHooks.requestNoticeDelivery() },
+                        canDeliverLocked = { canSend(session) },
+                    ) { releaseBeforeDispatch ->
+                        try {
+                            val enqueued = synchronized(session) {
+                                if (session.deleting) return@synchronized false
+                                val groupPlan = resolveGroupEnqueuePlan(session, content)
+                                session.messageQueue.enqueueFirst(
+                                    content,
+                                    answer,
+                                    annotations,
+                                    allowPhoneUse = allowPhoneUse,
+                                    groupSpeakers = groupPlan.speakers,
+                                    groupParameters = groupPlan.parameters,
+                                    groupReplyMode = groupPlan.replyMode,
+                                    groupDiscussion = groupPlan.discussion,
+                                )
+                                true
                             }
-                            session.messageQueue.resume()
-                            session.taskHandoffInProgress = false
-                            dispatchNextQueuedMessage(conversationId)
+                            if (!enqueued) return@withRefSuspend
+                            turnHooks.stopGeneration(
+                                session, reason = InterruptReason.QueueJumped, preserveTasks = true,
+                            )
+                            synchronized(session) {
+                                if (!canSend(session)) {
+                                    releaseBeforeDispatch()
+                                    return@synchronized
+                                }
+                                session.messageQueue.resume()
+                                releaseBeforeDispatch()
+                                dispatchNextQueuedMessage(conversationId)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            // Input remains in the paused queue if durable handoff cannot be completed.
+                            errorReporter.addError(e, conversationId)
                         }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        // Input remains in the paused queue if durable handoff cannot be completed.
-                        errorReporter.addError(e, conversationId)
-                    } finally {
-                        val deliver = synchronized(session) {
-                            session.taskHandoffInProgress = false
-                            canSend(session)
-                        }
-                        if (deliver) turnHooks.requestNoticeDelivery()
                     }
                 }
             }

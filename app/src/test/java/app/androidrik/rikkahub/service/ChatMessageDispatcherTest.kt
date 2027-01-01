@@ -114,6 +114,8 @@ class ChatMessageDispatcherTest {
                 sessions[id]?.state?.value = next
             }
 
+        var noticeHook: () -> Unit = {}
+
         val dispatcher = ChatMessageDispatcher(
             appScope = scope,
             awaitSettings = { settings },
@@ -152,6 +154,7 @@ class ChatMessageDispatcherTest {
 
                 override fun requestNoticeDelivery() {
                     events += "requestNoticeDelivery"
+                    noticeHook()
                 }
 
                 override suspend fun completeSingleReply(conversationId: Uuid, interactive: Boolean) =
@@ -193,6 +196,37 @@ class ChatMessageDispatcherTest {
                 val initial = db[convId] ?: Conversation.ofId(convId, assistantId)
                 ConversationSession(convId, initial, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), {})
             }
+    }
+
+    /** commit-refactor-audit-2027-01-01 §3 第一批 B：插队在派发前解除交接，取消也要解除并唤醒。 */
+    @Test
+    fun retainingTasksReleasesBeforeDispatchAndBeforeNoticeDelivery() {
+        for (cancel in listOf(false, true)) {
+            val id = Uuid.random()
+            val harness = Harness(Conversation(id = id, assistantId = assistantId, messageNodes = emptyList()))
+            val session = harness.session(id)
+            val trace = mutableListOf<String>()
+            harness.stopGenerationHook = { _, _, _, _ ->
+                trace += "stop:${session.taskHandoffInProgress}"
+                session.messageQueue.pause()
+                if (cancel) throw CancellationException("handoff cancelled")
+            }
+            harness.finishPendingHook = { _, _ -> trace += "dispatch:${session.taskHandoffInProgress}" }
+            harness.noticeHook = { trace += "notify:${session.taskHandoffInProgress}" }
+            try {
+                harness.dispatcher.sendRetainingTasks(id, listOf(UIMessagePart.Text("queued")))
+                val expected = if (cancel) listOf("stop:true", "notify:false")
+                    else listOf("stop:true", "dispatch:false", "notify:false")
+                assertEquals(expected, trace)
+                assertFalse(session.taskHandoffInProgress)
+                assertFalse(session.immediateSendMutex.isLocked)
+                assertEquals(cancel, session.messageQueue.state.value.paused)
+                if (cancel) assertEquals(1, session.messageQueue.state.value.messages.size)
+                assertTrue(harness.errorReporter.errors.value.isEmpty())
+            } finally {
+                harness.scope.cancel()
+            }
+        }
     }
 
     @Test

@@ -223,11 +223,11 @@ class WorkspaceNoticeInboxTest {
 
     @Test fun `handoff fences delivery while interrupted tool receipts are being restored`() = runTest {
         val f = Fixture(this)
-        f.session.taskHandoffInProgress = true
-        f.dao.insert(f.row)
-        f.inbox.start(backgroundScope); runCurrent()
-        assertEquals("pending", f.dao.get(f.row.id)!!.deliveryState)
-        f.session.taskHandoffInProgress = false
+        f.session.withTaskHandoff(requestDelivery = {}) {
+            f.dao.insert(f.row)
+            f.inbox.start(backgroundScope); runCurrent()
+            assertEquals("pending", f.dao.get(f.row.id)!!.deliveryState)
+        }
         f.inbox.request(); runCurrent()
         assertEquals("delivered", f.dao.get(f.row.id)!!.deliveryState)
     }

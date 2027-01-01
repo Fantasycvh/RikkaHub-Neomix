@@ -31,10 +31,10 @@ class NoticeDeliveryTest {
             "call", "dispatch_subagent", "{}", listOf(app.androidrik.ai.ui.UIMessagePart.Text("""{"run_ids":["retained"]}""")))))
         session.state.value = session.state.value.copy(messageNodes = listOf(
             app.androidrik.rikkahub.data.model.MessageNode(messages = listOf(source))))
-        session.taskHandoffInProgress = true
-        assertEquals(AppendNoticeResult.BUSY,
-            appendNoticeToSession(session, listOf(retained), 100_000, 0) { _, _ -> writes++ })
-        session.taskHandoffInProgress = false
+        session.withTaskHandoff(requestDelivery = {}) {
+            assertEquals(AppendNoticeResult.BUSY,
+                appendNoticeToSession(session, listOf(retained), 100_000, 0) { _, _ -> writes++ })
+        }
         assertEquals(AppendNoticeResult.DELIVERED,
             appendNoticeToSession(session, listOf(retained), 100_000, 0) { _, _ -> writes++ })
         assertEquals(1, writes)

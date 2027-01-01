@@ -109,6 +109,38 @@ class GenerationStopCoordinatorTest {
         }
     }
 
+    /** commit-refactor-audit-2027-01-01 §3 第一批 B：降档覆盖停轮与落库，异常仍唤醒，升档不交接。 */
+    @Test
+    fun permissionChangeOrdersStopPersistenceAndNotificationEvenOnFailure() = runTest {
+        fun change(downgrade: Boolean, failAt: String? = null): List<String> {
+            val events = mutableListOf<String>()
+            val failure = IllegalStateException("failed $failAt")
+            fun record(stage: String) {
+                events += "$stage:${session.taskHandoffInProgress}"
+                if (stage == failAt) throw failure
+            }
+            val result = runCatching {
+                session.changePermissionLocked(
+                    downgrade = downgrade,
+                    stop = { record("stop") },
+                    persist = { record("persist") },
+                    requestDelivery = { record("notify") },
+                )
+            }
+            if (failAt == null) result.getOrThrow() else assertSame(failure, result.exceptionOrNull())
+            assertFalse(session.taskHandoffInProgress)
+            return events
+        }
+
+        session.immediateSendMutex.withLock {
+            assertEquals(listOf("persist:false"), change(downgrade = false))
+            val complete = listOf("stop:true", "persist:true", "notify:false")
+            assertEquals(complete, change(downgrade = true))
+            assertEquals(complete, change(downgrade = true, failAt = "persist"))
+            assertEquals(listOf("stop:true", "notify:false"), change(downgrade = true, failAt = "stop"))
+        }
+    }
+
     @Test
     fun idleDowngradeLeavesQueueAndHistoryAlone() = runTest {
         session.state.value = Conversation.ofId(id, messages = listOf(MessageNode.of(UIMessage.assistant("done"))))
@@ -214,18 +246,31 @@ class GenerationStopCoordinatorTest {
         session.setJob(job)
         val stopping = async {
             session.immediateSendMutex.withLock {
-                session.withRefSuspend { coordinator.stopForPermissionDowngradeLocked(session) }
+                session.withRefSuspend {
+                    session.changePermissionLocked(
+                        downgrade = true,
+                        stop = { coordinator.stopForPermissionDowngradeLocked(session) },
+                        persist = {
+                            assertTrue(session.taskHandoffInProgress)
+                            assertEquals(2, saves.size)
+                            trace += "permission"
+                        },
+                        requestDelivery = { trace += "workspace:${session.taskHandoffInProgress}" },
+                    )
+                }
             }
         }
         try {
             runCurrent()
             assertTrue(job.isCancelled)
             assertFalse(stopping.isCompleted)
+            assertTrue(session.taskHandoffInProgress)
             assertEquals(listOf("suppress:root", "mark:$owner", "persist:root"), trace)
         } finally {
             release.complete(Unit)
         }
         stopping.await()
+        assertEquals(listOf("permission", "workspace:false"), trace.takeLast(2))
         assertEquals(listOf("completed", "retain:$owner", "notify", "merge", "merge", "runs:$owner", "save"), trace.drop(3).take(7))
         assertFalse("kill:$owner" in trace)
         assertEquals(2, saves.size)

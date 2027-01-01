@@ -99,9 +99,9 @@ class GenerationFailureAttemptTest {
         session.processingStatus.value = "busy"
         assertFalse(session.canRetryFailure(record))
         session.processingStatus.value = null
-        session.taskHandoffInProgress = true
-        assertFalse(session.canRetryFailure(record))
-        session.taskHandoffInProgress = false
+        session.withTaskHandoff(requestDelivery = {}) {
+            assertFalse(session.canRetryFailure(record))
+        }
         val job = Job()
         session.setJob(job)
         assertFalse(session.canRetryFailure(record))

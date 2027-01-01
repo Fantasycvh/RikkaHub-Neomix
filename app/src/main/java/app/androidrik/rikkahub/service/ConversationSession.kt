@@ -353,6 +353,46 @@ class ConversationSession(
     private val retainedTaskJobs = mutableSetOf<Job>()
     val immediateSendMutex = kotlinx.coroutines.sync.Mutex()
     @Volatile var taskHandoffInProgress: Boolean = false
+        private set
+
+    /**
+     * 调用方已持有 immediateSendMutex。插队须在派发下一条之前显式解除，异常或提前退出由 finally 兜底。
+     * 插队的存活检查须与解除在同一段会话锁内；权限降档不获取该锁。通知始终在会话锁外发出。
+     */
+    internal inline fun withTaskHandoff(
+        requestDelivery: () -> Unit,
+        noinline canDeliverLocked: (() -> Boolean)? = null,
+        block: (releaseBeforeDispatch: () -> Unit) -> Unit,
+    ) {
+        val release = { taskHandoffInProgress = false }
+        taskHandoffInProgress = true
+        try {
+            block(release)
+        } finally {
+            val deliver = if (canDeliverLocked == null) {
+                release()
+                true
+            } else synchronized(this) {
+                release()
+                canDeliverLocked()
+            }
+            if (deliver) requestDelivery()
+        }
+    }
+
+    internal inline fun changePermissionLocked(
+        downgrade: Boolean,
+        stop: () -> Unit,
+        persist: () -> Unit,
+        requestDelivery: () -> Unit,
+    ) {
+        if (!downgrade) return persist()
+        // 停止流程会触发后台结果投递。等工具回执和新权限都落地后再处理它们。
+        withTaskHandoff(requestDelivery) {
+            stop()
+            persist()
+        }
+    }
 
     // 空闲检查任务
     private var idleCheckJob: Job? = null
