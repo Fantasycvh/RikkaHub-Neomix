@@ -575,6 +575,7 @@ fun ChatDrawerContent(
                     }
                     key(settings.assistantId, selectedFolderId) {
                     ConversationList(
+                        drawerVisible = drawerVisible,
                     current = current,
                     autoScrollToCurrent = !suppressAutoPosition,
                     viewportRestore = viewportRestore.takeUnless { deletingConversations },

@@ -62,6 +62,7 @@ import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
 import app.androidrik.rikkahub.ui.components.ui.ExpressivePopupAlignment
 import app.androidrik.rikkahub.ui.components.ui.UIAvatar
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
+import app.androidrik.rikkahub.ui.modifier.conversationTitleMarquee
 import app.androidrik.rikkahub.ui.pages.chat.ConversationListItem
 import app.androidrik.rikkahub.utils.toLocalString
 import com.composables.icons.lucide.ChevronRight
@@ -353,6 +354,7 @@ private fun ConversationRow(
             headlineContent = {
                 Text(
                     text = title,
+                    modifier = Modifier.conversationTitleMarquee(),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

@@ -64,6 +64,7 @@ import androidx.paging.LoadState
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
+import app.androidrik.rikkahub.ui.modifier.conversationTitleMarquee
 import app.androidrik.rikkahub.ui.theme.extendColors
 import app.androidrik.rikkahub.utils.toLocalString
 import java.time.Instant
@@ -142,6 +143,7 @@ internal fun ColumnScope.ConversationList(
     onViewportRestored: () -> Unit = {},
     expectedAssistantId: Uuid? = null,
     expectedFolderId: Uuid? = null,
+    drawerVisible: Boolean = true,
 ) {
     // 列表顶部若放了 header，会话项在 LazyColumn 中的位置要往后挪一位。
     // 旋转使 header 插入/移出时也重新校验当前位置，避免沿用旧布局的索引。
@@ -267,6 +269,7 @@ internal fun ColumnScope.ConversationList(
 
                 is ConversationListItem.Item -> {
                     ConversationItem(
+                        drawerVisible = drawerVisible,
                         conversation = item.conversation,
                         // 行内「最近活跃」：末尾消息 createdAt；旧数据无此列时退回 updateAt
                         lastActiveAt = (item.conversation.lastMessageAt ?: item.conversation.updateAt)
@@ -365,6 +368,7 @@ private fun PinnedHeader(
 
 @Composable
 private fun ConversationItem(
+    drawerVisible: Boolean,
     conversation: Conversation,
     lastActiveAt: Instant?,
     selected: Boolean,
@@ -459,7 +463,7 @@ private fun ConversationItem(
                 fontWeight = if (row.emphasis) FontWeight.SemiBold else null,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).conversationTitleMarquee(enabled = drawerVisible),
             )
 
             // 「最近活跃」时间（设计稿 §一.3）：仅自定义顺序下显示——那时日期分组头被隐藏，
