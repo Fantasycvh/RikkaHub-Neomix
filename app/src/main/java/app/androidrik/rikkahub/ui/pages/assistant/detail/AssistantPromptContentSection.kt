@@ -218,8 +218,8 @@ internal fun AssistantPromptContent(
     val rebuildPromptAction: () -> Unit = {
         val rebuilt = assistant.withCardDrafts(editors).rebuildSystemPromptFromCardParts()
         if (rebuilt.systemPrompt != systemPromptValue.text.toString()) {
+            // 只更新本地编辑态；与键盘输入共用防抖和离页补写，避免快速撤销时残留重建值。
             systemPromptValue.setTextAndPlaceCursorAtEnd(rebuilt.systemPrompt)
-            onSystemPromptChange(rebuilt.systemPrompt)
         }
     }
     val requestRebuild: () -> Unit = {
@@ -481,15 +481,9 @@ internal fun AssistantPromptContent(
                                     onPick = { index ->
                                         showGreetingPicker = false
                                         val chosen = assistant.alternateGreetings[index]
-                                        val originalFirst = firstState.text.toString().takeIf { it.isNotBlank() }
+                                        val draft = firstState.text.toString()
                                         onUpdate { current ->
-                                            current.copy(
-                                                presetMessages = listOf(UIMessage.assistant(chosen)) +
-                                                    current.presetMessages.drop(1),
-                                                alternateGreetings = current.alternateGreetings
-                                                    .filterIndexed { i, _ -> i != index } +
-                                                    listOfNotNull(originalFirst),
-                                            )
+                                            current.pickAlternateGreeting(index, chosen, openingId, draft)
                                         }
                                     },
                                 )
@@ -670,6 +664,20 @@ internal fun AssistantPromptContent(
             }
         }
     }
+}
+
+internal fun Assistant.pickAlternateGreeting(index: Int, chosen: String, editorId: Uuid, draft: String): Assistant {
+    // 选择器显示的是打开时的快照，不能按旧下标移除另一项，也不能用旧草稿替换新消息。
+    if (alternateGreetings.getOrNull(index) != chosen) return this
+    val first = presetMessages.firstOrNull()
+    if (first != null && first.id != editorId) return this
+    val replaceOpening = first?.role == MessageRole.ASSISTANT
+    val previous = draft.takeIf { (first == null || replaceOpening) && it.isNotBlank() }
+    return copy(
+        presetMessages = listOf(UIMessage.assistant(chosen)) +
+            (if (replaceOpening) presetMessages.drop(1) else presetMessages),
+        alternateGreetings = alternateGreetings.filterIndexed { i, _ -> i != index } + listOfNotNull(previous),
+    )
 }
 
 internal fun Assistant.commitOpening(id: Uuid, text: String, canCreate: Boolean): Assistant {

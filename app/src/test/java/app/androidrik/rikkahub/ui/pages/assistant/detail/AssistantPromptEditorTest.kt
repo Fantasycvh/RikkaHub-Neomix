@@ -16,6 +16,33 @@ import kotlin.uuid.Uuid
 
 class AssistantPromptEditorTest {
     @Test
+    fun `alternate greeting preserves user-led history and only swaps an assistant opening`() {
+        val user = UIMessage.user("question")
+        val reply = UIMessage.assistant("answer")
+        val initial = Assistant(presetMessages = listOf(user, reply), alternateGreetings = listOf("A", "B"))
+        val inserted = initial.pickAlternateGreeting(0, "A", user.id, "question")
+        assertEquals("A", inserted.presetMessages.first().toText())
+        assertEquals(initial.presetMessages, inserted.presetMessages.drop(1))
+        assertEquals(listOf("B"), inserted.alternateGreetings)
+
+        val id = inserted.presetMessages.first().id
+        val swapped = inserted.pickAlternateGreeting(0, "B", id, "unfinished edit")
+        assertEquals("B", swapped.presetMessages.first().toText())
+        assertEquals(initial.presetMessages, swapped.presetMessages.drop(1))
+        assertEquals(listOf("unfinished edit"), swapped.alternateGreetings)
+        assertSame(inserted, inserted.pickAlternateGreeting(0, "A", id, "stale choice"))
+        assertSame(inserted, inserted.pickAlternateGreeting(0, "B", user.id, "stale editor"))
+    }
+
+    @Test
+    fun `alternate greeting keeps a draft before the opening is first saved`() {
+        val initial = Assistant(alternateGreetings = listOf("alternate"))
+        val result = initial.pickAlternateGreeting(0, "alternate", Uuid.random(), "pending")
+        assertEquals("alternate", result.presetMessages.single().toText())
+        assertEquals(listOf("pending"), result.alternateGreetings)
+    }
+
+    @Test
     fun `a new greeting uses the editor id and never replaces a user-led preset`() {
         val id = Uuid.random()
         val empty = Assistant(systemPrompt = "manual")
