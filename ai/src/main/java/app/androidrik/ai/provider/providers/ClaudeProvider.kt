@@ -8,7 +8,6 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.onFailure
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
@@ -48,6 +47,7 @@ import app.androidrik.ai.provider.runQuotaQuery
 import app.androidrik.ai.provider.TextGenerationParams
 import app.androidrik.ai.provider.TextGenerationResult
 import app.androidrik.ai.provider.providers.claude.ClaudeStreamDecoder
+import app.androidrik.ai.provider.stream.ExplicitFinishSseListener
 import app.androidrik.ai.provider.stream.SseEvent
 import app.androidrik.ai.ui.StreamChunk
 import app.androidrik.ai.ui.UIMessage
@@ -65,7 +65,6 @@ import app.androidrik.ai.util.json
 import app.androidrik.ai.util.toJsonRequestBody
 import app.androidrik.common.http.mergeCustomBody
 import app.androidrik.ai.util.generationHttpError
-import app.androidrik.ai.util.sseFailure
 import app.androidrik.ai.util.applyCustomHeaders
 import app.androidrik.ai.util.toHeaders
 import app.androidrik.common.http.await
@@ -74,10 +73,7 @@ import app.androidrik.common.http.jsonPrimitiveOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.Response
-import app.androidrik.common.http.sse.newEventSource
 import okhttp3.sse.EventSource
-import okhttp3.sse.EventSourceListener
 import kotlin.time.Clock
 import app.androidrik.ai.util.summarizeRequestBody
 import app.androidrik.ai.util.summarizeSseEvent
@@ -179,7 +175,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
         // SSE 分块轨迹（批次 5a）：只记序号/事件名/字符数，不打正文
         val sseTrace = SseTraceRecorder.start("${providerSetting.baseUrl}/messages", "POST")
 
-        val listener = object : EventSourceListener() {
+        val listener = object : ExplicitFinishSseListener(this, sseTrace) {
             override fun onEvent(
                 eventSource: EventSource,
                 id: String?,
@@ -208,24 +204,10 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
                     close(e)
                 }
             }
-
-            override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
-                sseTrace?.finish("failed")
-                close(sseFailure(t, response))
-            }
-
-            override fun onClosed(eventSource: EventSource) {
-                sseTrace?.finish("closed")
-                close()
-            }
         }
 
-        val eventSource = client.configureClientWithProxy(providerSetting.proxy)
-            .newEventSource(request, listener)
-
-        awaitClose {
+        listener.listen(client.configureClientWithProxy(providerSetting.proxy), request) {
             Log.d(TAG, "Closing eventSource")
-            eventSource.cancel()
         }
         // trySend 在缓冲满时会静默丢弃 delta，导致回复中间缺字 (#1295)，因此缓冲必须无界
     }.buffer(Channel.UNLIMITED).flowOn(Dispatchers.IO)

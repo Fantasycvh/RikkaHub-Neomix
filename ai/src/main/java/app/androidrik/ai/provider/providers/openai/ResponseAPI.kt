@@ -6,7 +6,6 @@ import app.androidrik.ai.util.checkAttachmentLimit
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.onFailure
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
@@ -52,6 +51,7 @@ import app.androidrik.common.http.ProviderProxy
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.TextGenerationParams
 import app.androidrik.ai.provider.TextGenerationResult
+import app.androidrik.ai.provider.stream.ExplicitFinishSseListener
 import app.androidrik.ai.provider.stream.SseEvent
 import app.androidrik.ai.provider.providers.PartGroup
 import app.androidrik.ai.util.responsesDeclaration
@@ -80,7 +80,6 @@ import app.androidrik.ai.util.json
 import app.androidrik.ai.util.toJsonRequestBody
 import app.androidrik.common.http.mergeCustomBody
 import app.androidrik.ai.util.generationHttpError
-import app.androidrik.ai.util.sseFailure
 import app.androidrik.ai.util.applyCustomHeaders
 import app.androidrik.ai.util.toHeaders
 import app.androidrik.common.http.await
@@ -90,10 +89,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
 import okhttp3.sse.EventSource
-import okhttp3.sse.EventSourceListener
-import app.androidrik.common.http.sse.newEventSource
 import kotlin.time.Clock
 import app.androidrik.ai.util.summarizeRequestBody
 import app.androidrik.ai.util.summarizeErrorBody
@@ -245,7 +241,7 @@ class ResponseAPI(
         // SSE 分块轨迹（批次 5a）：只记序号/事件名/字符数，不打正文
         val sseTrace = SseTraceRecorder.start(endpoint.url, "POST")
 
-        val listener = object : EventSourceListener() {
+        val listener = object : ExplicitFinishSseListener(this, sseTrace) {
             override fun onEvent(
                 eventSource: EventSource,
                 id: String?,
@@ -289,26 +285,10 @@ class ResponseAPI(
                     close(e)
                 }
             }
-
-            override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
-                sseTrace?.finish("failed")
-                close(sseFailure(t, response))
-            }
-
-            override fun onClosed(eventSource: EventSource) {
-                // ⚠️ 这里**不能**补 Finish：本仓靠「有没有收到 Finish」区分正常收尾与裸断流，
-                // 无 response.completed 的连接关闭必须保持「未显式结束」的语义（见 GenerationHandler）。
-                sseTrace?.finish("closed")
-                close()
-            }
         }
 
-        val eventSource = client.configureClientWithProxy(endpoint.proxy)
-            .newEventSource(request, listener)
-
-        awaitClose {
+        listener.listen(client.configureClientWithProxy(endpoint.proxy), request) {
             Log.d(TAG, "awaitClose: closing eventSource")
-            eventSource.cancel()
         }
         // trySend 在缓冲满时会静默丢弃 delta，导致回复中间缺字 (#1295)，因此缓冲必须无界
     }.buffer(Channel.UNLIMITED).flowOn(Dispatchers.IO)
