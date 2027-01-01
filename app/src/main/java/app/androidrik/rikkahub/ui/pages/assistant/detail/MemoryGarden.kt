@@ -62,6 +62,9 @@ import app.androidrik.rikkahub.data.model.MemoryKind
 import app.androidrik.rikkahub.data.model.MemoryTaskStatus
 import app.androidrik.rikkahub.data.repository.MemoryHistoryRecord
 import app.androidrik.rikkahub.data.scheduled.memoryFollowUp
+import app.androidrik.rikkahub.ui.pages.setting.scheduled.FollowUpAction
+import app.androidrik.rikkahub.ui.pages.setting.scheduled.FollowUpPolicyPlan
+import app.androidrik.rikkahub.ui.pages.setting.scheduled.FollowUpPolicyControls
 import app.androidrik.rikkahub.ui.components.ui.AppButton
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton
 import app.androidrik.rikkahub.ui.components.ui.AppTextField
@@ -86,7 +89,9 @@ private fun memoryDate(at: Long): String = if (at <= 0L) stringResource(R.string
 internal fun followUpLabel(task: ScheduledTaskEntity?): String? = task?.let {
     when (app.androidrik.rikkahub.data.scheduled.followUpStatus(it)) {
         app.androidrik.rikkahub.data.scheduled.FollowUpStatus.PENDING -> stringResource(R.string.memory_followup_pending, memoryDate(it.nextRunAt))
-        app.androidrik.rikkahub.data.scheduled.FollowUpStatus.PAUSED -> stringResource(R.string.memory_followup_cancelled)
+        app.androidrik.rikkahub.data.scheduled.FollowUpStatus.PAUSED ->
+            if (it.memoryFollowUp()?.policy != null) "已暂停" else stringResource(R.string.memory_followup_cancelled)
+        app.androidrik.rikkahub.data.scheduled.FollowUpStatus.STOPPED -> "已终止"
         app.androidrik.rikkahub.data.scheduled.FollowUpStatus.ASKED -> stringResource(R.string.memory_followup_asked)
         app.androidrik.rikkahub.data.scheduled.FollowUpStatus.SKIPPED -> stringResource(R.string.memory_followup_skipped)
         app.androidrik.rikkahub.data.scheduled.FollowUpStatus.DEFERRED -> stringResource(R.string.memory_followup_deferred)
@@ -211,10 +216,12 @@ internal fun MemoryGarden(assistant: Assistant, memories: List<AssistantMemory>,
         MemoryEvidenceSheet(storeId, memory, onDismiss = { evidence = null }) { vm.memoryEvidence(storeId, memory.id) }
     } }
     following?.let { memory -> key(storeId, memory.id) {
-        MemoryFollowUpSheet(memory, followUps[memory.id], conversations, onDismiss = { following = null },
-            onCancel = { task -> vm.cancelMemoryFollowUp(task.id); following = null },
-            onSchedule = { target, at, start, end ->
-                vm.scheduleMemoryFollowUp(storeId, memory, target, at, start, end)
+        // Keep the exact version shown until dismissal. Both save and actions reject a stale snapshot.
+        val snapshot = remember { followUps[memory.id] }
+        MemoryFollowUpSheet(memory, snapshot, conversations, onDismiss = { following = null },
+            onAction = { task, action -> vm.changeMemoryFollowUp(task, action); following = null },
+            onSchedule = { target, at, start, end, plan ->
+                vm.scheduleMemoryFollowUp(storeId, memory, target, at, start, end, plan)
                 following = null
                 toaster.show(context.getString(R.string.memory_garden_followup_scheduled_toast))
             })
@@ -271,9 +278,14 @@ private fun MemoryGardenCard(memory: AssistantMemory, task: ScheduledTaskEntity?
             if (open) {
                 followUpLabel(task)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = colors.primary) }
                 if (memory.dueAt > 0) Text(stringResource(R.string.memory_garden_due_at, memoryDate(memory.dueAt)), style = MaterialTheme.typography.labelSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppTextButton(onClick = onFollowUp) { Text(stringResource(if (task?.enabled == true) R.string.memory_garden_adjust_followup else R.string.memory_garden_schedule_followup)) }
-                    AppTextButton(onClick = onDone) { Text(stringResource(R.string.memory_garden_task_done)) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppTextButton(onClick = onFollowUp, modifier = Modifier.testTag("memory_follow_up_${memory.id}")) {
+                        Text(stringResource(if (task?.enabled == true) R.string.memory_garden_adjust_followup
+                            else R.string.memory_garden_schedule_followup))
+                    }
+                    AppTextButton(onClick = onDone, modifier = Modifier.testTag("memory_done_${memory.id}")) {
+                        Text(stringResource(R.string.memory_garden_task_done))
+                    }
                     if (task?.lastRunAt != null) AppTextButton(onClick = onRuns) { Text(stringResource(R.string.memory_garden_runs)) }
                 }
             }
@@ -392,8 +404,8 @@ internal fun ReviewSharingAfterSave(review: Boolean, enabled: Boolean = true, on
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MemoryFollowUpSheet(memory: AssistantMemory, task: ScheduledTaskEntity?, conversations: List<Conversation>,
-    onDismiss: () -> Unit, onCancel: suspend (ScheduledTaskEntity) -> Unit,
-    onSchedule: suspend (Uuid, Long, Int, Int) -> Unit) {
+    onDismiss: () -> Unit, onAction: suspend (ScheduledTaskEntity, FollowUpAction) -> Unit,
+    onSchedule: suspend (Uuid, Long, Int, Int, FollowUpPolicyPlan) -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val toaster = LocalToaster.current
@@ -414,12 +426,43 @@ private fun MemoryFollowUpSheet(memory: AssistantMemory, task: ScheduledTaskEnti
     var saving by remember { mutableStateOf(false) }
     val selectedTarget = target?.takeIf { id -> conversations.any { it.id == id } }
     val untitled = stringResource(R.string.memory_followup_untitled_conversation)
+    val binding = task?.memoryFollowUp()
+    val editor = remember { FollowUpPolicyEditor(task, binding) }
+    val prior = binding?.policy
+    var editing by remember { mutableStateOf(prior == null) }
+    var replacing by remember { mutableStateOf(false) }
+    fun submit(block: suspend () -> Unit) {
+        if (saving) return
+        saving = true
+        scope.launch {
+            try { block() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                toaster.show(failure.message ?: context.getString(R.string.follow_up_action_failed))
+            } finally { saving = false }
+        }
+    }
     ModalBottomSheet(onDismissRequest = { if (!saving) onDismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.memory_followup_sheet_title), style = MaterialTheme.typography.titleLarge)
             Text(memory.description.ifBlank { memory.content }, maxLines = 4, overflow = TextOverflow.Ellipsis)
             followUpLabel(task)?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            if (binding?.policy != null && task != null && !editing) {
+                selectedTarget?.let { id ->
+                    Text(conversations.first { it.id == id }.title.ifBlank { untitled })
+                }
+                FollowUpPolicyControls(task, binding, saving) { action -> submit { onAction(task, action) } }
+                AppTextButton(enabled = !saving, modifier = Modifier.testTag("follow_up_reauthorize"),
+                    onClick = { editing = true }) { Text("调整并重新授权") }
+                return@Column
+            }
+            if (prior != null) {
+                Text("保存将替换原授权，重新计算次数和有效期。若只需暂停或恢复，请返回原安排。",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                AppTextButton(enabled = !saving, onClick = { editing = false }) { Text("返回原安排") }
+            }
+            FollowUpPolicyFields(editor, at, !saving)
             Text(stringResource(R.string.memory_followup_when), style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 choices.forEach { (labelRes, time) -> FilterChip(at == time, { at = time }, enabled = !saving, label = { Text(stringResource(labelRes)) }) }
@@ -446,20 +489,34 @@ private fun MemoryFollowUpSheet(memory: AssistantMemory, task: ScheduledTaskEnti
                 FilterChip(selectedTarget == conversation.id, { target = conversation.id }, enabled = !saving,
                     label = { Text(conversation.title.ifBlank { untitled }, maxLines = 1, overflow = TextOverflow.Ellipsis) })
             }
-            Text(stringResource(R.string.memory_followup_rules_hint),
+            if (!editor.recurring) Text(stringResource(R.string.memory_followup_rules_hint),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (task?.enabled == true) AppTextButton(enabled = !saving, onClick = {
-                    saving = true
-                    scope.launch { try { onCancel(task) } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (failure: Exception) { toaster.show(failure.message ?: context.getString(R.string.memory_followup_cancel_failed)) } finally { saving = false } }
+            val plan = editor.plan(at)
+            val canSave = !saving && selectedTarget != null && startHour != endHour && plan != null
+            fun save() {
+                if (canSave) submit {
+                    onSchedule(requireNotNull(selectedTarget), at, startHour, endHour, requireNotNull(plan))
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (task?.enabled == true && prior == null) AppTextButton(enabled = !saving, onClick = {
+                    submit { onAction(task, FollowUpAction.PAUSE) }
                 }) { Text(stringResource(R.string.memory_followup_cancel_btn)) }
-                AppButton(enabled = !saving && selectedTarget != null && startHour != endHour, modifier = Modifier.testTag("follow_up_save"), onClick = {
-                    saving = true
-                    scope.launch { try { onSchedule(requireNotNull(selectedTarget), at, startHour, endHour) }
-                        catch (cancelled: CancellationException) { throw cancelled }
-                        catch (failure: Exception) { toaster.show(failure.message ?: context.getString(R.string.memory_followup_schedule_failed)) } finally { saving = false } }
-                }) { Text(stringResource(if (saving) R.string.memory_garden_saving else R.string.memory_garden_schedule_followup)) }
+                AppButton(enabled = canSave, modifier = Modifier.testTag("follow_up_save"), onClick = {
+                    if (prior != null) replacing = true else save()
+                }) {
+                    Text(when {
+                        saving -> stringResource(R.string.memory_garden_saving)
+                        prior != null -> "重新授权"
+                        editor.recurring -> "授权持续跟进"
+                        else -> stringResource(R.string.memory_garden_schedule_followup)
+                    })
+                }
+            }
+            if (replacing && plan != null && selectedTarget != null) {
+                val conversation = conversations.first { it.id == selectedTarget }.title.ifBlank { untitled }
+                ReplaceFollowUpDialog(plan, at, conversation, onDismiss = { replacing = false },
+                    onConfirm = { replacing = false; save() })
             }
         }
     }

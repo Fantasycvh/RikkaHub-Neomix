@@ -8,6 +8,7 @@ import androidx.room.Transaction
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskRunEntity
 import app.androidrik.rikkahub.data.scheduled.FollowUpUsage
+import app.androidrik.rikkahub.data.scheduled.RunEvidence
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -50,11 +51,40 @@ interface ScheduledTaskDAO {
     suspend fun followUpUsage(dayStart: Long, since: Long, excludeRun: String?): FollowUpUsage
 
     /** Only the claimed generation may rearm itself; never overwrite a newer user reschedule. */
-    @Query("UPDATE scheduled_tasks SET enabled = 1, next_run_at = :next WHERE id = :id AND enabled = 0 AND created_at <= (SELECT started_at FROM scheduled_task_runs WHERE id = :runId AND task_id = :id) AND last_run_at <= (SELECT started_at FROM scheduled_task_runs WHERE id = :runId AND task_id = :id)")
+    @Query("""
+        UPDATE scheduled_tasks SET enabled = 1, next_run_at = :next
+        WHERE id = :id AND enabled = 0 AND (last_status IS NULL OR last_status = 'FOLLOW_UP_DEFERRED')
+          AND EXISTS (SELECT 1 FROM scheduled_task_runs WHERE id = :runId AND task_id = :id
+              AND (status IS NULL OR status = 'FOLLOW_UP_DEFERRED')
+              AND scheduled_tasks.created_at <= started_at AND scheduled_tasks.last_run_at <= started_at)
+    """)
     suspend fun deferFollowUp(id: String, runId: String, next: Long): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: ScheduledTaskEntity)
+
+    /** Prevent an old confirmation sheet from replacing a claimed, edited or stopped grant. */
+    @Transaction
+    suspend fun confirmGrant(entity: ScheduledTaskEntity, expected: ScheduledTaskEntity?) {
+        require(byId(entity.id) == expected) { "跟进安排已变化，请重新打开确认" }
+        upsert(entity)
+    }
+
+    @Transaction
+    suspend fun settleFollowUp(
+        slot: ScheduledTaskEntity, runId: String, at: Long, status: String, evidence: RunEvidence,
+        advance: (ScheduledTaskEntity) -> ScheduledTaskEntity,
+    ) {
+        val run = runById(runId) ?: return
+        if (run.finishedAt != null || run.taskId != slot.id || run.conversationId != slot.conversationId) return
+        finishWithEvidence(runId, at, status, 0, evidence.memorySync, evidence.summary, evidence.receipts)
+        val current = byId(slot.id) ?: return
+        val claimed = current.lastRunAt ?: return
+        if (current.enabled || current.lastStatus != null || claimed > run.startedAt ||
+            current.createdAt != slot.createdAt || current.nextRunAt != slot.nextRunAt ||
+            current.schedulePayload != slot.schedulePayload || current.conversationId != slot.conversationId) return
+        upsert(advance(current))
+    }
 
     @Transaction
     suspend fun editTask(id: String, transform: (ScheduledTaskEntity) -> ScheduledTaskEntity): Boolean {
@@ -103,7 +133,7 @@ interface ScheduledTaskDAO {
 
     /** A replacement grant can keep the same time while changing its recipient. Never claim its old snapshot. */
     @Query("""
-        UPDATE scheduled_tasks SET enabled = 0, last_run_at = :claimedAt
+        UPDATE scheduled_tasks SET enabled = 0, last_run_at = :claimedAt, last_status = NULL
         WHERE id = :id AND enabled = 1 AND next_run_at = :seen AND created_at = :createdAt
             AND schedule_payload = :payload AND conversation_id = :conversationId
     """)
@@ -118,6 +148,12 @@ interface ScheduledTaskDAO {
         AND created_at <= (SELECT started_at FROM scheduled_task_runs WHERE id = :runId AND task_id = :taskId)
     """)
     suspend fun recordMediaStatus(taskId: String, runId: String, status: String)
+
+    @Transaction
+    suspend fun recordClaimStatus(taskId: String, runId: String, status: String) {
+        val task = byId(taskId) ?: return
+        if (!task.enabled && task.lastStatus == null) recordMediaStatus(taskId, runId, status)
+    }
 
     // ---- 运行账本（P2）：每次执行一行，终态必达；诊断「昨晚为什么没跑成」用 ----
 

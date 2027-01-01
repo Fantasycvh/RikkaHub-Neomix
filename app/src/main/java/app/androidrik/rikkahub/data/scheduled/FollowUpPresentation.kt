@@ -6,10 +6,11 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-enum class FollowUpStatus { PENDING, PAUSED, ASKED, SKIPPED, DEFERRED, RUNNING, FAILED }
+enum class FollowUpStatus { PENDING, PAUSED, ASKED, SKIPPED, DEFERRED, RUNNING, STOPPED, FAILED }
 
 fun followUpStatus(task: ScheduledTaskEntity): FollowUpStatus = when {
     task.enabled -> FollowUpStatus.PENDING
+    task.lastStatus == TaskRunStatus.FOLLOW_UP_STOPPED -> FollowUpStatus.STOPPED
     task.lastStatus == TaskRunStatus.CANCELLED -> FollowUpStatus.PAUSED
     task.lastRunAt == null -> FollowUpStatus.PAUSED
     task.lastStatus == TaskRunStatus.OK -> FollowUpStatus.ASKED

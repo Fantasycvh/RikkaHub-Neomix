@@ -12,6 +12,7 @@ import app.androidrik.rikkahub.ui.components.ui.AppButton as Button
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
+import app.androidrik.rikkahub.data.scheduled.FollowUpTaskEntry
 import app.androidrik.rikkahub.data.scheduled.memoryFollowUp
 import app.androidrik.rikkahub.data.media.mediaModelCatalog
 import app.androidrik.rikkahub.ui.context.LocalSettings
@@ -138,8 +139,12 @@ fun ScheduledTaskDetailPage(
             )
             else {
                 Text(current.title, style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.scheduled_task_followup_notice), modifier = Modifier.padding(vertical = 12.dp))
-                TextButton(onClick = { navController.navigate(Screen.Chat(current.conversationId)) }) { Text(stringResource(R.string.scheduled_task_open_target_chat)) }
+                if (followUp.policy == null) {
+                    Text(stringResource(R.string.scheduled_task_followup_notice), Modifier.padding(vertical = 12.dp))
+                } else {
+                    Text("请在原待办中调整时间、次数和接收会话。", Modifier.padding(vertical = 12.dp))
+                }
+                FollowUpTaskActions(FollowUpTaskEntry.from(current), vm::conversationById, vm::changeFollowUp)
             }
             // 运行历史入口（P3）：列表摊到二级页（ScheduledTaskRunsPage），这里只留一行摘要——
             // 几十条历史塞在编辑表单中间既挤又喧宾夺主
@@ -170,7 +175,7 @@ fun ScheduledTaskDetailPage(
                         navController.navigate(Screen.SettingScheduledTaskRuns(taskId))
                     },
             )
-            FormItem(
+            if (followUp?.policy == null) FormItem(
                 label = { Text(stringResource(R.string.scheduled_task_enabled)) },
                 tail = {
                     Switch(checked = current.enabled, onCheckedChange = { vm.setEnabled(it) },

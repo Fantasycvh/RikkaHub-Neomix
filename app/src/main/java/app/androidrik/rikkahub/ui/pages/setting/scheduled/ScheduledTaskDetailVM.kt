@@ -24,11 +24,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.uuid.Uuid
 
 class ScheduledTaskDetailVM(
     private val taskId: String,
     private val taskRepository: ScheduledTaskRepository,
-    conversationRepository: ConversationRepository,
+    private val conversationRepository: ConversationRepository,
     private val sweeperKeeper: ScheduledTaskSweeperKeeper,
     private val settingsStore: SettingsStore,
     private val assetStore: ScheduledMediaAssetStore,
@@ -84,7 +85,21 @@ class ScheduledTaskDetailVM(
     }
 
     init {
-        refresh()
+        if (taskId.startsWith("memory-follow-up:")) {
+            // A worker or a change to the underlying task may close this grant while the page is open.
+            viewModelScope.launch {
+                taskRepository.flowAll().collect { tasks -> _task.value = tasks.firstOrNull { it.id == taskId } }
+            }
+        } else refresh()
+    }
+
+    internal suspend fun conversationById(id: String): Conversation? =
+        conversationRepository.getConversationById(Uuid.parse(id))
+
+    internal suspend fun changeFollowUp(task: ScheduledTaskEntity, action: FollowUpAction) {
+        require(task.id == taskId)
+        taskRepository.applyFollowUpAction(task, action)
+        sweeperKeeper.rearm(taskRepository)
     }
 
     private fun refresh() {

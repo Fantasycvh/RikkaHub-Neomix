@@ -9,6 +9,7 @@ import app.androidrik.rikkahub.data.datastore.awaitLoaded
 import app.androidrik.rikkahub.data.datastore.findModelById
 import app.androidrik.rikkahub.data.datastore.getAssistantById
 import app.androidrik.rikkahub.data.db.entity.ScheduleType
+import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.model.MemoryKind
 import app.androidrik.rikkahub.data.model.MemoryTaskStatus
@@ -67,10 +68,15 @@ internal suspend fun enqueueFollowUp(
     startHour: Int,
     endHour: Int,
     replace: Boolean,
+    policy: FollowUpPolicy? = null,
+    expiresAt: Long? = null,
+    expectedTask: ScheduledTaskEntity? = null,
 ) {
     require(latest.kind == MemoryKind.TASK && latest.taskStatus == MemoryTaskStatus.OPEN) { "只能跟进未完成的待办" }
     require(runAt > System.currentTimeMillis()) { context.getString(R.string.memory_followup_future_time_required) }
-    val followUp = MemoryFollowUp(assistantId.toString(), storeId, latest.id, runAt + 48 * 60 * 60_000L, startHour, endHour)
+    val deadline = if (policy == null) Math.addExact(runAt, 48 * 60 * 60_000L)
+        else requireNotNull(expiresAt) { "持续跟进需要明确有效期" }
+    val followUp = MemoryFollowUp(assistantId.toString(), storeId, latest.id, deadline, startHour, endHour, policy)
     require(scheduledRuns.activeRunIdOfTask(followUp.taskId()) == null) { "该事项正在跟进，请等待本轮结束后再安排" }
     if (!replace) {
         require(scheduledTasks.byId(followUp.taskId()) == null) { "该待办已有跟进记录，请从记忆详情调整" }
@@ -81,5 +87,7 @@ internal suspend fun enqueueFollowUp(
             latest.description.ifBlank { latest.content }.take(48),
         ),
         prompt = "根据最新记忆对该事项发起一次简短跟进。", scheduleType = ScheduleType.ONCE,
-        payload = SchedulePayload(runAt = runAt, memoryFollowUp = followUp), idleOnly = true)
+        payload = SchedulePayload(runAt = runAt, memoryFollowUp = followUp), idleOnly = true,
+        checkExisting = true, expectedTask = if (replace) expectedTask else null,
+    )
 }

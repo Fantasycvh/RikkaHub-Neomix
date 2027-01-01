@@ -8,6 +8,7 @@ import app.androidrik.rikkahub.data.db.entity.ScheduleType
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskRunEntity
 import app.androidrik.rikkahub.data.db.entity.TargetMode
+import app.androidrik.rikkahub.data.db.entity.TaskRunStatus
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.Flow
 
@@ -67,10 +68,17 @@ class ScheduledTaskRepository(
         mediaAction: ScheduledMediaAction? = null,
         /** 任务级模型绑定（批次 2）：headless 执行覆盖助手 chatModelId；null = 跟随助手 */
         modelId: String? = null,
+        checkExisting: Boolean = false,
+        expectedTask: ScheduledTaskEntity? = null,
     ): ScheduledTaskEntity {
         val followUp = payload.memoryFollowUp
         require(followUp == null || (scheduleType == ScheduleType.ONCE && targetMode == TargetMode.EXISTING && mediaAction == null)) {
             "Memory follow-ups must be one-shot conversation tasks"
+        }
+        followUp?.policy?.let { policy ->
+            require(assistantId == followUp.assistantId && createdBy == ScheduledTaskEntity.CREATED_BY_USER)
+            require(conversationId.isNotBlank() && idleOnly && missPolicy == MissPolicy.RUN_LATE)
+            policy.validateNew(payload.runAt, followUp.expiresAt)
         }
         val now = clock()
         val entity = ScheduledTaskEntity(
@@ -101,20 +109,67 @@ class ScheduledTaskRepository(
             enabled = true,
             createdAt = now,
         )
-        dao.upsert(entity)
+        if (checkExisting || followUp?.policy != null) dao.confirmGrant(entity, expectedTask)
+        else dao.upsert(entity)
         return entity
     }
 
-    suspend fun setEnabled(id: String, enabled: Boolean) {
+    suspend fun setEnabled(id: String, enabled: Boolean, expected: ScheduledTaskEntity? = null) {
         dao.editTask(id) { task ->
+            check(expected == null || expected == task) { "安排已变化，请重新查看" }
             val grant = runCatching { task.memoryFollowUp() }.getOrNull()
             when {
+                grant == null && id.startsWith("memory-follow-up:") -> task.copy(enabled = false)
                 grant == null -> task.copy(enabled = enabled)
-                enabled -> if (task.lastRunAt == null) task.copy(enabled = true, lastStatus = null) else task
-                // Invalidate a worker that has already claimed this grant, including its delayed rearm.
-                else -> task.copy(enabled = false, lastStatus = app.androidrik.rikkahub.data.db.entity.TaskRunStatus.CANCELLED,
-                    createdAt = maxOf(clock(), task.createdAt + 1, (task.lastRunAt ?: 0) + 1))
+                task.enabled == enabled && (enabled || followUpStatus(task) != FollowUpStatus.RUNNING) -> task
+                !enabled -> task.invalidate(if (task.enabled || grant.policy == null) TaskRunStatus.CANCELLED
+                    else TaskRunStatus.FOLLOW_UP_STOPPED)
+                grant.policy == null -> if (task.lastRunAt == null) task.copy(enabled = true, lastStatus = null) else task
+                followUpStatus(task) != FollowUpStatus.PAUSED -> task
+                else -> {
+                    require(grant.taskId() == id && grant.assistantId == task.assistantId)
+                    require(grant.policy.attempts < grant.policy.maxAttempts && clock() < grant.expiresAt) { "授权已结束" }
+                    task.copy(enabled = true, lastStatus = null)
+                }
             }
+        }
+    }
+
+    private fun ScheduledTaskEntity.invalidate(status: String) = copy(
+        enabled = false, lastStatus = status, createdAt = maxOf(clock(), createdAt + 1, (lastRunAt ?: 0) + 1),
+    )
+
+    suspend fun stopFollowUp(id: String, expected: ScheduledTaskEntity? = null): Boolean {
+        var stopped = false
+        dao.editTask(id) { task ->
+            check(expected == null || expected == task) { "安排已变化，请重新查看" }
+            val grant = task.memoryFollowUp()
+            if (grant?.policy == null || grant.taskId() != id || followUpStatus(task) !in setOf(
+                    FollowUpStatus.PENDING, FollowUpStatus.PAUSED, FollowUpStatus.RUNNING,
+                )) return@editTask task
+            stopped = true
+            task.invalidate(TaskRunStatus.FOLLOW_UP_STOPPED)
+        }
+        return stopped
+    }
+
+    /** Called inside the memory write transaction. Shared stores may have several assistant grants. */
+    internal suspend fun stopPoliciesForMemory(storeId: String, memoryId: String) {
+        for (task in dao.all()) {
+            if (!task.id.startsWith("memory-follow-up:")) continue
+            val grant = runCatching { task.memoryFollowUp() }.getOrNull() ?: continue
+            if (grant.policy != null && grant.storeId == storeId && grant.memoryId == memoryId) stopFollowUp(task.id)
+        }
+    }
+
+    /** Ledger and slot are committed together. A stale callback may only settle its own ledger. */
+    internal suspend fun finishPolicyRun(
+        slot: ScheduledTaskEntity, runId: String, status: String, evidence: RunEvidence, replied: Boolean,
+    ) {
+        val now = clock()
+        dao.settleFollowUp(slot, runId, now, status, evidence) { current ->
+            if (status == TaskRunStatus.OK) current.afterPolicySuccess(runId, replied, now)
+            else current.copy(lastStatus = if (status == TaskRunStatus.CANCELLED) TaskRunStatus.FOLLOW_UP_STOPPED else status)
         }
     }
 
@@ -126,10 +181,14 @@ class ScheduledTaskRepository(
         require(grant.taskId() == task.id && grant.assistantId == task.assistantId)
         require(task.scheduleType == ScheduleType.ONCE.name && task.targetMode == TargetMode.EXISTING.name)
         val now = clock()
-        require(task.enabled && task.lastRunAt == null && now < grant.expiresAt) { "任务已暂停、触发或过期，请从事项重新安排" }
+        require(task.enabled && (grant.policy != null || task.lastRunAt == null) && now < grant.expiresAt) {
+            "任务已暂停、触发或过期，请从事项重新安排"
+        }
         val next = Math.addExact(maxOf(now, task.nextRunAt), delayMillis)
+        val revised = if (grant.policy == null) grant.copy(expiresAt = Math.addExact(next, 48 * 60 * 60_000L))
+            else grant.also { require(next < it.expiresAt) { "推迟后将超过授权期限" } }
         task.copy(nextRunAt = next, createdAt = maxOf(now, task.createdAt + 1),
-            schedulePayload = payload.copy(runAt = next, memoryFollowUp = grant.copy(expiresAt = Math.addExact(next, 48 * 60 * 60_000L))).encode())
+            schedulePayload = payload.copy(runAt = next, memoryFollowUp = revised).encode())
     }
 
     suspend fun rejectInvalidPayload(task: ScheduledTaskEntity, source: String) {
@@ -168,6 +227,7 @@ class ScheduledTaskRepository(
         modelId: String? = null,
     ): Boolean = dao.editTask(id) { existing ->
         val followUp = SchedulePayload.decode(existing.schedulePayload).memoryFollowUp
+        require(followUp?.policy == null && payload.memoryFollowUp?.policy == null) { "持续跟进须从待办重新授权" }
         require(followUp == null || (scheduleType == ScheduleType.ONCE && mediaAction == null)) {
             "Memory follow-ups must remain one-shot conversation tasks"
         }
@@ -204,7 +264,7 @@ class ScheduledTaskRepository(
 
     /** A previous attempt must not overwrite a newly scheduled grant's status. */
     suspend fun recordFollowUpStatus(taskId: String, runId: String, status: String) =
-        dao.recordMediaStatus(taskId, runId, status)
+        dao.recordClaimStatus(taskId, runId, status)
 
     suspend fun markAssistantGone(id: String) = dao.markAssistantGone(id)
 

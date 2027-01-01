@@ -10,7 +10,7 @@ import kotlinx.serialization.json.put
 import java.time.Instant
 import java.time.ZoneId
 
-/** An explicit user grant for one question about one task, in one assistant's memory library. */
+/** One question by default; repeated contact requires a bounded policy for this exact task. */
 @Serializable
 data class MemoryFollowUp(
     val assistantId: String,
@@ -19,6 +19,7 @@ data class MemoryFollowUp(
     val expiresAt: Long,
     val startHour: Int = 9,
     val endHour: Int = 21,
+    val policy: FollowUpPolicy? = null,
 ) {
     init {
         require(assistantId.isNotBlank() && storeId.isNotBlank() && memoryId.isNotBlank())
@@ -55,6 +56,7 @@ data class MemoryFollowUp(
 
     fun skipReason(memory: AssistantMemory?, now: Long): String? = when {
         now >= expiresAt -> "跟进已过期"
+        policy != null && policy.attempts >= policy.maxAttempts -> "跟进次数已用完"
         memory == null -> "原记忆已删除"
         memory.kind != MemoryKind.TASK -> "原记忆已不再是待办"
         memory.taskStatus != MemoryTaskStatus.OPEN -> "事项已完成或取消"

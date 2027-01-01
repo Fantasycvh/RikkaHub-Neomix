@@ -63,6 +63,10 @@ import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.scheduled.ScheduledTaskRepository
 import app.androidrik.rikkahub.data.scheduled.enqueueFollowUp
 import app.androidrik.rikkahub.data.scheduled.memoryFollowUp
+import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
+import app.androidrik.rikkahub.ui.pages.setting.scheduled.FollowUpAction
+import app.androidrik.rikkahub.ui.pages.setting.scheduled.FollowUpPolicyPlan
+import app.androidrik.rikkahub.ui.pages.setting.scheduled.applyFollowUpAction
 import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.datastore.awaitLoaded
 import app.androidrik.rikkahub.data.datastore.getAssistantById
@@ -179,12 +183,12 @@ class AssistantDetailVM(
         .map { conversations -> conversations.filterNot { it.memoryDisabled || it.groupChat != null } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    suspend fun scheduleMemoryFollowUp(storeId: String, memory: AssistantMemory, conversationId: Uuid,
-        runAt: Long, startHour: Int, endHour: Int) = appScope.async {
+    internal suspend fun scheduleMemoryFollowUp(storeId: String, memory: AssistantMemory, conversationId: Uuid,
+        runAt: Long, startHour: Int, endHour: Int, plan: FollowUpPolicyPlan = FollowUpPolicyPlan()) = appScope.async {
         settingsStore.awaitLoaded()
         val settings = settingsStore.settingsFlow.value
         val current = requireNotNull(settings.getAssistantById(assistantId)) { "助手已删除" }
-        require(current.enableMemory && current.memoryMode == MemoryMode.ENTRIES && current.memoryId() == storeId) {
+        require(current.enabled && current.enableMemory && current.memoryMode == MemoryMode.ENTRIES && current.memoryId() == storeId) {
             "请先开启该助手的条目记忆"
         }
         require(settings.findModelById(current.chatModelId ?: settings.chatModelId)?.abilities?.contains(ModelAbility.TOOL) == true) {
@@ -192,19 +196,21 @@ class AssistantDetailVM(
         }
         require(chatService.ensureConversationLoaded(conversationId)) { "接收会话已删除" }
         val conversation = chatService.getConversationFlow(conversationId).value
-        require(conversation.assistantId == assistantId && !conversation.memoryDisabled && conversation.groupChat == null) {
+        require(conversation.assistantId == assistantId && !conversation.hidden &&
+            !conversation.memoryDisabled && conversation.groupChat == null) {
             "接收会话不允许使用此记忆库"
         }
-        val latest = requireNotNull(memoryRepository.getMemoryInStore(storeId, memory.id)) { "记忆已删除" }
-        require(latest.revision == memory.revision) { "记忆已变化，请重新打开待办" }
-        enqueueFollowUp(context, scheduledTasks, scheduledRuns, assistantId, conversationId, storeId, latest,
-            runAt, startHour, endHour, replace = true)
+        memoryRepository.withCurrentTask(storeId, memory) { latest ->
+            enqueueFollowUp(context, scheduledTasks, scheduledRuns, assistantId, conversationId, storeId, latest,
+                runAt, startHour, endHour, replace = true, policy = plan.policy, expiresAt = plan.expiresAt,
+                expectedTask = plan.expectedTask)
+        }
         scheduledKeeper.rearm(scheduledTasks)
     }.await()
 
-    suspend fun cancelMemoryFollowUp(taskId: String) = appScope.async {
-        require(scheduledTasks.byId(taskId)?.memoryFollowUp()?.assistantId == id) { "跟进不属于此助手" }
-        scheduledTasks.setEnabled(taskId, false)
+    internal suspend fun changeMemoryFollowUp(task: ScheduledTaskEntity, action: FollowUpAction) = appScope.async {
+        require(task.memoryFollowUp()?.assistantId == id) { "跟进不属于此助手" }
+        scheduledTasks.applyFollowUpAction(task, action)
         scheduledKeeper.rearm(scheduledTasks)
     }.await()
 

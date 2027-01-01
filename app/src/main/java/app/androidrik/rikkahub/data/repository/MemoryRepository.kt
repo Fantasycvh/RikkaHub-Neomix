@@ -35,6 +35,7 @@ class MemoryRepository(
     private val transactions: MemoryTransactionRunner,
     private val historyDAO: MemoryHistoryDAO,
     private val trashDAO: MemoryTrashDAO,
+    private val scheduledTasks: app.androidrik.rikkahub.data.scheduled.ScheduledTaskRepository? = null,
 ) {
     companion object {
         private const val TAG = "MemoryRepository"
@@ -149,6 +150,16 @@ class MemoryRepository(
 
     suspend fun getMemoryInStore(storeId: String, id: String): AssistantMemory? =
         findEntityInStore(storeId, id)?.toModel()
+
+    /** Serialize authorization with completion, cancellation and deletion of the same memory. */
+    internal suspend fun withCurrentTask(
+        storeId: String, expected: AssistantMemory, authorize: suspend (AssistantMemory) -> Unit,
+    ) = transactions.run {
+        val latest = requireNotNull(getMemoryInStore(storeId, expected.id)) { "记忆已删除" }
+        require(latest.revision == expected.revision) { "记忆已变化，请重新打开待办" }
+        require(latest.kind == MemoryKind.TASK && latest.taskStatus == MemoryTaskStatus.OPEN) { "待办已结束" }
+        authorize(latest)
+    }
 
     suspend fun deleteMemoriesOfAssistant(
         assistantId: String,
@@ -335,6 +346,7 @@ class MemoryRepository(
             encodeAliases(aliases),
         ))
         recordHistory(old, operation, actor, reason, now)
+        if (kind != MemoryKind.TASK || taskStatus != MemoryTaskStatus.OPEN) stopPolicies(old)
         return requireNotNull(memoryDAO.getMemoryById(old.id)).toModel()
     }
 
@@ -441,6 +453,7 @@ class MemoryRepository(
         ensureRevisionAvailable(old.revision)
         requireCas(memoryDAO.updateTaskStatus(old.id, old.assistantId, status.storage, old.revision))
         recordHistory(old, "TASK_STATUS", actor, reason, now, chatSource)
+        if (status != MemoryTaskStatus.OPEN) stopPolicies(old)
         return requireNotNull(memoryDAO.getMemoryById(old.id)).toModel()
     }
 
@@ -574,6 +587,13 @@ class MemoryRepository(
         ))
         requireCas(memoryDAO.deleteMemoryInStore(old.id, old.assistantId, old.revision))
         recordHistory(old, operation, actor, reason, now, chatSource)
+        stopPolicies(old)
+    }
+
+    private suspend fun stopPolicies(old: MemoryEntity) {
+        if (MemoryKind.fromStorage(old.kind) == MemoryKind.TASK) {
+            scheduledTasks?.stopPoliciesForMemory(old.assistantId, old.publicId.ifBlank { old.id.toString() })
+        }
     }
 
     suspend fun listHistory(storeId: String, id: String): List<MemoryHistoryRecord> = transactions.run {

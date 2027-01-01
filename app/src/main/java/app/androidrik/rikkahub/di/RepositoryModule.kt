@@ -93,6 +93,7 @@ val repositoryModule = module {
             transactions = get(),
             historyDAO = database.memoryHistoryDao(),
             trashDAO = database.memoryTrashDao(),
+            scheduledTasks = get(),
         )
     }
 

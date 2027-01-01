@@ -314,7 +314,7 @@ fun ScheduledTasksPage(vm: ScheduledTasksVM = koinViewModel()) {
                         },
                         trailingContent = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Switch(
+                                if (entry.binding?.policy == null) Switch(
                                     checked = task.enabled,
                                     onCheckedChange = { vm.setEnabled(task.id, it) },
                                     enabled = if (entry.invalid) task.enabled else entry.binding == null || task.lastRunAt == null,
@@ -406,7 +406,7 @@ private fun scheduleDescription(task: ScheduledTaskEntity): String {
 private fun formatTime(hour: Int, minute: Int): String =
     String.format(Locale.getDefault(), "%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
 
-private fun formatDateTime(epochMillis: Long): String =
+internal fun formatDateTime(epochMillis: Long): String =
     Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
 
@@ -420,6 +420,7 @@ internal fun statusLabel(status: String): String = when (status) {
     TaskRunStatus.ASSISTANT_GONE -> stringResource(R.string.scheduled_task_status_assistant_gone)
     // P0.5 取消态：复用子代理 run 已有的「已取消」文案（同一语义，不再新造 key）
     TaskRunStatus.CANCELLED -> stringResource(R.string.agent_run_status_cancelled)
+    TaskRunStatus.FOLLOW_UP_STOPPED -> "已终止"
     else -> status
 }
 

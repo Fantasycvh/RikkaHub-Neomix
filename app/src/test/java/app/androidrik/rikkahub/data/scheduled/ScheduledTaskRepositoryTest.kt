@@ -136,6 +136,7 @@ class ScheduledTaskRepositoryTest {
         override suspend fun deferFollowUp(id: String, runId: String, next: Long): Int {
             val task = rows[id] ?: return 0
             val run = runs[runId] ?: return 0
+            if (task.lastStatus !in setOf(null, "FOLLOW_UP_DEFERRED") || run.status !in setOf(null, "FOLLOW_UP_DEFERRED")) return 0
             if (task.enabled || run.taskId != id || task.createdAt > run.startedAt || (task.lastRunAt ?: Long.MAX_VALUE) > run.startedAt) return 0
             rows[id] = task.copy(enabled = true, nextRunAt = next)
             bump()
@@ -195,7 +196,11 @@ class ScheduledTaskRepositoryTest {
         override suspend fun claimFollowUp(id: String, seen: Long, createdAt: Long, payload: String, conversationId: String, claimedAt: Long): Int {
             val row = rows[id] ?: return 0
             if (row.createdAt != createdAt || row.schedulePayload != payload || row.conversationId != conversationId) return 0
-            return claimOnce(id, seen, claimedAt)
+            return claimOnce(id, seen, claimedAt).also { if (it == 1) recordStatusForClaim(id) }
+        }
+
+        private fun recordStatusForClaim(id: String) {
+            rows[id] = rows.getValue(id).copy(lastStatus = null)
         }
 
         override suspend fun recordStatus(id: String, status: String) {
@@ -284,6 +289,97 @@ class ScheduledTaskRepositoryTest {
         ScheduledTaskRepository(dao, clock = { now })
 
     private var seedCounter = 0
+
+    private suspend fun ScheduledTaskRepository.policyTask(
+        max: Int = 4, expires: Long = 400_000_000L, expected: ScheduledTaskEntity? = null,
+    ): ScheduledTaskEntity = create("c", "t", "p", ScheduleType.ONCE, SchedulePayload(runAt = 2000L,
+        memoryFollowUp = MemoryFollowUp("a", "s", "m", expires, 0, 24, FollowUpPolicy(max, 6))),
+        assistantId = "a", idleOnly = true, expectedTask = expected)
+
+    @Test fun `successful runs settle once and only consume the authorized number of slots`() = runTest {
+        val dao = FakeScheduledTaskDAO()
+        var now = 1000L
+        val repo = ScheduledTaskRepository(dao) { now }
+        var slot = repo.policyTask()
+        for ((index, gap) in listOf(6, 12, 6, 0).withIndex()) {
+            now = slot.nextRunAt
+            assertTrue(repo.claim(slot, now))
+            assertFalse(repo.claim(slot, now))
+            assertEquals(FollowUpStatus.RUNNING, followUpStatus(repo.byId(slot.id)!!))
+            val run = repo.startRun(slot.id, "test", "c")
+            now += 4000
+            repeat(2) {
+                repo.finishPolicyRun(slot, run, "OK", RunEvidence("saved", "", "[]"), replied = index == 2)
+            }
+            slot = repo.byId(slot.id)!!
+            val policy = slot.memoryFollowUp()!!.policy!!
+            assertEquals(index + 1, policy.attempts)
+            assertEquals(run, policy.lastRunId)
+            assertEquals(gap > 0, slot.enabled)
+            if (gap > 0) assertEquals(now + gap * 3_600_000L, slot.nextRunAt)
+        }
+        repo.setEnabled(slot.id, true)
+        assertEquals(FollowUpStatus.ASKED, followUpStatus(repo.byId(slot.id)!!))
+        assertEquals(4, dao.runs.size)
+    }
+
+    @Test fun `postpone pause and replace cannot extend or silently reset a policy`() = runTest {
+        val repo = repository(FakeScheduledTaskDAO(), 1000L)
+        val first = repo.policyTask(expires = 30_000_000L)
+        assertTrue(repo.postponeFollowUp(first.id, 60_000L))
+        assertEquals(first.memoryFollowUp(), repo.byId(first.id)!!.memoryFollowUp())
+        assertTrue(runCatching { repo.postponeFollowUp(first.id, 31_000_000L) }.isFailure)
+        repo.setEnabled(first.id, false)
+        val paused = repo.byId(first.id)!!
+        assertEquals(FollowUpStatus.PAUSED, followUpStatus(paused))
+        assertTrue(runCatching { repo.stopFollowUp(first.id, first) }.isFailure)
+        assertTrue(runCatching { repo.setEnabled(first.id, true, first) }.isFailure)
+        assertTrue(runCatching { repo.policyTask(expected = first) }.isFailure)
+        assertTrue(runCatching { repo.update(first.id, "t", "p", ScheduleType.ONCE,
+            SchedulePayload(runAt = 3000), MissPolicy.RUN_LATE, true) }.isFailure)
+        repo.setEnabled(first.id, true)
+        assertTrue(repo.byId(first.id)!!.enabled)
+        assertTrue(repo.stopFollowUp(first.id))
+        repo.setEnabled(first.id, true)
+        val stopped = repo.byId(first.id)!!
+        assertEquals(FollowUpStatus.STOPPED, followUpStatus(stopped))
+        assertTrue(repo.policyTask(expected = stopped).enabled)
+    }
+
+    @Test fun `completion during a claim settles the ledger without reviving the policy`() = runTest {
+        val dao = FakeScheduledTaskDAO()
+        var now = 1000L
+        val repo = ScheduledTaskRepository(dao) { now }
+        val slot = repo.policyTask()
+        now = 2000L
+        assertTrue(repo.claim(slot, now))
+        val run = repo.startRun(slot.id, "test", "c")
+        repo.stopPoliciesForMemory("other", "m")
+        assertEquals(FollowUpStatus.RUNNING, followUpStatus(repo.byId(slot.id)!!))
+        repo.stopPoliciesForMemory("s", "m")
+        repo.finishPolicyRun(slot, run, "OK", RunEvidence("saved", "", "[]"), false)
+        assertEquals("OK", repo.runById(run)!!.status)
+        assertEquals(FollowUpStatus.STOPPED, followUpStatus(repo.byId(slot.id)!!))
+        assertEquals(0, repo.deferFollowUp(slot.id, run, 5000))
+    }
+
+    @Test fun `failed and late runs are never rearmed`() = runTest {
+        for (status in listOf("FAILED", "CANCELLED", "OK")) {
+            var now = 1000L
+            val repo = ScheduledTaskRepository(FakeScheduledTaskDAO()) { now }
+            val slot = repo.policyTask(expires = 22_000_000L)
+            now = 2000L
+            assertTrue(repo.claim(slot, now))
+            val run = repo.startRun(slot.id, "test", "c")
+            if (status == "OK") now += 500_000L
+            repo.finishPolicyRun(slot, run, status, RunEvidence("no_candidate", "", "[]"), false)
+            repo.setEnabled(slot.id, true)
+            val closed = repo.byId(slot.id)!!
+            assertFalse(closed.enabled)
+            assertEquals(0, repo.deferFollowUp(slot.id, run, now + 1000L))
+            assertEquals(if (status == "OK") 1 else 0, closed.memoryFollowUp()!!.policy!!.attempts)
+        }
+    }
 
     @Test fun `old follow up snapshot cannot consume a replacement with a different recipient at the same time`() = runTest {
         val dao = FakeScheduledTaskDAO()

@@ -12,13 +12,26 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.ai.memoryId
+import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
+import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.scheduled.FollowUpTaskEntry
+import app.androidrik.rikkahub.ui.navigation.navigateToChatPage
 import app.androidrik.rikkahub.ui.context.*
 import kotlinx.coroutines.*
 
 @Composable
 internal fun FollowUpTaskActions(entry: FollowUpTaskEntry, vm: ScheduledTasksVM) {
+    FollowUpTaskActions(entry, vm::conversationById, vm::changeFollowUp, vm::postponeFollowUp)
+}
+
+@Composable
+internal fun FollowUpTaskActions(
+    entry: FollowUpTaskEntry,
+    conversationById: suspend (String) -> Conversation?,
+    change: suspend (ScheduledTaskEntity, FollowUpAction) -> Unit,
+    postpone: (suspend (String) -> Unit)? = null,
+) {
     val binding = entry.binding ?: return
     val settings = LocalSettings.current
     val nav = LocalNavController.current
@@ -39,20 +52,39 @@ internal fun FollowUpTaskActions(entry: FollowUpTaskEntry, vm: ScheduledTasksVM)
     }
     Text(followUpStatusText(app.androidrik.rikkahub.data.scheduled.followUpStatus(entry.task)),
         style = MaterialTheme.typography.labelMedium)
+    FollowUpPolicyControls(entry.task, binding, busy) { action ->
+        run { change(entry.task, action) }
+    }
     if (!sourceAvailable) Text(stringResource(R.string.follow_up_source_missing), style = MaterialTheme.typography.bodySmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(enabled = !busy, modifier = Modifier.testTag("follow_up_target_${entry.task.id}"), onClick = { run {
-            val target = requireNotNull(vm.conversationById(entry.task.conversationId)) { context.getString(R.string.follow_up_target_missing) }
-            require(target.assistantId.toString() == binding.assistantId && target.upstreamConfig?.groupChat == null) { context.getString(R.string.follow_up_target_changed) }
-            nav.navigate(Screen.Chat(entry.task.conversationId))
+            val target = requireNotNull(conversationById(entry.task.conversationId)) {
+                context.getString(R.string.follow_up_target_missing)
+            }
+            require(target.assistantId.toString() == binding.assistantId && !target.hidden &&
+                !target.memoryDisabled && target.upstreamConfig?.groupChat == null) {
+                context.getString(R.string.follow_up_target_changed)
+            }
+            navigateToChatPage(nav, chatId = target.id)
         } }) { Text(stringResource(R.string.follow_up_target_open)) }
         TextButton(enabled = !busy && sourceAvailable, modifier = Modifier.testTag("follow_up_source_${entry.task.id}"),
             onClick = { nav.navigate(Screen.AssistantMemory(binding.assistantId, binding.memoryId, binding.storeId)) }) { Text(stringResource(R.string.follow_up_source_open)) }
-        TextButton(onClick = { nav.navigate(Screen.SettingScheduledTaskRuns(entry.task.id)) }) { Text(stringResource(R.string.follow_up_runs)) }
-        if (entry.task.enabled && entry.task.lastRunAt == null) TextButton(enabled = !busy,
-            modifier = Modifier.testTag("follow_up_postpone_${entry.task.id}"), onClick = { run {
-                vm.postponeFollowUp(entry.task.id); toaster.show(context.getString(R.string.follow_up_postponed))
-            } }) { Text(stringResource(R.string.follow_up_postpone)) }
+        // The detail page has its own full history row. The list also offers quick postponement.
+        if (postpone != null) {
+            TextButton(onClick = { nav.navigate(Screen.SettingScheduledTaskRuns(entry.task.id)) }) {
+                Text(stringResource(R.string.follow_up_runs))
+            }
+            val now = System.currentTimeMillis()
+            val mayPostpone = if (binding.policy == null) now < binding.expiresAt && entry.task.lastRunAt == null
+                else maxOf(now, entry.task.nextRunAt) < binding.expiresAt - 3_600_000L
+            if (entry.task.enabled && mayPostpone) {
+                TextButton(enabled = !busy, modifier = Modifier.testTag("follow_up_postpone_${entry.task.id}"),
+                    onClick = { run {
+                        postpone(entry.task.id)
+                        toaster.show(context.getString(R.string.follow_up_postponed))
+                    } }) { Text(stringResource(R.string.follow_up_postpone)) }
+            }
+        }
     }
 }
 
@@ -60,6 +92,7 @@ internal fun FollowUpTaskActions(entry: FollowUpTaskEntry, vm: ScheduledTasksVM)
 internal fun followUpStatusText(status: app.androidrik.rikkahub.data.scheduled.FollowUpStatus): String = when (status) {
     app.androidrik.rikkahub.data.scheduled.FollowUpStatus.PENDING -> stringResource(R.string.follow_up_status_pending)
     app.androidrik.rikkahub.data.scheduled.FollowUpStatus.PAUSED -> stringResource(R.string.follow_up_status_paused)
+    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.STOPPED -> "已终止"
     app.androidrik.rikkahub.data.scheduled.FollowUpStatus.ASKED -> stringResource(R.string.follow_up_status_asked)
     app.androidrik.rikkahub.data.scheduled.FollowUpStatus.SKIPPED -> stringResource(R.string.follow_up_status_skipped)
     app.androidrik.rikkahub.data.scheduled.FollowUpStatus.DEFERRED -> stringResource(R.string.follow_up_status_deferred)
