@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -34,6 +36,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.entryProvider
@@ -44,6 +48,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.androidrik.rikkahub.SketchTestHostActivity
 import app.androidrik.rikkahub.ui.components.haze.recoverableBlurEnabled
 import app.androidrik.rikkahub.ui.components.haze.rememberRecoverableHazeState
+import app.androidrik.rikkahub.ui.modifier.conversationTitleMarquee
 import app.androidrik.rikkahub.utils.BackgroundMemoryTrimController
 import app.androidrik.rikkahub.utils.SingletonImageLoaderGuard
 import coil3.ImageLoader
@@ -73,6 +78,34 @@ class VisualWorkIntegrationTest {
         var activity: SketchTestHostActivity? = null
         rule.scenario.onActivity { activity = it }
         requireNotNull(activity)
+    }
+
+    @Test fun conversationTitleMarqueeRespectsVisibilityAndReducedMotion() {
+        val visible = mutableStateOf(false)
+        val reduceMotion = mutableStateOf(false)
+        lateinit var layout: TextLayoutResult
+        compose.setContent {
+            CompositionLocalProvider(LocalSystemReduceMotion provides reduceMotion.value) {
+                Text(
+                    text = "这是一条远超可用宽度的会话标题",
+                    modifier = Modifier.width(96.dp).conversationTitleMarquee(enabled = visible.value),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { layout = it },
+                )
+            }
+        }
+
+        // 跑马灯按全文宽度排版，只有关闭时才在原宽度内省略。
+        compose.runOnIdle { assertTrue(layout.isLineEllipsized(0)) }
+        compose.runOnIdle { visible.value = true }
+        compose.runOnIdle { assertFalse(layout.isLineEllipsized(0)) }
+        compose.runOnIdle { reduceMotion.value = true }
+        compose.runOnIdle { assertTrue(layout.isLineEllipsized(0)) }
+        compose.runOnIdle { reduceMotion.value = false }
+        compose.runOnIdle { assertFalse(layout.isLineEllipsized(0)) }
+        compose.runOnIdle { visible.value = false }
+        compose.runOnIdle { assertTrue(layout.isLineEllipsized(0)) }
     }
 
     @Test fun scrollClippingStopsAndRestartsAnOtherwiseOnScreenComponent() {
