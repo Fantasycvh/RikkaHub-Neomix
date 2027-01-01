@@ -132,6 +132,7 @@ import app.androidrik.rikkahub.ui.components.ai.ChatHubRingBindings
 import app.androidrik.rikkahub.data.datastore.findProvider
 import app.androidrik.rikkahub.data.datastore.withRoleplayStage
 import app.androidrik.rikkahub.data.model.resolveRoleplayModeEnabled
+import app.androidrik.rikkahub.ui.theme.rememberChatAppearance
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.datastore.getCurrentChatModel
 import app.androidrik.rikkahub.data.files.FilesManager
@@ -757,14 +758,16 @@ private fun ChatPageContent(
     val roleplayStageEnabled = remember(setting.displaySetting.roleplayModeEnabled, effectiveAssistant.roleplayMode) {
         resolveRoleplayModeEnabled(setting.displaySetting.roleplayModeEnabled, effectiveAssistant.roleplayMode)
     }
-    val chatStageSettings = remember(effectiveSettings, roleplayStageEnabled) {
-        val projected = effectiveSettings.displaySetting.withRoleplayStage(roleplayStageEnabled)
-        if (projected == effectiveSettings.displaySetting) {
-            effectiveSettings
-        } else {
-            effectiveSettings.copy(displaySetting = projected)
+    val chatStageSettings = if (roleplayStageEnabled) {
+        // 以生效中的皮肤/预设为底，保留字体、颜色、排列和气泡形状。
+        val appearance = rememberChatAppearance(setting.displaySetting)
+        remember(effectiveSettings, appearance) {
+            effectiveSettings.copy(
+                displaySetting = setting.displaySetting.withRoleplayStage(true, appearance),
+            )
         }
-    }
+    } else effectiveSettings
+    val messageSettings = if (roleplayStageEnabled) chatStageSettings else setting
     var showRuntimeConsole by remember { mutableStateOf(false) }
     var pendingSlashPermissionUpgrade by remember(conversation.id) { mutableStateOf<SessionPermissionMode?>(null) }
     var showFilesSheet by remember { mutableStateOf(false) }
@@ -1449,7 +1452,7 @@ private fun ChatPageContent(
     ) {
         // 抽屉玻璃（方向 C）采样同一份背景：抽屉是垫底层，绝不采聊天内容
         AssistantBackground(
-            setting = setting,
+            setting = messageSettings,
             roleplayStage = roleplayStageEnabled,
             modifier = Modifier.hazeSourceCompat(hazeState).hazeSourceCompat(glassHazeState)
                 .then(if (setting.displaySetting.enablePageGlassTheme) Modifier.hazeSourceCompat(drawerGlassState) else Modifier))
@@ -1905,7 +1908,7 @@ private fun ChatPageContent(
                 app.androidrik.rikkahub.ui.components.cards.LocalCardChatHost provides cardChatHost,
                 // 叙事层仅作用于消息列表子树：LocalSettings 与 ChatList 统一使用舞台投影副本，
                 // 列表外的弹窗/抽屉仍读原始全局设置；导出图片等其它入口不经过这里。
-                app.androidrik.rikkahub.ui.context.LocalSettings provides chatStageSettings,
+                app.androidrik.rikkahub.ui.context.LocalSettings provides messageSettings,
                 app.androidrik.rikkahub.ui.components.message.LocalRoleplayInnerBubbles provides
                     (roleplayStageEnabled && chatStageSettings.displaySetting.roleplayReasoningBubbles),
             ) {
@@ -1921,7 +1924,7 @@ private fun ChatPageContent(
                 loading = loadingJob != null,
                 processingStatus = processingStatus,
                 previewMode = previewMode,
-                settings = chatStageSettings,
+                settings = messageSettings,
                 hazeState = hazeState,
                 glassHazeState = glassHazeState,
                 errors = errors,

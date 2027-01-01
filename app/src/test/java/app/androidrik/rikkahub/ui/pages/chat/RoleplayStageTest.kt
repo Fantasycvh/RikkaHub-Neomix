@@ -4,6 +4,8 @@ import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.withRoleplayStage
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.AssistantRoleplayMode
+import app.androidrik.rikkahub.data.model.BubbleMaterial
+import app.androidrik.rikkahub.data.model.BubbleStack
 import app.androidrik.rikkahub.data.model.resolveRoleplayModeEnabled
 import app.androidrik.rikkahub.data.model.toChatAppearance
 import app.androidrik.rikkahub.ui.components.message.ROLEPLAY_INNER_BUBBLE_COLLAPSE_INDEX
@@ -37,6 +39,7 @@ class RoleplayStageTest {
     fun `roleplay stage display projection enables solid paragraph bubbles and never mutates source`() {
         val base = DisplaySetting(
             enableBlurEffect = true,
+            enableGlassTheme = true,
             enableTopBarBlur = true,
             bubbleOpacity = 0.75f,
             showAssistantBubble = false,
@@ -46,6 +49,7 @@ class RoleplayStageTest {
         )
         val projected = base.withRoleplayStage(true)
         assertFalse(projected.enableBlurEffect)
+        assertFalse(projected.enableGlassTheme)
         assertFalse(projected.enableTopBarBlur)
         assertFalse(projected.wholeTurnFolding)
         assertTrue(projected.splitAssistantBubbleByParagraph)
@@ -66,11 +70,32 @@ class RoleplayStageTest {
 
         // 源对象保持不变，证明是纯投影
         assertTrue(base.enableBlurEffect)
+        assertTrue(base.enableGlassTheme)
         assertTrue(base.enableTopBarBlur)
         assertTrue(base.wholeTurnFolding)
         assertFalse(base.showAssistantBubble)
         assertEquals(0.75f, base.bubbleOpacity, 1e-5f)
         assertTrue(base.withRoleplayStage(false) === base)
+    }
+
+    @Test
+    fun `stage keeps active preset colors but removes glass and custom layers from both bubbles`() {
+        val base = DisplaySetting(chatAppearancePresetId = "custom")
+        val original = base.toChatAppearance()
+        val glass = original.userBubble.copy(
+            material = BubbleMaterial.GLASS,
+            stack = BubbleStack(glass = true),
+            colorHex = "#335577",
+        )
+        val preset = original.copy(userBubble = glass, assistantBubble = glass.copy(visible = false))
+        val stage = base.withRoleplayStage(true, preset).toChatAppearance()
+
+        for (bubble in listOf(stage.userBubble, stage.assistantBubble)) {
+            assertEquals(glass.copy(material = BubbleMaterial.SOLID, stack = null), bubble)
+        }
+        assertTrue(base.withRoleplayStage(false, preset) === base)
+        assertEquals("custom", base.chatAppearancePresetId)
+        assertTrue(preset.assistantBubble.stack?.glass == true)
     }
 
     @Test

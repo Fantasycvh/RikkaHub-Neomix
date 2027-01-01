@@ -491,7 +491,7 @@ internal fun AssistantBasicContent(
                     SegmentedPill(
                         options = AssistantRoleplayMode.entries,
                         selectedOption = assistant.roleplayMode,
-                        onOptionSelected = { mode -> onUpdate(assistant.copy(roleplayMode = mode)) },
+                        onOptionSelected = { mode -> vm.updateAssistantField { it.copy(roleplayMode = mode) } },
                         optionToString = { mode -> roleplayModeLabel(mode) },
                     )
                 }

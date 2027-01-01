@@ -39,7 +39,7 @@ import app.androidrik.rikkahub.data.files.BubbleTextureStore
 
 internal data class RoleplayEdgeColors(val topArgb: Int, val bottomArgb: Int)
 
-private val roleplayEdgeColorCache = LruCache<String, RoleplayEdgeColors>(12)
+private val roleplayEdgeColorCache = LruCache<Pair<String, Int>, RoleplayEdgeColors>(12)
 
 @Composable
 fun AssistantBackground(setting: Settings, modifier: Modifier, roleplayStage: Boolean = false) {
@@ -54,13 +54,14 @@ fun AssistantBackground(setting: Settings, modifier: Modifier, roleplayStage: Bo
     val backgroundModel = assistant.background ?: packageBackground
     if (roleplayStage && backgroundModel != null) {
         val context = LocalContext.current
-        val cacheKey = backgroundModel.toString()
         val fallbackColor = MaterialTheme.colorScheme.background
         val fallbackArgb = fallbackColor.toArgb()
+        // 透明边缘的采样值取决于当前主题的底色。
+        val cacheKey = backgroundModel.toString() to fallbackArgb
         var edgeColors by remember(cacheKey) {
             mutableStateOf(roleplayEdgeColorCache.get(cacheKey))
         }
-        LaunchedEffect(cacheKey, backgroundModel, fallbackArgb) {
+        LaunchedEffect(cacheKey, backgroundModel) {
             roleplayEdgeColorCache.get(cacheKey)?.let {
                 edgeColors = it
                 return@LaunchedEffect

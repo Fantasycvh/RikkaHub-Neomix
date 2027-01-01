@@ -125,6 +125,7 @@ fun TopBarCapsule(
     contentPadding: PaddingValues? = null,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    forceSolidBackground: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -134,13 +135,13 @@ fun TopBarCapsule(
     val panel = skin.topBar.panel
     val shape = panel.radiusDp?.let { skin.shapes.shapeForRadius(it) } ?: CircleShape
     val ink = panel.ink(MaterialTheme.colorScheme.onSurface, containerColor)
-    val effectType = resolveTopBarCapsuleEffectType(displaySetting)
+    val effectType = if (forceSolidBackground) null else resolveTopBarCapsuleEffectType(displaySetting)
     val chromeSpec = resolveTopBarCapsuleChromeSpec(
         effectType = effectType,
         darkMode = darkMode,
         skinBorderWidthDp = panel.borderWidthDp,
         hasSkinBorderColor = !panel.borderColorHex.isNullOrBlank(),
-        hasSkinBackground = panel.background != null,
+        hasSkinBackground = !forceSolidBackground && panel.background != null,
     )
     val isCrystalGlass = effectType == BackgroundEffectType.GLASS &&
         displaySetting.liquidGlassReadabilityMode == LiquidGlassReadabilityMode.AUTO
@@ -202,7 +203,7 @@ fun TopBarCapsule(
                         .clip(shape)
                         .then(
                             when {
-                                panel.background != null -> Modifier.appSkinPanelBackground(
+                                !forceSolidBackground && panel.background != null -> Modifier.appSkinPanelBackground(
                                     panel,
                                     containerColor,
                                     ink,

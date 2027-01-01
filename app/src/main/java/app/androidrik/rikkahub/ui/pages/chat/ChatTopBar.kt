@@ -328,6 +328,7 @@ internal fun TopBar(
                     hazeState = hazeState,
                     displaySetting = settings.displaySetting,
                     showBackground = showCapsuleBackground,
+                    forceSolidBackground = roleplayStage,
                     contentPadding = PaddingValues(0.dp),
                     modifier = Modifier.padding(start = 8.dp, end = 4.dp),
                 ) {
@@ -346,6 +347,7 @@ internal fun TopBar(
                     hazeState = hazeState,
                     displaySetting = settings.displaySetting,
                     showBackground = showCapsuleBackground,
+                    forceSolidBackground = roleplayStage,
                     contentPadding = PaddingValues(0.dp),
                     modifier = Modifier.padding(start = 8.dp, end = 4.dp),
                 ) {
@@ -434,6 +436,7 @@ internal fun TopBar(
                 hazeState = hazeState,
                 displaySetting = settings.displaySetting,
                 showBackground = showCapsuleBackground,
+                forceSolidBackground = roleplayStage,
                 contentPadding = PaddingValues(
                     horizontal = (panel.paddingHorizontalDp ?: 14f).dp,
                     vertical = (panel.paddingVerticalDp ?: 6f).dp,
@@ -468,6 +471,7 @@ internal fun TopBar(
                 hazeState = hazeState,
                 displaySetting = settings.displaySetting,
                 showBackground = showCapsuleBackground,
+                forceSolidBackground = roleplayStage,
                 contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
                 modifier = Modifier.padding(start = 4.dp, end = 8.dp),
                 content = topBarActions,

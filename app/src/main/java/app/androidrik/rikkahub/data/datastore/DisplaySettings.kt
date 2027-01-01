@@ -1,7 +1,10 @@
 package app.androidrik.rikkahub.data.datastore
 
 import app.androidrik.rikkahub.data.model.AppSkinComponentOverrides
+import app.androidrik.rikkahub.data.model.BubbleMaterial
+import app.androidrik.rikkahub.data.model.ChatAppearance
 import app.androidrik.rikkahub.data.model.ChatAppearanceDetails
+import app.androidrik.rikkahub.data.model.ChatBubble
 import app.androidrik.rikkahub.data.model.Avatar
 import app.androidrik.rikkahub.data.model.ThemeRoleOverrides
 import app.androidrik.rikkahub.data.model.toChatAppearance
@@ -625,18 +628,23 @@ data class GlobalProxySetting(
  * - 叙事层：关闭整轮折叠与段落拆泡开关限制，强制助手气泡可见且实色（无遮罩立绘上保持可读），
  *   用户气泡同步实色不透明。withChatAppearance 在内存副本上解绑预设遮蔽，保证 toChatAppearance 生效。
  */
-fun DisplaySetting.withRoleplayStage(enabled: Boolean): DisplaySetting {
+fun DisplaySetting.withRoleplayStage(
+    enabled: Boolean,
+    resolvedAppearance: ChatAppearance? = null,
+): DisplaySetting {
     if (!enabled) return this
-    val appearance = toChatAppearance()
+    val appearance = resolvedAppearance ?: toChatAppearance()
+    fun ChatBubble.solid() = copy(visible = true, opacity = 1f, material = BubbleMaterial.SOLID, stack = null)
     return copy(
+        enableGlassTheme = false,
         enableBlurEffect = false,
         enableTopBarBlur = false,
         wholeTurnFolding = false,
         splitAssistantBubbleByParagraph = true,
     ).withChatAppearance(
         appearance.copy(
-            userBubble = appearance.userBubble.copy(visible = true, opacity = 1f),
-            assistantBubble = appearance.assistantBubble.copy(visible = true, opacity = 1f),
+            userBubble = appearance.userBubble.solid(),
+            assistantBubble = appearance.assistantBubble.solid(),
         )
     )
 }
