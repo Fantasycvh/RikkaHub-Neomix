@@ -12,13 +12,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
 import androidx.compose.material3.Surface
@@ -49,7 +49,6 @@ import me.rerere.hugeicons.stroke.FileImport
 import me.rerere.hugeicons.stroke.FullScreen
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.context.LocalToaster
-import app.androidrik.rikkahub.ui.modifier.onClick
 
 /** 文件导入最大字符数：超大文件导入会渲染卡死 + system prompt 膨胀 413 */
 private const val MAX_IMPORT_CHARS = 200_000
@@ -83,6 +82,64 @@ fun TextArea(
     enableFullscreen: Boolean = true,
     onImportError: ((String) -> Unit)? = null
 ) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        // Header with label, fullscreen and import button
+        if (label.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge
+                )
+                TextAreaActions(
+                    state = state,
+                    label = label,
+                    placeholder = placeholder,
+                    supportedFileTypes = supportedFileTypes,
+                    enableFullscreen = enableFullscreen,
+                    onImportError = onImportError,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            // Multi-line text input
+            OutlinedTextField(
+                shape = appSkinInputShape(),
+                state = state,
+                modifier = Modifier
+                    .fillMaxWidth(),
+                placeholder = if (placeholder.isNotEmpty()) {
+                    { Text(placeholder) }
+                } else null,
+                lineLimits = TextFieldLineLimits.MultiLine(
+                    minHeightInLines = minLines,
+                    maxHeightInLines = maxLines
+                ),
+                enabled = enabled,
+                readOnly = readOnly
+            )
+        }
+    }
+}
+
+/** Shared by the standard text area and assistant prompt cards. */
+@Composable
+internal fun TextAreaActions(
+    state: TextFieldState,
+    label: String,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    supportedFileTypes: Array<String> = arrayOf("text/*", "application/json"),
+    enableFullscreen: Boolean = true,
+    onImportError: ((String) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -114,68 +171,14 @@ fun TextArea(
         }
     }
 
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        // Header with label, fullscreen and import button
-        if (label.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    if (enableFullscreen) {
-                        Icon(
-                            imageVector = HugeIcons.FullScreen,
-                            contentDescription = stringResource(R.string.text_area_fullscreen_edit),
-                            modifier = Modifier
-                                .onClick(onClick = {
-                                    isFullScreen = true
-                                })
-                                .size(24.dp)
-                        )
-                    }
-
-                    Icon(
-                        imageVector = HugeIcons.FileImport,
-                        contentDescription = stringResource(R.string.text_area_import_from_file),
-                        modifier = Modifier
-                            .onClick(onClick = {
-                                filePickerLauncher.launch(supportedFileTypes)
-                            })
-                            .size(24.dp)
-                    )
-                }
+    Row(modifier = modifier, horizontalArrangement = Arrangement.End) {
+        if (enableFullscreen) {
+            IconButton(onClick = { isFullScreen = true }) {
+                Icon(HugeIcons.FullScreen, stringResource(R.string.text_area_fullscreen_edit))
             }
-
-            // Multi-line text input
-            OutlinedTextField(
-                shape = appSkinInputShape(),
-                state = state,
-                modifier = Modifier
-                    .fillMaxWidth(),
-                placeholder = if (placeholder.isNotEmpty()) {
-                    { Text(placeholder) }
-                } else null,
-                lineLimits = TextFieldLineLimits.MultiLine(
-                    minHeightInLines = minLines,
-                    maxHeightInLines = maxLines
-                ),
-                enabled = enabled,
-                readOnly = readOnly
-            )
+        }
+        IconButton(onClick = { filePickerLauncher.launch(supportedFileTypes) }) {
+            Icon(HugeIcons.FileImport, stringResource(R.string.text_area_import_from_file))
         }
     }
 

@@ -357,7 +357,7 @@ class AssistantDetailVM(
      * 为什么走 [appScope]：去抖窗口内按返回时，补写发生在组合销毁、ViewModel 也可能
      * `onCleared()` 的时刻；`viewModelScope` 会被取消 ⇒ 最后几个字符静默丢失。
      */
-    private fun updateAssistantField(transform: (Assistant) -> Assistant) {
+    internal fun updateAssistantField(transform: (Assistant) -> Assistant) {
         appScope.launch {
             settingsStore.update { current ->
                 current.copy(

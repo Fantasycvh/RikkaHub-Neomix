@@ -1,20 +1,12 @@
 package app.androidrik.rikkahub.ui.pages.assistant.detail
 
 import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
-import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
-import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
-import app.androidrik.rikkahub.ui.context.LocalSettings
 import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.ArrowDown01
-import me.rerere.hugeicons.stroke.ArrowUp01
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Refresh03
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,27 +19,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import app.androidrik.rikkahub.ui.components.ui.AppButton as Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
 import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
 import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -56,8 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.key
 import androidx.compose.ui.draw.scale
@@ -65,60 +50,41 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import sh.calvin.reorderable.ReorderableColumn
 import sh.calvin.reorderable.ReorderableItem
-import me.rerere.hugeicons.stroke.DragDropVertical
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.util.fastForEachIndexed
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.R
-import app.androidrik.rikkahub.data.ai.transformers.DefaultPlaceholderProvider
 import app.androidrik.rikkahub.data.ai.transformers.TemplateTransformer
 import app.androidrik.rikkahub.data.ai.transformers.TransformerContext
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.CardSlot
 import app.androidrik.rikkahub.data.model.cardPartsDivergeFromSystemPrompt
-import app.androidrik.rikkahub.data.model.effectiveCardSlotOrder
 import app.androidrik.rikkahub.data.model.hasCardParts
-import app.androidrik.rikkahub.data.model.moveCardSlot
 import app.androidrik.rikkahub.data.model.rebuildSystemPromptFromCardParts
-import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.model.AssistantRegex
-import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.toMessageNode
 import app.androidrik.rikkahub.ui.components.message.ChatMessage
-import app.androidrik.rikkahub.ui.components.nav.BackButton
-import app.androidrik.rikkahub.ui.components.ui.FormItem
 import app.androidrik.rikkahub.ui.components.ui.Select
-import app.androidrik.rikkahub.ui.components.ui.Tag
-import app.androidrik.rikkahub.ui.components.ui.TextArea
 import app.androidrik.rikkahub.ui.hooks.rememberPersistedTextFieldState
 import app.androidrik.rikkahub.ui.theme.ChatFontProvider
-import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.ui.theme.JetbrainsMono
 import app.androidrik.rikkahub.utils.UiState
-import app.androidrik.rikkahub.utils.insertAtCursor
 import app.androidrik.rikkahub.utils.onError
 import app.androidrik.rikkahub.utils.onSuccess
-import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
-import org.koin.core.parameter.parametersOf
 import kotlin.uuid.Uuid
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Upload
 
-import androidx.compose.runtime.saveable.rememberSaveable
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.settingAdvancedGroup
 import app.androidrik.rikkahub.ui.pages.setting.search.buildFoldHint
@@ -128,7 +94,7 @@ internal fun AssistantPromptContent(
     innerPadding: PaddingValues,
     assistant: Assistant,
     settings: Settings,
-    onUpdate: (Assistant) -> Unit,
+    onUpdate: ((Assistant) -> Assistant) -> Unit,
     onSystemPromptChange: (String) -> Unit,
     onMessageTemplateChange: (String) -> Unit,
     onSystemMessageTemplateChange: (String) -> Unit,
@@ -218,13 +184,62 @@ internal fun AssistantPromptContent(
         assistant.regexes.size,
     )
 
-    // 显式用户动作：零件 -> systemPrompt 单向重建；先比较再回填活跃编辑框（AGENTS 第 4 条）。
+    val editors = rememberCardEditors(assistant, onCardSlotTextChange)
+    val presets = assistant.presetMessages
+    val first = presets.firstOrNull()
+    val startsWithAssistant = first == null || first.role == MessageRole.ASSISTANT
+    // A blank field is not a message. Keep the editor mounted through first save and clearing.
+    var emptyId by remember(assistant.id) { mutableStateOf(Uuid.random()) }
+    val openingId = first?.id ?: emptyId
+    val presetEditors = buildMap {
+        for (index in 0 until presets.size.coerceAtLeast(1)) {
+            val message = presets.getOrNull(index)
+            val id = message?.id ?: emptyId
+            val state = key(id) {
+                rememberPersistedTextFieldState(
+                    externalValue = message?.toText().orEmpty(),
+                    resetKey = assistant.id to id,
+                    saveable = false,
+                    onCommit = { text ->
+                        if (id == openingId && startsWithAssistant && presets.size <= 1) {
+                            if (text.isBlank()) emptyId = id
+                            onUpdate { it.commitOpening(id, text, canCreate = message == null) }
+                        } else {
+                            onPresetMessageTextChange(id, text)
+                        }
+                    },
+                )
+            }
+            put(id, state)
+        }
+    }
+    val firstState = presetEditors.getValue(openingId)
+    var confirmRebuild by remember(assistant.id) { mutableStateOf(false) }
     val rebuildPromptAction: () -> Unit = {
-        val rebuilt = assistant.rebuildSystemPromptFromCardParts()
+        val rebuilt = assistant.withCardDrafts(editors).rebuildSystemPromptFromCardParts()
         if (rebuilt.systemPrompt != systemPromptValue.text.toString()) {
             systemPromptValue.setTextAndPlaceCursorAtEnd(rebuilt.systemPrompt)
+            onSystemPromptChange(rebuilt.systemPrompt)
         }
-        onSystemPromptChange(rebuilt.systemPrompt)
+    }
+    val requestRebuild: () -> Unit = {
+        if (systemPromptValue.text.isBlank()) rebuildPromptAction() else confirmRebuild = true
+    }
+    if (confirmRebuild) {
+        AlertDialog(
+            onDismissRequest = { confirmRebuild = false },
+            title = { Text(stringResource(R.string.assistant_prompt_replace_title)) },
+            text = { Text(stringResource(R.string.assistant_prompt_rebuild_action_hint)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRebuild = false
+                    rebuildPromptAction()
+                }) { Text(stringResource(R.string.confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRebuild = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
     }
 
     Column(
@@ -237,47 +252,16 @@ internal fun AssistantPromptContent(
             .padding(innerPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Card(
+        PersonaCard(
+            assistant = assistant,
+            editors = editors,
+            opening = if (startsWithAssistant) firstState else null,
+            onRebuild = requestRebuild,
+        )
+        SystemPromptCard(
+            state = systemPromptValue,
             modifier = Modifier.settingAnchor("assistant.prompt.system_prompt"),
-            colors = CustomColors.cardColorsOnSurfaceContainer,
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.assistant_detail_summary_prompt_chars, systemPromptValue.text.length),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextArea(
-                    state = systemPromptValue,
-                    label = stringResource(R.string.assistant_page_system_prompt),
-                    minLines = 5,
-                    maxLines = 10
-                )
-                Column {
-                    Text(
-                        text = stringResource(R.string.assistant_page_available_variables),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        DefaultPlaceholderProvider.placeholders.forEach { (k, info) ->
-                            Tag(
-                                onClick = { systemPromptValue.insertAtCursor("{{$k}}") }
-                            ) {
-                                info.displayName()
-                                Text(": {{$k}}")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
+        )
         CardGroup {
             settingAdvancedGroup(
                 title = convFoldTitle,
@@ -298,7 +282,9 @@ internal fun AssistantPromptContent(
                     trailingContent = {
                         Switch(
                             checked = assistant.allowConversationSystemPrompt,
-                            onCheckedChange = { enabled -> onUpdate(assistant.copy(allowConversationSystemPrompt = enabled)) },
+                            onCheckedChange = { enabled ->
+                                onUpdate { it.copy(allowConversationSystemPrompt = enabled) }
+                            },
                         )
                     },
                 )
@@ -314,7 +300,9 @@ internal fun AssistantPromptContent(
                     trailingContent = {
                         Switch(
                             checked = assistant.allowConversationPromptInjection,
-                            onCheckedChange = { enabled -> onUpdate(assistant.copy(allowConversationPromptInjection = enabled)) },
+                            onCheckedChange = { enabled ->
+                                onUpdate { it.copy(allowConversationPromptInjection = enabled) }
+                            },
                         )
                     },
                 )
@@ -493,86 +481,53 @@ internal fun AssistantPromptContent(
                                     onPick = { index ->
                                         showGreetingPicker = false
                                         val chosen = assistant.alternateGreetings[index]
-                                        val originalFirst = assistant.presetMessages.firstOrNull()
-                                            ?.parts?.filterIsInstance<UIMessagePart.Text>()?.firstOrNull()?.text
-                                        onUpdate(
-                                            assistant.copy(
+                                        val originalFirst = firstState.text.toString().takeIf { it.isNotBlank() }
+                                        onUpdate { current ->
+                                            current.copy(
                                                 presetMessages = listOf(UIMessage.assistant(chosen)) +
-                                                    assistant.presetMessages.drop(1),
-                                                alternateGreetings = assistant.alternateGreetings
+                                                    current.presetMessages.drop(1),
+                                                alternateGreetings = current.alternateGreetings
                                                     .filterIndexed { i, _ -> i != index } +
                                                     listOfNotNull(originalFirst),
-                                            ),
-                                        )
+                                            )
+                                        }
                                     },
                                 )
                             }
                         }
                         assistant.presetMessages.fastForEachIndexed { index, presetMessage ->
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Select(
-                                        options = listOf(MessageRole.USER, MessageRole.ASSISTANT),
-                                        selectedOption = presetMessage.role,
-                                        onOptionSelected = { role ->
-                                            onUpdate(
-                                                assistant.copy(
-                                                    presetMessages = assistant.presetMessages.mapIndexed { i, msg ->
-                                                        if (i == index) msg.copy(role = role) else msg
-                                                    }
-                                                )
-                                            )
-                                        },
-                                        modifier = Modifier.width(160.dp)
-                                    )
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    IconButton(
-                                        onClick = {
-                                            onUpdate(
-                                                assistant.copy(
-                                                    presetMessages = assistant.presetMessages.filterIndexed { i, _ ->
-                                                        i != index
-                                                    }
-                                                )
-                                            )
+                            key(presetMessage.id) {
+                                PresetMessageEditor(
+                                    message = presetMessage,
+                                    state = presetEditors.getValue(presetMessage.id),
+                                    onDelete = {
+                                        if (index == 0) emptyId = Uuid.random()
+                                        onUpdate { current ->
+                                            current.copy(presetMessages = current.presetMessages.filterNot {
+                                                it.id == presetMessage.id
+                                            })
                                         }
-                                    ) {
-                                        Icon(HugeIcons.Cancel01, null)
-                                    }
-                                }
-                                val presetMessageState = rememberPersistedTextFieldState(
-                                    externalValue = presetMessage.toText(),
-                                    resetKey = presetMessage.id,
-                                    onCommit = { text -> onPresetMessageTextChange(presetMessage.id, text) },
-                                    saveable = false,
-                                )
-                                OutlinedTextField(
-                                    state = presetMessageState,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
+                                    },
+                                    showPreview = index == 0 && startsWithAssistant,
+                                    onUpdate = onUpdate,
                                 )
                             }
                         }
                         Button(
                             onClick = {
-                                val lastRole = assistant.presetMessages.lastOrNull()?.role ?: MessageRole.ASSISTANT
-                                val nextRole = when (lastRole) {
-                                    MessageRole.USER -> MessageRole.ASSISTANT
-                                    MessageRole.ASSISTANT -> MessageRole.USER
-                                    else -> MessageRole.USER
+                                val draft = firstState.text.toString()
+                                onUpdate { current ->
+                                    val base = if (first == null) {
+                                        current.commitOpening(openingId, draft, canCreate = true)
+                                    } else current
+                                    val last = base.presetMessages.lastOrNull()?.role
+                                    val next = if (last == MessageRole.USER) {
+                                        UIMessage.assistant("")
+                                    } else {
+                                        UIMessage.user("")
+                                    }
+                                    base.copy(presetMessages = base.presetMessages + next)
                                 }
-                                onUpdate(
-                                    assistant.copy(
-                                        presetMessages = assistant.presetMessages + UIMessage(
-                                            role = nextRole,
-                                            parts = listOf(UIMessagePart.Text(""))
-                                        )
-                                    )
-                                )
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -599,7 +554,7 @@ internal fun AssistantPromptContent(
                         CardSlotsReorderableEditor(
                             assistant = assistant,
                             onUpdate = onUpdate,
-                            onCardSlotTextChange = onCardSlotTextChange,
+                            editors = editors,
                         )
                     }
                     // 覆盖动作区：单独放折叠底部，与持久字段视觉分开（按钮样式 + 说明）。
@@ -610,7 +565,7 @@ internal fun AssistantPromptContent(
                         androidx.compose.material3.HorizontalDivider()
                         Spacer(Modifier.size(8.dp))
                         Button(
-                            onClick = rebuildPromptAction,
+                            onClick = requestRebuild,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Icon(HugeIcons.Refresh03, null, modifier = Modifier.size(16.dp))
@@ -713,6 +668,61 @@ internal fun AssistantPromptContent(
                     }
                 }
             }
+        }
+    }
+}
+
+internal fun Assistant.commitOpening(id: Uuid, text: String, canCreate: Boolean): Assistant {
+    if (presetMessages.isEmpty() && canCreate && text.isNotBlank()) {
+        return copy(presetMessages = listOf(UIMessage.assistant(text).copy(id = id)))
+    }
+    val first = presetMessages.firstOrNull() ?: return this
+    if (first.id != id || first.role != MessageRole.ASSISTANT) return this
+    if (text.isBlank() && presetMessages.size == 1) return copy(presetMessages = emptyList())
+    val updated = first.copy(parts = listOf(UIMessagePart.Text(text)))
+    return copy(presetMessages = listOf(updated) + presetMessages.drop(1))
+}
+
+@Composable
+private fun PresetMessageEditor(
+    message: UIMessage,
+    state: TextFieldState,
+    showPreview: Boolean,
+    onDelete: () -> Unit,
+    onUpdate: ((Assistant) -> Assistant) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Select(
+                options = listOf(MessageRole.USER, MessageRole.ASSISTANT),
+                selectedOption = message.role,
+                onOptionSelected = { role ->
+                    onUpdate { current ->
+                        current.copy(presetMessages = current.presetMessages.map {
+                            if (it.id == message.id) it.copy(role = role) else it
+                        })
+                    }
+                },
+                modifier = Modifier.width(160.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onDelete) {
+                Icon(HugeIcons.Cancel01, stringResource(R.string.delete))
+            }
+        }
+        if (showPreview) {
+            Text(
+                text = state.text.take(120).toString().ifBlank { stringResource(R.string.assistant_prompt_opening) },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        } else {
+            OutlinedTextField(
+                state = state,
+                modifier = Modifier.fillMaxWidth(),
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
+            )
         }
     }
 }

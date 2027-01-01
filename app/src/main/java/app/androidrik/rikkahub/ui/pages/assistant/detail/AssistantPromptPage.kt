@@ -150,7 +150,7 @@ fun AssistantPromptPage(id: String) {
             innerPadding = innerPadding,
             assistant = assistant,
             settings = settings,
-            onUpdate = { vm.update(it) },
+            onUpdate = vm::updateAssistantField,
             // 文本域走字段级 transform（去抖提交 / 离页补写在 VM 的 AppScope 上，
             // 不用 `vm.update(assistant.copy(...))` 这种整对象写）
             onSystemPromptChange = vm::updateSystemPrompt,
