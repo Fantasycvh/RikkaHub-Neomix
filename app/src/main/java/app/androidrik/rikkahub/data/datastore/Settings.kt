@@ -407,6 +407,8 @@ data class Settings(
      * ——关闭时行为与历史完全一致（会话注入），也便于按设置整体回退。
      */
     val scheduledHeadlessEnabled: Boolean = false,
+    val followUpLimits: app.androidrik.rikkahub.data.scheduled.FollowUpLimits =
+        app.androidrik.rikkahub.data.scheduled.FollowUpLimits(),
     /**
      * 子代理预设：**「按名称调度的模型 + 提示词」组合**列表。
      *

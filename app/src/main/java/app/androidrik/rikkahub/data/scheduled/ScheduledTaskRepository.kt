@@ -33,6 +33,15 @@ class ScheduledTaskRepository(
     suspend fun successfulFollowUpsToday(assistantId: String, since: Long): Int =
         dao.countSuccessfulFollowUps("memory-follow-up:$assistantId:", since)
 
+    internal suspend fun globalFollowUpDelay(
+        limits: FollowUpLimits,
+        now: Long,
+        expiresAt: Long,
+        excludeRun: String? = null,
+    ): Long? = limits.deferUntil(now, expiresAt) { dayStart, since ->
+        dao.followUpUsage(dayStart, since, excludeRun)
+    }
+
     suspend fun deferFollowUp(taskId: String, runId: String, next: Long) = dao.deferFollowUp(taskId, runId, next)
 
     suspend fun dueTasks(now: Long = clock()): List<ScheduledTaskEntity> = dao.due(now)

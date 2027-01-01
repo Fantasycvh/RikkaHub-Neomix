@@ -5,6 +5,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -57,7 +58,11 @@ class ScheduledTaskSweeperWorker(
         // 执行期仍尝试挂 WorkManager 的前台服务：这条是兜底入口，闹钟入口自己起 FGS。
         // ROM 拒绝后台 FGS 启动时退化（闹钟入口不受影响），记一条 warning 便于真机排查。
         try {
-            setForeground(foregroundInfo())
+            // WorkManager posts ACTION_NOTIFY asynchronously. On some ROMs a rejected notification
+            // crashes SystemForegroundService outside this try/catch. Keep the ordinary sweep alive.
+            if (NotificationManagerCompat.from(applicationContext).areNotificationsEnabled()) {
+                setForeground(foregroundInfo())
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

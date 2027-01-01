@@ -209,6 +209,9 @@ internal fun SettingsStore.Companion.encodeSettingsFields(
     preferences[DYNAMIC_RUN_GATE] = settings.dynamicRunGate
     preferences[KILL_SHELL_TASKS_ON_RUN_CANCEL] = settings.killShellTasksOnRunCancel
     preferences[SCHEDULED_HEADLESS_ENABLED] = settings.scheduledHeadlessEnabled
+    preferences[FOLLOW_UP_PAUSED] = settings.followUpLimits.paused
+    preferences[FOLLOW_UP_COOLDOWN_MINUTES] = settings.followUpLimits.cooldownMinutes
+    preferences[FOLLOW_UP_DAILY_MAX] = settings.followUpLimits.dailyMax
     preferences[SUBAGENT_PRESETS] = JsonInstant.encodeToString(settings.subagentPresets)
     preferences[APP_LOCK] = JsonInstant.encodeToString(settings.appLock)
 }
@@ -500,6 +503,11 @@ internal fun SettingsStore.Companion.decodePreferenceFields(preferences: Prefere
         dynamicRunGate = preferences[DYNAMIC_RUN_GATE] ?: true,
         killShellTasksOnRunCancel = preferences[KILL_SHELL_TASKS_ON_RUN_CANCEL] ?: true,
         scheduledHeadlessEnabled = preferences[SCHEDULED_HEADLESS_ENABLED] ?: false,
+        followUpLimits = app.androidrik.rikkahub.data.scheduled.FollowUpLimits(
+            paused = preferences[FOLLOW_UP_PAUSED] ?: false,
+            cooldownMinutes = preferences[FOLLOW_UP_COOLDOWN_MINUTES] ?: 30,
+            dailyMax = preferences[FOLLOW_UP_DAILY_MAX] ?: 5,
+        ).normalized(),
         subagentPresets = preferences[SUBAGENT_PRESETS]?.let {
             JsonInstant.decodeFromString<List<SubagentPreset>>(it)
         } ?: DEFAULT_SUBAGENT_PRESETS,

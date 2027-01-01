@@ -18,6 +18,7 @@ import app.androidrik.rikkahub.data.scheduled.ScheduledMediaAssetStore
 import app.androidrik.rikkahub.data.scheduled.ScheduledMediaOperation
 import app.androidrik.rikkahub.data.scheduled.SchedulePayload
 import app.androidrik.rikkahub.data.scheduled.ScheduledTaskRepository
+import app.androidrik.rikkahub.data.scheduled.FollowUpLimits
 import app.androidrik.rikkahub.data.scheduled.mediaGrant
 import app.androidrik.rikkahub.service.ChatService
 import app.androidrik.rikkahub.service.ScheduledTaskSweeperKeeper
@@ -41,6 +42,13 @@ class ScheduledTasksVM(
     private val assetStore: ScheduledMediaAssetStore,
     private val appScope: app.androidrik.rikkahub.AppScope,
 ) : ViewModel() {
+    fun updateFollowUpLimits(change: (FollowUpLimits) -> FollowUpLimits) {
+        appScope.launch {
+            settingsStore.update { it.copy(followUpLimits = change(it.followUpLimits).normalized()) }
+            sweeperKeeper.rearm(taskRepository)
+        }
+    }
+
     val tasks = taskRepository.flowAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

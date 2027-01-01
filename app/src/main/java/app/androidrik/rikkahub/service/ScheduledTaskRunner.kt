@@ -80,6 +80,14 @@ class ScheduledTaskRunner(
     private val skillManager: app.androidrik.rikkahub.data.files.SkillManager,
     private val memoryRepository: app.androidrik.rikkahub.data.repository.MemoryRepository,
 ) {
+    /** The alarm and worker share this check. Do not use dummy settings during cold start. */
+    internal suspend fun followUpBlockedUntil(now: Long, expiresAt: Long, runId: String? = null): Long? {
+        if (now >= expiresAt) return null
+        val loaded = withTimeoutOrNull(SETTINGS_AWAIT_TIMEOUT) { settingsStore.awaitLoaded() }
+        if (loaded == null) return minOf(now + 15 * 60_000L, expiresAt)
+        return taskRepository.globalFollowUpDelay(settingsStore.settingsFlow.value.followUpLimits, now, expiresAt, runId)
+    }
+
     /**
      * 执行一个**已认领**的任务，返回落 `last_status` 的状态值。媒体任务完成持久化移交后返回 null。
      *
@@ -359,15 +367,6 @@ class ScheduledTaskRunner(
         val followUpMemory = followUp?.let { memoryRepository.getMemoryInStore(it.storeId, it.memoryId) }
         if (followUp != null) {
             val currentGrant = taskRepository.byId(task.id)
-            val now = System.currentTimeMillis()
-            val dayStart = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault())
-                .toLocalDate().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-            if (now < followUp.expiresAt && (!followUp.allowsTime(now) || taskRepository.successfulFollowUpsToday(followUp.assistantId, dayStart) > 3)) {
-                taskRepository.finishRun(runId, TaskRunStatus.FOLLOW_UP_DEFERRED)
-                taskRepository.recordFollowUpStatus(task.id, runId, TaskRunStatus.FOLLOW_UP_DEFERRED)
-                taskRepository.deferFollowUp(task.id, runId, now + 15 * 60_000L)
-                return TaskRunStatus.FOLLOW_UP_DEFERRED
-            }
             val skip = when {
                 currentGrant == null || currentGrant.createdAt != task.createdAt ||
                     currentGrant.schedulePayload != task.schedulePayload || currentGrant.conversationId != task.conversationId -> "跟进安排已被替换或删除"
@@ -381,6 +380,19 @@ class ScheduledTaskRunner(
                     app.androidrik.rikkahub.data.scheduled.RunEvidence("no_candidate", skip, "[]"))
                 taskRepository.recordFollowUpStatus(task.id, runId, TaskRunStatus.FOLLOW_UP_SKIPPED)
                 return TaskRunStatus.FOLLOW_UP_SKIPPED
+            }
+            val now = System.currentTimeMillis()
+            val dayStart = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault())
+                .toLocalDate().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val globalDelay = followUpBlockedUntil(now, followUp.expiresAt, runId)
+            if (now < followUp.expiresAt && (globalDelay != null || !followUp.allowsTime(now) ||
+                    taskRepository.successfulFollowUpsToday(followUp.assistantId, dayStart) > 3)
+            ) {
+                taskRepository.finishRun(runId, TaskRunStatus.FOLLOW_UP_DEFERRED)
+                taskRepository.recordFollowUpStatus(task.id, runId, TaskRunStatus.FOLLOW_UP_DEFERRED)
+                // Recheck before expiry even if a pause was toggled between claim and injection.
+                taskRepository.deferFollowUp(task.id, runId, minOf(now + 15 * 60_000L, followUp.expiresAt))
+                return TaskRunStatus.FOLLOW_UP_DEFERRED
             }
         }
         // 收尾闸门（purrcat A1，design-deliverable-gate.md §三.2）：任务声明了交付物

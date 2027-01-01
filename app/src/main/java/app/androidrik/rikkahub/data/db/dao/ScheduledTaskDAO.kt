@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskRunEntity
+import app.androidrik.rikkahub.data.scheduled.FollowUpUsage
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -35,6 +36,18 @@ interface ScheduledTaskDAO {
 
     @Query("SELECT COUNT(*) FROM scheduled_task_runs WHERE task_id LIKE :prefix || '%' AND started_at >= :since AND (status = 'OK' OR status IS NULL)")
     suspend fun countSuccessfulFollowUps(prefix: String, since: Long): Int
+
+    /** An in-progress run reserves a slot. Exclude only our own reservation on the send-side recheck. */
+    @Query(
+        """
+        SELECT COUNT(CASE WHEN started_at >= :dayStart THEN 1 END) AS today,
+               MAX(started_at) AS lastStartedAt
+        FROM scheduled_task_runs
+        WHERE task_id GLOB 'memory-follow-up:*' AND started_at >= :since
+          AND (status IS NULL OR status = 'OK') AND (:excludeRun IS NULL OR id != :excludeRun)
+        """
+    )
+    suspend fun followUpUsage(dayStart: Long, since: Long, excludeRun: String?): FollowUpUsage
 
     /** Only the claimed generation may rearm itself; never overwrite a newer user reschedule. */
     @Query("UPDATE scheduled_tasks SET enabled = 1, next_run_at = :next WHERE id = :id AND enabled = 0 AND created_at <= (SELECT started_at FROM scheduled_task_runs WHERE id = :runId AND task_id = :id) AND last_run_at <= (SELECT started_at FROM scheduled_task_runs WHERE id = :runId AND task_id = :id)")

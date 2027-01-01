@@ -29,6 +29,44 @@ import org.junit.Test
  * + 真机验证兜底。若日后引入 Robolectric，应把本文件的 FAKE 换成 in-memory Room。
  */
 class ScheduledTaskRepositoryTest {
+    @Test fun `global cooldown spans assistants and excludes non follow ups and declined runs`() = runTest {
+        val now = 1_800_000_000_000L
+        val repo = ScheduledTaskRepository(FakeScheduledTaskDAO()) { now }
+        val limits = FollowUpLimits(cooldownMinutes = 30, dailyMax = 5)
+        val expires = now + 24 * 60 * 60_000L
+        val ok = repo.startRun("memory-follow-up:a:item", "alarm", null, now - 60_000L)
+        repo.finishRun(ok, "OK")
+        repo.startRun("ordinary", "alarm", null)
+        val skip = repo.startRun("memory-follow-up:b:skip", "alarm", null)
+        repo.finishRun(skip, "FOLLOW_UP_SKIPPED")
+        val current = repo.startRun("memory-follow-up:b:next", "worker", null)
+        assertEquals(now + 30 * 60_000L, repo.globalFollowUpDelay(limits, now, expires))
+        assertEquals(now + 29 * 60_000L, repo.globalFollowUpDelay(limits, now, expires, current))
+        assertNull(repo.globalFollowUpDelay(limits, now + 29 * 60_000L, expires, current))
+    }
+
+    @Test fun `paused grants wait for expiry without blocking the expired skip`() = runTest {
+        val paused = FollowUpLimits(paused = true)
+        assertEquals(5_000L, paused.deferUntil(1_000, 5_000) { _, _ -> error("no ledger read") })
+        assertNull(paused.deferUntil(5_000, 5_000) { _, _ -> error("no ledger read") })
+    }
+
+    @Test fun `global day uses local midnight not a fixed duration and cannot extend a grant`() = runTest {
+        val zone = java.time.ZoneId.of("America/New_York")
+        val now = java.time.Instant.parse("2026-03-08T05:15:00Z").toEpochMilli()
+        val reset = java.time.Instant.parse("2026-03-09T04:00:00Z").toEpochMilli()
+        val limits = FollowUpLimits(cooldownMinutes = 30, dailyMax = 2)
+        assertEquals(reset, limits.deferUntil(now, reset + 1, zone) { day, since ->
+            assertEquals(now - 15 * 60_000L, day)
+            assertEquals(now - 30 * 60_000L, since)
+            FollowUpUsage(2, now)
+        })
+        assertEquals(reset - 1, limits.deferUntil(now, reset - 1, zone) { _, _ -> FollowUpUsage(2, now) })
+        assertEquals(now + 10 * 60_000L, limits.deferUntil(now, reset, zone) { _, _ ->
+            FollowUpUsage(0, now - 20 * 60_000L)
+        })
+    }
+
     @Test fun `user pause prevents an already claimed worker from rearming its grant`() = runTest {
         val dao = FakeScheduledTaskDAO()
         val repo = ScheduledTaskRepository(dao) { 3000L }
@@ -86,6 +124,14 @@ class ScheduledTaskRepositoryTest {
 
         override suspend fun countSuccessfulFollowUps(prefix: String, since: Long): Int =
             runs.values.count { it.taskId.startsWith(prefix) && it.startedAt >= since && (it.status == null || it.status == "OK") }
+
+        override suspend fun followUpUsage(dayStart: Long, since: Long, excludeRun: String?): FollowUpUsage {
+            val counted = runs.values.filter {
+                it.taskId.startsWith("memory-follow-up:") && it.startedAt >= since &&
+                    (it.status == null || it.status == "OK") && it.id != excludeRun
+            }
+            return FollowUpUsage(counted.count { it.startedAt >= dayStart }, counted.maxOfOrNull { it.startedAt })
+        }
 
         override suspend fun deferFollowUp(id: String, runId: String, next: Long): Int {
             val task = rows[id] ?: return 0

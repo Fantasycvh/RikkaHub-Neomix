@@ -46,10 +46,10 @@ class ScheduledTaskExecutor(
             return 0
         }
         Log.i(TAG, "$source: ${due.size} due")
-        val now = System.currentTimeMillis()
         val deferredUntil = mutableMapOf<String, Long>()
         for (task in due) {
             if (isStopped()) break
+            val now = System.currentTimeMillis()
             val followUp = try { task.memoryFollowUp() } catch (cancelled: CancellationException) { throw cancelled }
                 catch (invalid: Exception) {
                     Log.w(TAG, "$source: invalid schedule payload for ${task.id}", invalid)
@@ -57,6 +57,11 @@ class ScheduledTaskExecutor(
                     continue
                 }
             if (followUp != null && now < followUp.expiresAt) {
+                val blockedUntil = runner.followUpBlockedUntil(now, followUp.expiresAt)
+                if (blockedUntil != null) {
+                    deferredUntil[task.id] = blockedUntil
+                    continue
+                }
                 val zone = java.time.ZoneId.systemDefault()
                 val dayStart = java.time.Instant.ofEpochMilli(now).atZone(zone)
                     .toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()

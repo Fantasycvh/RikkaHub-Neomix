@@ -466,6 +466,9 @@ class SettingsStore(
         val KILL_SHELL_TASKS_ON_RUN_CANCEL = booleanPreferencesKey("kill_shell_tasks_on_run_cancel")
         /** P4b 可选执行路径：定时任务改为独立 headless run（默认关，回退为会话注入）。 */
         val SCHEDULED_HEADLESS_ENABLED = booleanPreferencesKey("scheduled_headless_enabled")
+        val FOLLOW_UP_PAUSED = booleanPreferencesKey("follow_up_paused")
+        val FOLLOW_UP_COOLDOWN_MINUTES = intPreferencesKey("follow_up_cooldown_minutes")
+        val FOLLOW_UP_DAILY_MAX = intPreferencesKey("follow_up_daily_max")
         val ENABLE_SUBAGENT_DISPATCH = booleanPreferencesKey("enable_subagent_dispatch")
         val SUBAGENT_PRESETS = stringPreferencesKey("subagent_presets")
         // 全局代理（两层代理设计的全局兜底层）；结构化 JSON 存储

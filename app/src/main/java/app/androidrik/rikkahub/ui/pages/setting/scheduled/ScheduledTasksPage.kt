@@ -228,6 +228,7 @@ fun ScheduledTasksPage(vm: ScheduledTasksVM = koinViewModel()) {
                     })
                 }
                 if (followUpOnly) {
+                    FollowUpLimitsPanel(LocalSettings.current.followUpLimits, vm::updateFollowUpLimits)
                     Text(
                         stringResource(
                             R.string.scheduled_followup_summary,

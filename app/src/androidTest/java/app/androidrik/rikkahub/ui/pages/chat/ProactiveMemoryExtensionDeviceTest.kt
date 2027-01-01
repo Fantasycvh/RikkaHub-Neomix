@@ -16,6 +16,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.androidrik.ai.provider.*
 import app.androidrik.rikkahub.*
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.datastore.*
 import app.androidrik.rikkahub.data.db.entity.*
@@ -56,7 +57,10 @@ class ProactiveMemoryExtensionDeviceTest {
     @Test fun sqlClaimsUiNavigationTimeAndReadOnlyEvidence() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName == "app.androidrik.rikkahub.nativeverification.debug")
-        check((context.applicationContext as RikkaHubApp).awaitBootReady(30_000))
+        // Only this isolated verification package: a failed prior run may leave the crash-recovery gate set.
+        val app = context.applicationContext as RikkaHubApp
+        withContext(Dispatchers.Main) { app.resumeAfterCrashRecovery() }
+        check(app.awaitBootReady(30_000))
         val koin = GlobalContext.get()
         val settings = koin.get<SettingsStore>().also { it.awaitLoaded() }
         val original = settings.settingsFlow.value
@@ -111,6 +115,12 @@ class ProactiveMemoryExtensionDeviceTest {
             } }
             pump("tasks filter") { runCatching { compose.onAllNodesWithText("记忆跟进", substring = true).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false) }
             compose.onNodeWithText("记忆跟进", substring = true).performClick()
+            val initialPause = original.followUpLimits.paused
+            clickText("统一暂停")
+            pump("global follow-up pause") { settings.settingsFlow.value.followUpLimits.paused != initialPause }
+            assertTrue(tasks.byId(old.id)!!.enabled)
+            clickText("统一暂停")
+            pump("restore follow-up pause") { settings.settingsFlow.value.followUpLimits.paused == initialPause }
             clickText("按日期查看")
             clickTag("follow_up_postpone_${old.id}")
             pump("postpone") { tasks.byId(old.id)!!.nextRunAt > postponed.nextRunAt }
@@ -120,7 +130,7 @@ class ProactiveMemoryExtensionDeviceTest {
             pump("source editor") { runCatching { compose.onAllNodesWithText("安排 / 调整跟进").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false) }
             clickText("安排 / 调整跟进")
             clickTag("follow_up_custom_time")
-            clickText("确定")
+            clickText(context.getString(R.string.confirm))
             clickTag("follow_up_window_开始"); clickText("21:00")
             clickTag("follow_up_window_结束"); clickText("07:00")
             compose.onNodeWithTag("follow_up_save").assertIsEnabled()
@@ -133,7 +143,10 @@ class ProactiveMemoryExtensionDeviceTest {
             assertTrue(runCatching { vm.memoryEvidence("wrong-library", memory.id) }.isFailure)
             clickTag("memory_evidence_${memory.id}")
             pump("evidence sheet") { compose.onAllNodesWithTag("memory_evidence_sheet").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText("原聊天来源：未记录。", substring = true).assertExists()
+            pump("legacy evidence without fabricated source") {
+                compose.onAllNodesWithText(context.getString(R.string.memory_evidence_origin_unknown))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
             val afterRead = vm.memoryLink(assistant.memoryId(), memory.id)
             assertEquals(beforeRead.revision, afterRead.revision)
             assertEquals(beforeRead.readCount, afterRead.readCount)
