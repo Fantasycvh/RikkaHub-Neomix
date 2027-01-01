@@ -90,6 +90,7 @@ import app.androidrik.rikkahub.ui.components.ui.Tag
 import app.androidrik.rikkahub.ui.components.ui.TagType
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.hooks.useEditState
+import app.androidrik.rikkahub.ui.modifier.conversationTitleMarquee
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.utils.DragOrderState
 import app.androidrik.rikkahub.utils.plus
@@ -396,6 +397,7 @@ internal fun LorebookCard(
                 ) {
                     Text(
                         text = book.name.ifEmpty { stringResource(R.string.prompt_page_unnamed_lorebook) },
+                        modifier = Modifier.conversationTitleMarquee(),
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
