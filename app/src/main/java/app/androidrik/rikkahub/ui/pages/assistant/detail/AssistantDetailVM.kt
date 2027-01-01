@@ -59,10 +59,9 @@ import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.service.ChatService
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.scheduled.ScheduledTaskRepository
-import app.androidrik.rikkahub.data.scheduled.SchedulePayload
-import app.androidrik.rikkahub.data.scheduled.MemoryFollowUp
+import app.androidrik.rikkahub.data.scheduled.enqueueFollowUp
 import app.androidrik.rikkahub.data.scheduled.memoryFollowUp
-import app.androidrik.rikkahub.data.db.entity.ScheduleType
+import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.datastore.awaitLoaded
 import app.androidrik.rikkahub.data.datastore.getAssistantById
 import app.androidrik.rikkahub.data.datastore.findModelById
@@ -174,7 +173,7 @@ class AssistantDetailVM(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val followUpConversations = conversationRepository.getConversationsOfAssistant(assistantId)
-        .map { conversations -> conversations.filterNot { it.memoryDisabled } }
+        .map { conversations -> conversations.filterNot { it.memoryDisabled || it.groupChat != null } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     suspend fun scheduleMemoryFollowUp(storeId: String, memory: AssistantMemory, conversationId: Uuid,
@@ -190,19 +189,13 @@ class AssistantDetailVM(
         }
         require(chatService.ensureConversationLoaded(conversationId)) { "接收会话已删除" }
         val conversation = chatService.getConversationFlow(conversationId).value
-        require(conversation.assistantId == assistantId && !conversation.memoryDisabled) { "接收会话不允许使用此记忆库" }
+        require(conversation.assistantId == assistantId && !conversation.memoryDisabled && conversation.groupChat == null) {
+            "接收会话不允许使用此记忆库"
+        }
         val latest = requireNotNull(memoryRepository.getMemoryInStore(storeId, memory.id)) { "记忆已删除" }
-        require(latest.kind == MemoryKind.TASK && latest.taskStatus == MemoryTaskStatus.OPEN) { "只能跟进未完成的待办" }
-        require(runAt > System.currentTimeMillis()) { context.getString(R.string.memory_followup_future_time_required) }
-        val followUp = MemoryFollowUp(id, storeId, memory.id, runAt + 48 * 60 * 60_000L, startHour, endHour)
-        require(scheduledRuns.activeRunIdOfTask(followUp.taskId()) == null) { "该事项正在跟进，请等待本轮结束后再安排" }
-        scheduledTasks.create(conversationId = conversationId.toString(),
-            assistantId = assistantId.toString(), title = context.getString(
-                R.string.memory_followup_task_title,
-                latest.description.ifBlank { latest.content }.take(48),
-            ),
-            prompt = "根据最新记忆对该事项发起一次简短跟进。", scheduleType = ScheduleType.ONCE,
-            payload = SchedulePayload(runAt = runAt, memoryFollowUp = followUp), idleOnly = true)
+        require(latest.revision == memory.revision) { "记忆已变化，请重新打开待办" }
+        enqueueFollowUp(context, scheduledTasks, scheduledRuns, assistantId, conversationId, storeId, latest,
+            runAt, startHour, endHour, replace = true)
         scheduledKeeper.rearm(scheduledTasks)
     }.await()
 

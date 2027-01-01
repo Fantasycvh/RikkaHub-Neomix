@@ -1906,6 +1906,9 @@ private fun ChatPageContent(
                     }
                 },
                 app.androidrik.rikkahub.ui.components.cards.LocalCardChatHost provides cardChatHost,
+                LocalChatFollowUp provides chatFollowUpAction(
+                    conversation, assistant, available = !previewMode && loadingJob == null,
+                ),
                 // 叙事层仅作用于消息列表子树：LocalSettings 与 ChatList 统一使用舞台投影副本，
                 // 列表外的弹窗/抽屉仍读原始全局设置；导出图片等其它入口不经过这里。
                 app.androidrik.rikkahub.ui.context.LocalSettings provides messageSettings,

@@ -75,7 +75,11 @@ import app.androidrik.rikkahub.ui.components.ui.AppModalBottomSheet
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.RikkaConfirmDialog
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
+import app.androidrik.rikkahub.data.scheduled.followUpText
 import app.androidrik.rikkahub.ui.context.LocalSettings
+import app.androidrik.rikkahub.ui.pages.chat.LocalChatFollowUp
+import com.composables.icons.lucide.CalendarClock
+import com.composables.icons.lucide.Lucide
 import app.androidrik.rikkahub.ui.context.LocalTTSState
 import app.androidrik.rikkahub.utils.extractQuotedContentAsText
 import app.androidrik.rikkahub.utils.removeBracketedContent
@@ -370,8 +374,20 @@ fun ChatMessageActionsSheet(
                 }
             }
 
+            val followUp = LocalChatFollowUp.current
             // Tier 2: 分支、预览与分享分组
             CardGroup {
+                if (followUp != null && hasTextContent && message.followUpText().isNotBlank()) {
+                    item(
+                        leadingContent = { Icon(Lucide.CalendarClock, null, Modifier.size(20.dp)) },
+                        headlineContent = { Text("生成跟进草稿") },
+                        supportingContent = { Text("编辑待办和时间，确认后才会安排") },
+                        onClick = {
+                            onDismissRequest()
+                            followUp(message)
+                        },
+                    )
+                }
                 item(
                     leadingContent = {
                         Icon(
