@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.ui.pages.chat
 
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.data.model.ChatAppearance
 import app.androidrik.rikkahub.data.model.ChatBubble
@@ -97,6 +98,69 @@ class ChatRenderIndexTest {
 
     private val longText = (0..149).joinToString("\n\n") { "段落 $it：" + "正文与内容。".repeat(18) }
     private val appearance = ChatAppearance()
+
+    @Test fun proactiveFollowUpCardIsNotRepeatedForEachMarkdownSlice() {
+        val message = UIMessage.user(longText).copy(
+            annotations = listOf(UIMessageAnnotation.ScheduledTrigger("run", proactive = true))
+        )
+        assertFalse(canPrepareStaticMessage(message, appearance, enabled = true, loading = false))
+    }
+
+    @Test fun paragraphBubblesSurviveLongMessageProjectionAndCitationsAppearOnce() = runBlocking {
+        val text = "a".repeat(8100) + "\n\n```kt\none\n\ntwo\n```\n\n# title\ntext\n\nend"
+        val node = UIMessage.assistant(text).copy(annotations = listOf(
+            UIMessageAnnotation.UrlCitation("source", "https://example.org")
+        )).toMessageNode()
+        val input = StaticMessageInput(node.id, node.currentMessage, null, false, "", splitParagraphs = true)
+        assertFalse(input.canRetain(input.copy(splitParagraphs = false)))
+        for (streaming in listOf(true, false)) {
+            val doc = prepareStaticMessage(input.copy(streaming = streaming), 1)
+            val rows = index(listOf(node), doc).rows
+            val slices = rows.mapNotNull { it.slice as? ChatMessageSlice.Markdown }
+            assertEquals(4, slices.count { it.first })
+            assertEquals(4, slices.count { it.last })
+            val gaps = rows.filter { it.slice is ChatMessageSlice.Markdown }.drop(1).map { it.topGapDp }
+            assertEquals(3, gaps.count { it == 4f })
+            assertEquals(doc.markdown.getValue(0).document.blocks, slices.flatMap { it.unit.blocks })
+            assertEquals(1, rows.count { it.slice is ChatMessageSlice.Citations })
+            assertTrue(rows[rows.lastIndex - 1].slice is ChatMessageSlice.Citations)
+        }
+    }
+
+    @Test fun mixedToolRepliesFilterPlaceholdersAndKeepOneCitationRowBeforeTranslation() = runBlocking {
+        val placeholder = UIMessageAnnotation.UrlCitation("placeholder", "")
+        val valid = UIMessageAnnotation.UrlCitation("source", "https://example.org")
+        for (annotations in listOf(listOf(placeholder), listOf(placeholder, valid))) {
+            val node = UIMessage.assistant(longText).copy(
+                parts = listOf(
+                    UIMessagePart.Text(longText),
+                    UIMessagePart.Tool("call", "lookup", "{}", output = listOf(UIMessagePart.Text("ok"))),
+                    UIMessagePart.Text("summary"),
+                ),
+                annotations = annotations,
+                translation = "translation",
+            ).toMessageNode()
+            val rows = index(listOf(node), prepared(node)).rows
+            val citations = rows.mapNotNull { it.slice as? ChatMessageSlice.Citations }
+            if (valid in annotations) {
+                assertEquals(listOf(valid), citations.single().items)
+                val translationIndex = rows.indexOfFirst { it.slice == ChatMessageSlice.Translation }
+                assertEquals(citations.single(), rows[translationIndex - 1].slice)
+            } else assertTrue(citations.isEmpty())
+        }
+    }
+
+    @Test fun longBubblesKeepFootnotesAndDoNotApplyToUserText() = runBlocking {
+        for (message in listOf(UIMessage.assistant("$longText\n\nref[^1]\n\n[^1]: note"), UIMessage.user(longText))) {
+            val node = message.toMessageNode()
+            val input = StaticMessageInput(node.id, message, null, false, "", splitParagraphs = true)
+            val rows = index(listOf(node), prepareStaticMessage(input, 1)).rows
+            val slices = rows.mapNotNull { it.slice as? ChatMessageSlice.Markdown }
+            assertEquals(1, slices.count { it.first })
+            assertEquals(1, slices.count { it.last })
+            assertTrue(rows.none { it.slice is ChatMessageSlice.Citations })
+        }
+    }
     private fun prepared(node: MessageNode, epoch: Long = 1) = runBlocking {
         prepareStaticMessage(StaticMessageInput(node.id, node.currentMessage, null, false, "TRUNCATED"), epoch)
     }

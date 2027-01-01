@@ -440,7 +440,9 @@ fun ChatMessage(
         body = {
             ProvideTextStyle(textStyle) {
                 if (slice == ChatMessageSlice.Preparing) Text(stringResource(R.string.chat_message_loading_body), style = MaterialTheme.typography.bodySmall)
-                else if (slice != ChatMessageSlice.Translation) {
+                else if (slice is ChatMessageSlice.Citations) {
+                    MessageCitations(slice.items, !loading || settings.enableGenerationSizeAnimation)
+                } else if (slice != ChatMessageSlice.Translation) {
                     if (message.role == MessageRole.ASSISTANT && message.parts.isEmptyUIMessage()) {
                         // #2317 体验层：空候选不再渲染成「整条消失」——给一行占位说明。
                         // 切换箭头已由 footer 保底（空候选也显示），用户可以切回有效候选；
@@ -457,7 +459,6 @@ fun ChatMessage(
                         role = message.role,
                         parts = message.parts,
                         streamingText = streamingText,
-                        annotations = message.annotations,
                         loading = loading,
                         model = model,
                         depth = depth,
@@ -474,6 +475,10 @@ fun ChatMessage(
                     )
                 }
 
+                if (slice == null || slice is ChatMessageSlice.Prepared) {
+                    val citations = remember(message.annotations) { displayableCitations(message.annotations) }
+                    MessageCitations(citations, !loading || settings.enableGenerationSizeAnimation)
+                }
                 message.translation?.takeIf { slice == null || slice is ChatMessageSlice.Prepared || slice == ChatMessageSlice.Translation }?.let { translation ->
                     CollapsibleTranslationText(
                         content = translation,
@@ -815,7 +820,6 @@ private fun MessagePartsBlock(
     model: Model?,
     parts: List<UIMessagePart>,
     streamingText: State<String>?,
-    annotations: List<UIMessageAnnotation>,
     loading: Boolean,
     depth: Int? = null,
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
@@ -834,7 +838,6 @@ private fun MessagePartsBlock(
         return
     }
     val context = LocalContext.current
-    val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
 
     // 消息输出HapticFeedback
     val hapticFeedback = LocalHapticFeedback.current
@@ -950,7 +953,7 @@ private fun MessagePartsBlock(
                             }
                         }
                     }
-                    val innerBubbles = LocalRoleplayInnerBubbles.current
+                    val innerBubbles = LocalRoleplayInnerBubbles.current && settings.displaySetting.showThinkingContent
                     // key 让折叠/展开后的槽位不串位（步骤级状态按位置错配）
                     key(block.steps.first().stableKey()) {
                         if (innerBubbles) {
@@ -1248,8 +1251,11 @@ private fun MessagePartsBlock(
         }
     }
 
-    // 仅 URL 引用进入尾部折叠列表（PartialFailure 横幅已在消息顶部渲染，不算入引文数）
-    val urlAnnotations = remember(annotations) { displayableCitations(annotations) }
+}
+
+@Composable
+private fun MessageCitations(urlAnnotations: List<UIMessageAnnotation.UrlCitation>, animateSizeChanges: Boolean) {
+    val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
 
     // Annotations (always rendered at the end)
     if (urlAnnotations.isNotEmpty()) {

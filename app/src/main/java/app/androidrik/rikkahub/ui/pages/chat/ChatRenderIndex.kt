@@ -28,6 +28,7 @@ import app.androidrik.rikkahub.ui.components.cards.resolveCardRenderConfig
 import app.androidrik.rikkahub.ui.components.message.ChatMessageSlice
 import app.androidrik.rikkahub.ui.components.message.MessageDisplayDocument
 import app.androidrik.rikkahub.ui.components.message.MessagePartBlock
+import app.androidrik.rikkahub.ui.components.message.displayableCitations
 import app.androidrik.rikkahub.ui.components.message.messageDisplayDocument
 import app.androidrik.rikkahub.ui.components.message.messageMarkdownText
 import app.androidrik.rikkahub.ui.components.richtext.normalizeMarkdownForDisplay
@@ -36,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.conflate
+import me.rerere.bettertext.markdown.MarkdownFootnotes
 import me.rerere.bettertext.markdown.MarkdownRenderDocument
 import me.rerere.bettertext.markdown.MarkdownRenderRange
 import me.rerere.bettertext.markdown.MarkdownRenderUnit
@@ -86,7 +88,10 @@ internal fun canPrepareStaticMessage(
 ): Boolean {
     if (!enabled || message.isContextCheckpoint) return false
     if (message.role !in setOf(MessageRole.USER, MessageRole.ASSISTANT)) return false
-    if (message.annotations.any { it is UIMessageAnnotation.SubagentNotice || it is UIMessageAnnotation.ExternalNotice }) return false
+    if (message.annotations.any {
+            it is UIMessageAnnotation.SubagentNotice || it is UIMessageAnnotation.ExternalNotice ||
+                (it is UIMessageAnnotation.ScheduledTrigger && it.proactive)
+        }) return false
     if (!loading && cardConfig?.enabled == true && message.parts.any {
             it is UIMessagePart.Text && HtmlCardSplitter.hasHtmlCard(
                 text = it.text,
@@ -109,7 +114,8 @@ internal fun canSliceMessage(message: UIMessage, appearance: ChatAppearance): Bo
 internal data class StaticMessageInput(val nodeId: Uuid, val message: UIMessage, val assistant: Assistant?, val folding: Boolean, val notice: String,
     val streaming: Boolean = false, val retainHostWhilePreparing: Boolean = streaming,
     val depth: Int? = null, val userNickname: String = "", val promptPresets: List<PromptPreset> = emptyList(),
-    val cardConfig: CardRenderConfig? = null)
+    val cardConfig: CardRenderConfig? = null,
+    val splitParagraphs: Boolean = false)
 internal data class StaticTextGroup(val messageId: Uuid, val partIndex: Int, val epoch: Long)
 internal data class StaticMessageDocument(
     val input: StaticMessageInput,
@@ -119,15 +125,46 @@ internal data class StaticMessageDocument(
 ) {
     // Amortize a lazy host over nearby small syntax units. Whole lists/fences/HTML groups remain
     // atomic; a large unit stands alone. Prepared off-thread along with the document, never per frame.
-    private val lazyRows = markdown.mapValues { (_, document) ->
-        document.takeIf { it.renderSource.length >= LONG_MESSAGE_MIN_CHARS }?.units
-            ?.filter { it.blocks.isNotEmpty() }?.takeIf { units -> units.size >= MIN_LAZY_UNITS ||
-                units.any { atomicBlockPreview(document, it) != null } }?.let(::packStaticUnits)
+    val citations = displayableCitations(input.message.annotations)
+    private val bubbleStarts = mutableMapOf<Int, Set<Long>>()
+    private val lazyRows = markdown.mapValues { (part, document) ->
+        if (!input.splitParagraphs && document.renderSource.length < LONG_MESSAGE_MIN_CHARS) return@mapValues null
+        val units = document.units.filter { it.blocks.isNotEmpty() }
+        val starts = if (input.splitParagraphs && input.message.role == MessageRole.ASSISTANT &&
+            !MarkdownFootnotes.hasDefinitions(document.document.source)
+        ) {
+            units.filterToBubbleStarts(document.renderSource)
+        } else emptySet()
+        if (starts.isNotEmpty()) bubbleStarts[part] = starts
+        if (starts.isNotEmpty() || (document.renderSource.length >= LONG_MESSAGE_MIN_CHARS &&
+                (units.size >= MIN_LAZY_UNITS || units.any { atomicBlockPreview(document, it) != null }))) {
+            packStaticUnits(units, starts)
+        } else null
     }
     fun lazyUnits(part: Int) = lazyRows[part]
+    fun startsBubble(part: Int, unit: MarkdownRenderUnit) = bubbleStarts[part]?.contains(unit.id) == true
 }
 
-internal fun packStaticUnits(units: List<MarkdownRenderUnit>): List<MarkdownRenderUnit> = buildList {
+// Use only parser-safe boundaries in the projected source. Never split a list, fence or container internally.
+private fun List<MarkdownRenderUnit>.filterToBubbleStarts(source: String): Set<Long> = buildSet {
+    for (index in 1 until this@filterToBubbleStarts.size) {
+        val unit = this@filterToBubbleStarts[index]
+        var offset = unit.syntaxRange.start - 1
+        var breaks = 0
+        while (offset >= 0 && source[offset].isWhitespace()) {
+            if (source[offset--] == '\n') breaks++
+            if (breaks == 2) {
+                add(unit.id)
+                break
+            }
+        }
+    }
+}
+
+internal fun packStaticUnits(
+    units: List<MarkdownRenderUnit>,
+    bubbleStarts: Set<Long> = emptySet(),
+): List<MarkdownRenderUnit> = buildList {
     val batch = mutableListOf<MarkdownRenderUnit>()
     fun flush() {
         if (batch.isEmpty()) return
@@ -140,7 +177,8 @@ internal fun packStaticUnits(units: List<MarkdownRenderUnit>): List<MarkdownRend
         batch.clear()
     }
     for (unit in units) {
-        if (batch.isNotEmpty() && (batch.size >= 8 || unit.sourceRange.end - batch.first().sourceRange.start > 1024)) flush()
+        if (batch.isNotEmpty() && (unit.id in bubbleStarts || batch.size >= 8 ||
+                unit.sourceRange.end - batch.first().sourceRange.start > 1024)) flush()
         batch += unit
     }
     flush()
@@ -214,6 +252,7 @@ internal fun StaticMessageInput.canRetain(previous: StaticMessageInput): Boolean
         assistant == previous.assistant && folding == previous.folding && notice == previous.notice &&
         depth == previous.depth && userNickname == previous.userNickname &&
         promptPresets == previous.promptPresets && cardConfig == previous.cardConfig &&
+        splitParagraphs == previous.splitParagraphs &&
         message.parts.size >= previous.message.parts.size &&
         previous.message.parts.indices.all { index ->
             val next = message.parts[index]
@@ -287,6 +326,9 @@ internal fun rememberStaticDocuments(
                 assistant
             }
             val effectiveCardConfig = displaySetting?.let { resolveCardRenderConfig(it, effectiveAssistant) } ?: cardConfig
+            val splitParagraphs = displaySetting?.splitAssistantBubbleByParagraph == true &&
+                current.role == MessageRole.ASSISTANT && appearance.assistantBubble.visible
+            if (splitParagraphs && !canSliceMessage(current, appearance)) return@mapIndexedNotNull null
             current.takeIf {
                 canPrepareStaticMessage(
                     message = it,
@@ -308,6 +350,7 @@ internal fun rememberStaticDocuments(
                     userNickname = userNickname,
                     promptPresets = promptPresets,
                     cardConfig = effectiveCardConfig,
+                    splitParagraphs = splitParagraphs,
                 )
             }
         }
@@ -440,7 +483,8 @@ internal fun buildChatRenderIndex(
         }
         if (!lazy && (node.id !in pending || node.id in deferredNodes ||
                 documents.inputs.any { it.nodeId == node.id && it.retainHostWhilePreparing } || !canSliceMessage(message, appearance))) {
-            add("full", document?.let { ChatMessageSlice.Prepared(it.markdown) }, boundaryGap, true)
+            val prepared = document?.takeUnless { node.id in deferredNodes && it.input.splitParagraphs }
+            add("full", prepared?.let { ChatMessageSlice.Prepared(it.markdown) }, boundaryGap, true)
             return@forEachIndexed
         }
         add("header", ChatMessageSlice.Header, boundaryGap, true)
@@ -458,10 +502,16 @@ internal fun buildChatRenderIndex(
             val gap = if (bodyIndex == 0) firstBodyGap else appearance.layout.messageGapDp
             if (partIndex != null && units != null) units.forEachIndexed { index, unit ->
                 val group = StaticTextGroup(message.id, partIndex, document.epoch)
+                val newBubble = document.startsBubble(partIndex, unit)
+                val last = index == units.lastIndex || document.startsBubble(partIndex, units[index + 1])
+                val rowGap = if (index == 0) gap else if (newBubble) 4f else 0f
                 add("text:$partIndex:${document.epoch}:${unit.id}", ChatMessageSlice.Markdown(partIndex, unit,
-                    first = index == 0, last = index == units.lastIndex, group = group,
-                    preview = atomicBlockPreview(document.markdown.getValue(partIndex), unit)), if (index == 0) gap else 0f)
+                    first = index == 0 || newBubble, last = last, group = group,
+                    preview = atomicBlockPreview(document.markdown.getValue(partIndex), unit)), rowGap)
             } else add("part:${section.key}", ChatMessageSlice.Part(bodyIndex, document.markdown), gap)
+        }
+        if (document != null && document.citations.isNotEmpty()) {
+            add("citations", ChatMessageSlice.Citations(document.citations), 0f)
         }
         if (message.translation != null && document != null) add("translation", ChatMessageSlice.Translation, appearance.layout.messageGapDp)
         add("footer", ChatMessageSlice.Footer, appearance.layout.messageGapDp)

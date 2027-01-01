@@ -23,12 +23,16 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.RikkaHubApp
 import app.androidrik.rikkahub.SketchTestHostActivity
 import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.datastore.withRoleplayStage
+import app.androidrik.rikkahub.data.model.toChatAppearance
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.perf.BaselineAsr
 import app.androidrik.rikkahub.perf.BaselineTts
 import app.androidrik.rikkahub.ui.components.ai.TextInputRow
 import app.androidrik.rikkahub.ui.components.message.ChatMessage
+import app.androidrik.rikkahub.ui.components.message.ChatMessageSlice
+import app.androidrik.rikkahub.ui.components.message.LocalRoleplayInnerBubbles
 import app.androidrik.rikkahub.ui.context.LocalASRState
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalSettings
@@ -137,6 +141,57 @@ class NoticeRenderingDeviceTest {
         }
         rule.onNodeWithText(activity.getString(R.string.citations_count, 1)).performClick()
         rule.onNodeWithText("C++ 100%", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun longReplyKeepsSeparateBubblesAndOneExpandableCitationList() {
+        val display = settings.displaySetting.withRoleplayStage(true)
+        val message = UIMessage.assistant("line\n\n".repeat(1400) + "end").copy(
+            annotations = listOf(UIMessageAnnotation.UrlCitation("SOURCE_TITLE", "https://example.invalid/page")),
+        )
+        val node = MessageNode.of(message)
+        val input = StaticMessageInput(node.id, message, null, false, "", splitParagraphs = true)
+        val document = runBlocking { prepareStaticMessage(input, 1) }
+        val rows = buildChatRenderIndex(
+            listOf(node), StaticDocuments(listOf(input), mapOf(node.id to document), emptySet()),
+            display.toChatAppearance(), false, emptyList(),
+        ).rows
+        val slices = rows.mapNotNull { it.slice as? ChatMessageSlice.Markdown }
+        assertEquals(1401, slices.count { it.first && it.last })
+        val tail = rows.filter { it.slice is ChatMessageSlice.Markdown || it.slice is ChatMessageSlice.Citations }
+        showChat {
+            CompositionLocalProvider(LocalSettings provides settings.copy(displaySetting = display)) {
+                Column {
+                    for (row in tail.takeLast(3)) {
+                        ChatMessage(node = node, slice = row.slice, onFork = {}, onRegenerate = {}, onEdit = {},
+                            onShare = {}, onDelete = {}, onUpdate = {})
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText(activity.getString(R.string.citations_count, 1)).performClick()
+        rule.onNodeWithText("SOURCE_TITLE", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun immersiveThinkingFollowsTheShowThinkingSetting() {
+        val show = mutableStateOf(false)
+        val reasoning = UIMessagePart.Reasoning((1..32).joinToString("\n\n") { "thought $it" })
+        val node = MessageNode.of(UIMessage.assistant("").copy(parts = listOf(reasoning)))
+        showChat {
+            val display = settings.displaySetting.withRoleplayStage(true).copy(
+                showThinkingContent = show.value, enableGenerationSizeAnimation = false,
+            )
+            CompositionLocalProvider(
+                LocalSettings provides settings.copy(displaySetting = display),
+                LocalRoleplayInnerBubbles provides true,
+            ) {
+                ChatMessage(node = node, loading = true, onFork = {}, onRegenerate = {}, onEdit = {},
+                    onShare = {}, onDelete = {}, onUpdate = {})
+            }
+        }
+        val expand = activity.getString(R.string.roleplay_inner_bubbles_expand_more, 10)
+        rule.onNodeWithText(expand).assertDoesNotExist()
+        rule.runOnIdle { show.value = true }
+        rule.onNodeWithText(expand).assertExists()
     }
 
     @Test fun chatShowsNoticeAndImportedSteps() {
