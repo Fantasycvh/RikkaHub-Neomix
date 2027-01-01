@@ -1392,6 +1392,10 @@
   <string name="setting_display_page_show_assistant_bubble_title">显示助手消息气泡</string>
   <string name="setting_display_page_split_assistant_bubble_title">按段落拆分助手气泡</string>
   <string name="setting_display_page_split_assistant_bubble_desc">助手回复按空行拆成多个气泡显示，代码块和公式块内的空行不拆；只影响显示，消息本身仍是一条。</string>
+  <string name="setting_display_page_roleplay_mode_title">角色扮演模式（全局默认）</string>
+  <string name="setting_display_page_roleplay_mode_desc">适合角色扮演游戏的沉浸模式：去掉背景泛白遮罩按原图显示，上下用图片主色补齐，顶部顶栏和底部输入框改用不透明背景。各助手可单独覆写。</string>
+  <string name="assistant_page_roleplay_mode_title">角色扮演模式</string>
+  <string name="assistant_page_roleplay_mode_desc">开启后当前助手使用沉浸舞台：背景原图无泛白遮罩、上下主色补齐，顶栏与输入框使用不透明实色背景。选择跟随全局时采用全局默认开关。</string>
   <string name="setting_display_page_show_datetime_in_message_desc">在每条消息下方显示日期和时间</string>
   <string name="setting_display_page_show_datetime_in_message_title">在消息中显示日期和时间</string>
   <string name="setting_display_page_show_line_numbers_desc">在代码块中显示行号</string>

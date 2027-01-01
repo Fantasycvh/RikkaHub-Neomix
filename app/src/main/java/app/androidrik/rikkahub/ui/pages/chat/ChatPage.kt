@@ -130,6 +130,8 @@ import app.androidrik.rikkahub.data.task.ConversationTaskSnapshot
 import app.androidrik.rikkahub.data.task.ConversationTaskTree
 import app.androidrik.rikkahub.ui.components.ai.ChatHubRingBindings
 import app.androidrik.rikkahub.data.datastore.findProvider
+import app.androidrik.rikkahub.data.datastore.withRoleplayStage
+import app.androidrik.rikkahub.data.model.resolveRoleplayModeEnabled
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.datastore.getCurrentChatModel
 import app.androidrik.rikkahub.data.files.FilesManager
@@ -750,6 +752,18 @@ private fun ChatPageContent(
                 currentChatModel?.let { provider.editModel(it) } ?: provider
             },
         )
+    }
+    // 角色扮演舞台投影：仅作用于本聊天页的 UI 设置副本，绝不写回全局 SettingsStore。
+    val roleplayStageEnabled = remember(setting.displaySetting.roleplayModeEnabled, effectiveAssistant.roleplayMode) {
+        resolveRoleplayModeEnabled(setting.displaySetting.roleplayModeEnabled, effectiveAssistant.roleplayMode)
+    }
+    val chatStageSettings = remember(effectiveSettings, roleplayStageEnabled) {
+        val projected = effectiveSettings.displaySetting.withRoleplayStage(roleplayStageEnabled)
+        if (projected == effectiveSettings.displaySetting) {
+            effectiveSettings
+        } else {
+            effectiveSettings.copy(displaySetting = projected)
+        }
     }
     var showRuntimeConsole by remember { mutableStateOf(false) }
     var pendingSlashPermissionUpgrade by remember(conversation.id) { mutableStateOf<SessionPermissionMode?>(null) }
@@ -1436,6 +1450,7 @@ private fun ChatPageContent(
         // 抽屉玻璃（方向 C）采样同一份背景：抽屉是垫底层，绝不采聊天内容
         AssistantBackground(
             setting = setting,
+            roleplayStage = roleplayStageEnabled,
             modifier = Modifier.hazeSourceCompat(hazeState).hazeSourceCompat(glassHazeState)
                 .then(if (setting.displaySetting.enablePageGlassTheme) Modifier.hazeSourceCompat(drawerGlassState) else Modifier))
         var tikzBackfillSession by remember(conversation.id) {
@@ -1444,7 +1459,8 @@ private fun ChatPageContent(
         Scaffold(
             topBar = {
                 TopBar(
-                    settings = effectiveSettings,
+                    settings = chatStageSettings,
+                    roleplayStage = roleplayStageEnabled,
                     conversation = conversation,
                     contextUsage = contextUsage,
                     drawerOpen = drawerOpen,
@@ -1453,7 +1469,7 @@ private fun ChatPageContent(
                     previewMode = previewMode,
                     hazeState = hazeState,
                     glassHazeState = glassHazeState,
-                    showCapsuleBackground = !previewMode && listScrolledUnderTopBar,
+                    showCapsuleBackground = !previewMode && (roleplayStageEnabled || listScrolledUnderTopBar),
                     onNewChat = startNewChat,
                     onBack = if (imMode && !isTwoPaneChat) navController::popBackStack else null,
                     showDrawerButton = !imMode && !bigScreen,
@@ -1644,10 +1660,11 @@ private fun ChatPageContent(
                 ChatInput(
                     groupChat = conversation.groupChat != null,
                     hubRingBindings = hubRingBindings,
+                    forceSolidBackground = roleplayStageEnabled,
                     state = inputState,
                     loading = loadingJob != null,
                     hasPendingInteraction = hasPendingInteraction,
-                    settings = effectiveSettings,
+                    settings = chatStageSettings,
                     modelProviderLock = subscriptionProviderLock,
                     hazeState = hazeState,
                     completionProviders = completionProviders,

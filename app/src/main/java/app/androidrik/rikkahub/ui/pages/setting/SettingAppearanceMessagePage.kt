@@ -278,7 +278,19 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                             },
                         )
                     }
-                    item(anchorId = "appearance.bubble_opacity", 
+                    item(
+                        headlineContent = { Text(stringResource(R.string.setting_display_page_roleplay_mode_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_display_page_roleplay_mode_desc)) },
+                        trailingContent = {
+                            Switch(
+                                checked = displaySetting.roleplayModeEnabled,
+                                onCheckedChange = { enabled ->
+                                    updateDisplaySetting { current -> current.copy(roleplayModeEnabled = enabled) }
+                                },
+                            )
+                        },
+                    )
+                    item(anchorId = "appearance.bubble_opacity",
                         headlineContent = { Text(stringResource(R.string.setting_display_page_bubble_opacity_title)) },
                         supportingContent = {
                             Row(

@@ -52,6 +52,7 @@ import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.boundWorkspaces
 import app.androidrik.rikkahub.data.model.AssistantHtmlCardMode
 import app.androidrik.rikkahub.data.model.AssistantVisualGuidanceMode
+import app.androidrik.rikkahub.data.model.AssistantRoleplayMode
 import app.androidrik.rikkahub.ui.components.ai.ModelSelector
 import app.androidrik.rikkahub.ui.components.ai.ReasoningButton
 import app.androidrik.rikkahub.ui.components.nav.BackButton
@@ -482,6 +483,18 @@ internal fun AssistantBasicContent(
                         )
                     }
                 }
+                formItem(
+                    anchorId = "assistant.basic.roleplay_mode",
+                    headlineContent = { Text(stringResource(R.string.assistant_page_roleplay_mode_title)) },
+                    supportingContent = { Text(stringResource(R.string.assistant_page_roleplay_mode_desc)) },
+                ) {
+                    SegmentedPill(
+                        options = AssistantRoleplayMode.entries,
+                        selectedOption = assistant.roleplayMode,
+                        onOptionSelected = { mode -> onUpdate(assistant.copy(roleplayMode = mode)) },
+                        optionToString = { mode -> roleplayModeLabel(mode) },
+                    )
+                }
             }
         }
 
@@ -537,6 +550,13 @@ private fun visualGuidanceModeLabel(mode: AssistantVisualGuidanceMode): String =
     AssistantVisualGuidanceMode.FOLLOW_GLOBAL -> stringResource(R.string.assistant_visual_card_guidance_follow_global)
     AssistantVisualGuidanceMode.ENABLED -> stringResource(R.string.assistant_visual_card_guidance_enabled)
     AssistantVisualGuidanceMode.DISABLED -> stringResource(R.string.assistant_visual_card_guidance_disabled)
+}
+
+@Composable
+private fun roleplayModeLabel(mode: AssistantRoleplayMode): String = when (mode) {
+    AssistantRoleplayMode.FOLLOW_GLOBAL -> stringResource(R.string.assistant_visual_card_guidance_follow_global)
+    AssistantRoleplayMode.ENABLED -> stringResource(R.string.assistant_visual_card_guidance_enabled)
+    AssistantRoleplayMode.DISABLED -> stringResource(R.string.assistant_visual_card_guidance_disabled)
 }
 
 /**

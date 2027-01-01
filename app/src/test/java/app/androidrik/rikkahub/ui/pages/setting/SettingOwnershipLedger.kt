@@ -397,6 +397,12 @@ object SettingOwnershipLedger {
         a("assistant.basic.use_avatar", "AssistantBasic", fold = "assistant.basic.appearance", fields = setOf("Assistant.useAssistantAvatar")),
         a("assistant.basic.gradient_background", "AssistantBasic", fold = "assistant.basic.appearance", fields = setOf("Assistant.useGradientBackground")),
         a("assistant.basic.background_opacity", "AssistantBasic", fold = "assistant.basic.appearance", fields = setOf("Assistant.backgroundOpacity")),
+        a(
+            "assistant.basic.roleplay_mode",
+            "AssistantBasic",
+            fold = "assistant.basic.appearance",
+            fields = setOf("Assistant.roleplayMode"),
+        ),
         a("assistant.basic.html_card_mode", "AssistantBasic", fold = "assistant.basic.cards", fields = setOf("Assistant.htmlCardMode")),
         a("assistant.basic.visual_guidance_mode", "AssistantBasic", fold = "assistant.basic.cards", fields = setOf("Assistant.visualCardGuidanceMode")),
         // AssistantPrompt

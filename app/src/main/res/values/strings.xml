@@ -1350,6 +1350,10 @@
   <string name="setting_display_page_show_assistant_bubble_title">Show Assistant Message Bubble</string>
   <string name="setting_display_page_split_assistant_bubble_title">Split Assistant Bubble by Paragraph</string>
   <string name="setting_display_page_split_assistant_bubble_desc">Split an assistant reply into multiple bubbles on blank lines. Blank lines inside code and math blocks are kept; affects display only.</string>
+  <string name="setting_display_page_roleplay_mode_title">Roleplay Mode (Global Default)</string>
+  <string name="setting_display_page_roleplay_mode_desc">Immersive mode for character roleplay: shows the background image without the whitish overlay, fills top and bottom gaps with colors sampled from the image edges, and uses solid opaque backgrounds for the top bar and input box. Individual assistants can override this.</string>
+  <string name="assistant_page_roleplay_mode_title">Roleplay Mode</string>
+  <string name="assistant_page_roleplay_mode_desc">Applies the immersive roleplay stage (original-color background with edge-color fill, solid top bar and input box) for this assistant. Follows the global default setting when set to follow global.</string>
   <string name="setting_display_page_show_datetime_in_message_desc">Show date and time below each message</string>
   <string name="setting_display_page_show_datetime_in_message_title">Show Date and Time in Message</string>
   <string name="setting_display_page_show_line_numbers_desc">Display line numbers in code blocks</string>

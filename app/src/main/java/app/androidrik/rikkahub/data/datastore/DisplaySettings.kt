@@ -347,6 +347,11 @@ data class DisplaySetting(
      * 不拆，列表项的缩进延续归同段；**只影响显示**，消息本身仍是一条。仅气泡模式下生效。
      */
     val splitAssistantBubbleByParagraph: Boolean = false,
+    /**
+     * 角色扮演模式全局默认开关。开启后：聊天背景图去掉泛白遮罩按原图显示、上下以图片边缘主色补齐，
+     * 顶栏与底部输入框改用不透明实色背景；助手可通过 `Assistant.roleplayMode` 三档覆写。
+     */
+    val roleplayModeEnabled: Boolean = false,
     val bubbleOpacity: Float = 1.0f,
     val showModelIcon: Boolean = true,
     val showModelName: Boolean = true,
@@ -605,4 +610,16 @@ data class GlobalProxySetting(
     /** 是否可用（已选择类型且地址端口填写有效）。 */
     val isConfigured: Boolean
         get() = type != ProxyType.NONE && host.isNotBlank() && port in 1..65535
+}
+
+/**
+ * 角色扮演沉浸舞台的 UI 专用显示投影（仅内存使用，绝不写回全局 SettingsStore）：
+ * 关闭毛玻璃与顶栏模糊，使输入框和顶栏胶囊回落到不透明实色背景。其余设置保持原样。
+ */
+fun DisplaySetting.withRoleplayStage(enabled: Boolean): DisplaySetting {
+    if (!enabled) return this
+    return copy(
+        enableBlurEffect = false,
+        enableTopBarBlur = false,
+    )
 }

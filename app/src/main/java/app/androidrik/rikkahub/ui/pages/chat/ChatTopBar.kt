@@ -168,6 +168,8 @@ internal fun TopBar(
     showDrawerButton: Boolean = !bigScreen,
     onOpenWorkspaceFiles: (() -> Unit)? = null,
     onOpenRuntimeConsole: (() -> Unit)? = null,
+    /** 角色扮演沉浸舞台：顶栏强制走胶囊形态（按钮各自实色胶囊底，背景原图铺满到状态栏）。 */
+    roleplayStage: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
@@ -187,9 +189,13 @@ internal fun TopBar(
     val skin = LocalAppSkin.current.skin
     val panel = skin.topBar.panel
     val barShape = panel.shape(RectangleShape, continuous = skin.shapes.continuous)
-    val barInk = panel.ink(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surfaceContainerLow)
+    val barInk = if (roleplayStage) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        panel.ink(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surfaceContainerLow)
+    }
     val barBorder = panel.border()
-    val capsuleMode = skin.topBarMode(settings.displaySetting) == TopBarChromeStyle.CAPSULES
+    val capsuleMode = roleplayStage || skin.topBarMode(settings.displaySetting) == TopBarChromeStyle.CAPSULES
 
     // 右侧操作按钮：FULL_BAR 直挂 actions，CAPSULES 由胶囊包裹（背景随滚动淡入）。
     // 「新聊天」和「本会话任务」可直接点击，其余操作收进「更多」菜单。

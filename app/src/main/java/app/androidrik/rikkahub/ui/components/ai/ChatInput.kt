@@ -116,6 +116,8 @@ fun ChatInput(
     permissionModeDeviated: Boolean = false,
     groupChat: Boolean = false,
     hubRingBindings: ChatHubRingBindings? = null,
+    /** 角色扮演沉浸舞台：输入框强制使用不透明实色背景，忽略毛玻璃与输入框背景图。 */
+    forceSolidBackground: Boolean = false,
     onCancelClick: () -> Unit,
     onSendClick: () -> Unit,
     onLongSendClick: () -> Unit,
@@ -430,13 +432,13 @@ fun ChatInput(
             // 与玻璃/模糊互斥——模糊采样的是页面背景，与输入框内叠图语义冲突；
             // 生效时底色转透明、跳过 blur modifier，图放内容层之下。
             val inputBackgroundImage = settings.displaySetting.chatInputBackgroundImage
-            val useInputBackground = inputBackgroundImage.isNotBlank()
+            val useInputBackground = inputBackgroundImage.isNotBlank() && !forceSolidBackground
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(containerShape)
                     .then(
-                        if (useInputBackground) {
+                        if (useInputBackground || forceSolidBackground) {
                             Modifier
                         } else {
                             Modifier.chatInputBackgroundEffect(
@@ -450,7 +452,7 @@ fun ChatInput(
                 shape = containerShape,
                 tonalElevation = 0.dp,
                 border = inputStyle.border,
-                color = if (settings.displaySetting.enableBlurEffect || useInputBackground) {
+                color = if ((settings.displaySetting.enableBlurEffect && !forceSolidBackground) || useInputBackground) {
                     Color.Transparent
                 } else {
                     hazeTintColor
