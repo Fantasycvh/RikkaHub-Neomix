@@ -9,7 +9,7 @@
 
 > ⚠️ **非官方 fork**：与上游 [rikkahub/rikkahub](https://github.com/rikkahub/rikkahub) **无从属关系**，上游不处理本项目的问题；本项目由个人维护，部分功能未经测试，**不承诺及时响应**。AGPL-3.0 许可，保留上游 `LICENSE` 与出处。
 > 本仓**有意不接 issue**，反馈请走 [💬 Discussions](https://github.com/Fantasycvh/RikkaHub-Neomix/discussions)；应用显示名 **Neomix**（仓库名 `RikkaHub-Neomix`），包名 `app.androidrik.rikkahub`。
-> 当前正式版 `v1.0.27`，最新预发布 `1.1.0-beta1.1`（升级前请阅读版本说明），另有滚动预发布 `Nightly Build`；自 `1.0.28-beta.7` 起 [Releases](https://github.com/Fantasycvh/RikkaHub-Neomix/releases) 提供 arm64-v8a APK。
+> 当前正式版 `v1.0.27`，最新预发布 `1.1.0-beta1.2`（升级前请阅读版本说明），另有滚动预发布 `Nightly Build`；自 `1.0.28-beta.7` 起 [Releases](https://github.com/Fantasycvh/RikkaHub-Neomix/releases) 提供 arm64-v8a APK。
 
 ## 主要能力
 
