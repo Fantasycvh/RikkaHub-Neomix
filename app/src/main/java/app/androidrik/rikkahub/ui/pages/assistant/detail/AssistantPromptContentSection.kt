@@ -470,7 +470,10 @@ internal fun AssistantPromptContent(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         if (assistant.alternateGreetings.isNotEmpty()) {
-                            var showGreetingPicker by remember { mutableStateOf(false) }
+                            // 换开场白或同步了新的候选池时关闭旧选择器，避免按旧下标替换新内容。
+                            var showGreetingPicker by remember(assistant.id, openingId, assistant.alternateGreetings) {
+                                mutableStateOf(false)
+                            }
                             TextButton(onClick = { showGreetingPicker = true }) {
                                 Text(stringResource(R.string.assistant_page_replace_from_alternate_greetings))
                             }

@@ -171,7 +171,7 @@ internal fun GreetingPickerDialog(
     onDismiss: () -> Unit,
     onPick: (Int) -> Unit,
 ) {
-    var picked by remember { mutableStateOf(0) }
+    var picked by remember(greetings) { mutableStateOf(0) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.assistant_page_replace_from_alternate_greetings)) },
