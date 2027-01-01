@@ -31,7 +31,7 @@ class GenerationFailureAttemptTest {
     private val chat = Conversation(assistantId = Uuid.random(), messageNodes = listOf(node), activeLeafNodeId = node.id)
     private val sessions = FakeChatSessionStore(db = linkedMapOf(chat.id to chat))
     private val session = sessions.getOrCreateSession(chat.id)
-    private fun begin() = requireNotNull(GenerationFailureAttempt.begin(store, session))
+    private suspend fun begin() = requireNotNull(GenerationFailureAttempt.begin(store, session))
     private suspend fun reopen() = GenerationFailureStore(folder.root).observe(chat.id).first()
     private val reporter = ChatErrorReporter()
     private val completion = ChatGenerationCompletion(
@@ -109,10 +109,31 @@ class GenerationFailureAttemptTest {
         job.complete()
         session.messageQueue.pause()
         assertFalse(session.canRetryFailure(record))
-        begin().apply { toolBatchStarted = true }.failure(IOException())
+        begin().apply { startToolBatch() }.failure(IOException())
         assertFalse(reopen().single().retryable)
         begin().failure(HttpException("unknown billable outcome", 524))
         assertFalse(reopen().single().retryable)
+    }
+
+    @Test fun `cold retry clears only its own failure when the reply contains only media`() = runTest {
+        begin().failure(IOException())
+        val cold = GenerationFailureStore(folder.root)
+        val retry = requireNotNull(GenerationFailureAttempt.begin(cold, session))
+        val image = UIMessage.assistant("").copy(parts = listOf(UIMessagePart.Image("file:///response.png")))
+        val reply = MessageNode.of(image).copy(parentId = node.id)
+        session.state.value = chat.copy(messageNodes = listOf(node, reply), activeLeafNodeId = reply.id)
+        retry.success()
+        assertTrue(reopen().isEmpty())
+    }
+
+    @Test fun `cancelling after tool dispatch cannot revive the previous retry action`() = runTest {
+        begin().failure(IOException())
+        val old = reopen().single()
+        val retry = begin()
+        retry.startToolBatch()
+        assertFalse(retry.failure(CancellationException()))
+        assertFalse(store.isCurrent(old))
+        assertTrue(reopen().isEmpty())
     }
 
     @Test fun `approvals and synthetic or scheduled input never create a replayable card`() = runTest {

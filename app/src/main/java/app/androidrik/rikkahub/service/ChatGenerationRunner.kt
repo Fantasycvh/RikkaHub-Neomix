@@ -220,7 +220,7 @@ internal class ChatGenerationRunner(
             ),
             emitIncrementalUpdates = true,
             requestObserver = groupRequestObserver,
-            onToolBatchStarted = attempt?.let { current -> { current.toolBatchStarted = true } },
+            onToolBatchStarted = attempt?.let { it::startToolBatch },
         )
     }
 }

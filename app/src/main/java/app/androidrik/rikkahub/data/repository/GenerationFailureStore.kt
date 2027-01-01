@@ -49,8 +49,10 @@ class GenerationFailureStore(noBackupDir: File) {
     // A cold store may contain records on disk. Avoid a second tree walk on ordinary saves after loading.
     internal fun mayHaveRecords(id: Uuid) = state.value?.any { it.conversationId == id } != false
 
-    internal fun current(id: Uuid, branch: String, leafId: Uuid) = rows.find {
-        it.conversationId == id && it.branch == branch && it.leafId == leafId
+    internal suspend fun current(id: Uuid, branch: String, leafId: Uuid): GenerationFailure? {
+        // Regeneration can start before the UI's first collector has loaded the on-disk records.
+        if (state.value == null) access { }
+        return rows.find { it.conversationId == id && it.branch == branch && it.leafId == leafId }
     }
 
     internal suspend fun save(record: GenerationFailure, stillCurrent: () -> Boolean): Boolean = access {

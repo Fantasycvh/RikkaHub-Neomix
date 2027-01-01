@@ -1222,6 +1222,7 @@ class ChatService internal constructor(
         val attempt = if (interactive || (resumeToolApproval && turn.interactiveReply)) {
             GenerationFailureAttempt.begin(conversationRepo.generationFailures, activeSession)
         } else null
+        if (activeSession.currentTurn !== turn || activeSession.deleting) return
         activeSession.replyMessageId.value = null
         val viewportJob = activeSession.getJob()
         activeSession.replyViewport.value = null

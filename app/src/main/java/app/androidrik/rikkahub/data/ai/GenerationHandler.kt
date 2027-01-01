@@ -502,7 +502,7 @@ class GenerationHandler(
         sharedMemory: SharedMemorySession? = null,
         /** 快速模型自动审批器（null 或设置未开启/非 GUARDED 档时不触发，零行为变化；上游 4da52bd79） */
         toolApprovalReviewer: ToolApprovalReviewer? = null,
-        onToolBatchStarted: (() -> Unit)? = null,
+        onToolBatchStarted: (suspend () -> Unit)? = null,
     ): Flow<GenerationChunk> = flow {
         val phoneUseDisplay = if (tools.any { it.name == PHONE_USE_TOOL_NAME }) {
             phoneUseBudget.pinDisplay(settings.displaySetting.phoneUseTargetMode)
@@ -668,7 +668,7 @@ class GenerationHandler(
         val loopGate: LoopGateConfig?,
         val initialRecoveryHint: String?,
         val onMessagesCommitted: ((List<UIMessage>) -> Unit)?,
-        val onToolBatchStarted: (() -> Unit)?,
+        val onToolBatchStarted: (suspend () -> Unit)?,
         val onStreamInterrupted: ((List<UIMessage>) -> Unit)?,
         val consumeStepNotices: (suspend (List<UIMessage>) -> List<UIMessage>)?,
         val consumeMidTurnSteering: (suspend (List<UIMessage>) -> List<UIMessage>)?,

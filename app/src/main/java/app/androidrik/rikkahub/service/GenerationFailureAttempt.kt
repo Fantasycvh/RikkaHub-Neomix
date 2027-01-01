@@ -74,9 +74,17 @@ internal class GenerationFailureAttempt private constructor(
     private var recorded = false
 
     @Volatile
-    var toolBatchStarted = false
+    private var toolBatchStarted = false
 
     private fun owned() = !session.deleting && session.currentTurn === turn
+
+    suspend fun startToolBatch() {
+        if (toolBatchStarted) return
+        toolBatchStarted = true
+        // A cancelled retry may never reach success/failure. Retire its former replay action
+        // before executing the first potentially side-effecting tool.
+        if (previous?.retryable == true && owned()) store.dismiss(session.id, previous.attemptId)
+    }
 
     suspend fun failure(cause: Throwable): Boolean {
         if (failed) return recorded
@@ -115,14 +123,14 @@ internal class GenerationFailureAttempt private constructor(
         val reply = current.pathNodes().lastOrNull()?.currentMessage ?: return
         if (source.currentMessage.id != sourceId || current.selectedPathFingerprintThrough(source.id) != branch ||
             reply.role != MessageRole.ASSISTANT || reply.isSynthetic ||
-            reply.parts.none { it is UIMessagePart.Text && it.text.isNotBlank() } ||
+            reply.parts.none { it.isReplyContent() } ||
             reply.getTools().any { it.isPending || it.canResumeExecution }
         ) return
         store.dismiss(session.id, previous.attemptId)
     }
 
     companion object {
-        fun begin(store: GenerationFailureStore?, session: ConversationSession): GenerationFailureAttempt? {
+        suspend fun begin(store: GenerationFailureStore?, session: ConversationSession): GenerationFailureAttempt? {
             if (store == null || session.deleting || session.externalNoticeRootScope != null) return null
             val conversation = session.state.value
             if (conversation.groupChat != null) return null
@@ -135,4 +143,13 @@ internal class GenerationFailureAttempt private constructor(
             ).also { it.toolBatchStarted = leaf.id != node.id }
         }
     }
+}
+
+private fun UIMessagePart.isReplyContent(): Boolean = when (this) {
+    is UIMessagePart.Text -> text.isNotBlank()
+    is UIMessagePart.Image -> url.isNotBlank()
+    is UIMessagePart.Audio -> url.isNotBlank()
+    is UIMessagePart.Video -> url.isNotBlank()
+    is UIMessagePart.Document -> url.isNotBlank()
+    else -> false
 }
