@@ -38,6 +38,7 @@ import app.androidrik.rikkahub.data.model.GroupChatContext
 import app.androidrik.rikkahub.data.model.GroupMemoryEntry
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.UpstreamConversationConfig
+import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.repository.MemoryFileRepository
 import app.androidrik.rikkahub.data.repository.MemoryRepository
@@ -415,6 +416,17 @@ internal class DefaultGenerationToolGateway(
     override fun snapshotTransformers() =
         transformerRegistry.snapshot(pluginManager.plugins.value)
 
+    /** A stale tool must never acquire the authority of a newer generation in the same conversation. */
+    private fun liveSubagentScope(request: ToolAssemblyRequest): (() -> String?)? {
+        val owner = request.turnOwner?.takeIf { it.parent == null } ?: return null
+        val parent = Uuid.parseOrNull(request.conversationId) ?: return null
+        return {
+            sessions.sessionOrNull(parent)
+                ?.takeUnless { it.deleting || it.state.value.groupChat != null }
+                ?.backgroundTaskOwner?.takeIf { it == owner.wire }
+        }
+    }
+
     override suspend fun assembleTools(request: ToolAssemblyRequest) =
         chatToolFactory.createTools(
             sharedMemory = request.sharedMemory,
@@ -425,6 +437,7 @@ internal class DefaultGenerationToolGateway(
             workspaceCwd = request.workspaceCwd,
             conversationId = request.conversationId,
             turnOwner = request.turnOwner,
+            currentSubagentScope = liveSubagentScope(request),
             workspaceNoticeTarget = request.workspaceNoticeTarget,
             awaitBackgroundTasks = request.awaitBackgroundTasks,
             memoryDisabled = request.memoryDisabled,

@@ -217,6 +217,7 @@ class ChatToolFactory(
         permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
         skillMessages: List<app.androidrik.ai.ui.UIMessage> = imageMessages,
         documents: List<app.androidrik.ai.ui.UIMessagePart.Document> = emptyList(),
+        currentSubagentScope: (() -> String?)? = null,
     ): List<Tool> = createToolSegments(
         sharedMemory = sharedMemory,
         settings = settings,
@@ -225,6 +226,7 @@ class ChatToolFactory(
         workspaceCwd = workspaceCwd,
         conversationId = conversationId,
         turnOwner = turnOwner,
+        currentSubagentScope = currentSubagentScope,
         workspaceNoticeTarget = workspaceNoticeTarget,
         memoryDisabled = memoryDisabled,
         onPluginToolsRejected = onPluginToolsRejected,
@@ -292,6 +294,7 @@ class ChatToolFactory(
         permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
         skillMessages: List<app.androidrik.ai.ui.UIMessage> = imageMessages,
         documents: List<app.androidrik.ai.ui.UIMessagePart.Document> = emptyList(),
+        currentSubagentScope: (() -> String?)? = null,
     ): List<ToolSegment> {
         if (assistant.pureRequest) {
             return applyPermissionModeToSegments(pureToolSegments(settings, assistant, model), permissionMode)
@@ -560,6 +563,7 @@ class ChatToolFactory(
                         autoResume = settings.workspaceTaskNoticeEnabled && workspaceNoticeTarget?.allowWake == true && awaitBackgroundTasks != null,
                         dispatcher = dispatcher,
                         parentConversationId = conversationId,
+                        currentSubagentScope = currentSubagentScope,
                         dispatchContext = {
                             SubagentDispatchContext(
                                 parentToolEnvelope = effectiveParentToolEnvelope

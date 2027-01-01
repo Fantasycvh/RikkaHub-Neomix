@@ -279,6 +279,20 @@ class SubagentRunner(
      */
     suspend fun runStatus(runId: String): String? = agentRunDAO.getRun(runId)?.status
 
+    override suspend fun backgroundRunStatus(
+        runId: String,
+        parentConversationId: String,
+        scopeToken: String,
+    ): String? {
+        // Re-read both opt-ins: the current generation may have assembled its tools before a settings change.
+        fun stillEnabled() = settingsStore.settingsFlow.value.let {
+            it.enableSubagentDispatch && it.enableBackgroundSubagent
+        }
+        if (!stillEnabled()) return null
+        if (!scopeToken.startsWith("turn:") || scopeToken.removePrefix("turn:").isBlank()) return null
+        return agentRunDAO.backgroundRunStatus(runId, parentConversationId, scopeToken)?.takeIf { stillEnabled() }
+    }
+
     /**
      * Shared awaited execution. Ordinary waiter cancellation cancels the run; explicit chat handoff
      * retains the independent worker and promotes its ledger to durable notice delivery.

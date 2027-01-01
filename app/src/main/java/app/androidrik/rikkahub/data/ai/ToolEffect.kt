@@ -53,6 +53,7 @@ private val EXPLORE_TOOLS = setOf(
     "workspace_read_file",
     "workspace_shell",
     "workspace_task_status",
+    app.androidrik.rikkahub.data.ai.tools.SUBAGENT_STATUS_TOOL_NAME,
     "conversation_search",
     "read_conversation",
     "recent_chats",

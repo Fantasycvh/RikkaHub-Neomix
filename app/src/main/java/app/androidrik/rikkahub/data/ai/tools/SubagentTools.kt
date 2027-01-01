@@ -11,6 +11,7 @@ import app.androidrik.ai.core.InputSchema
 import app.androidrik.ai.core.Tool
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.data.model.SessionPermissionMode
+import app.androidrik.rikkahub.data.model.SubagentExecutionMode
 import app.androidrik.rikkahub.data.model.SubagentPreset
 import app.androidrik.rikkahub.data.model.capabilityLabels
 
@@ -62,7 +63,7 @@ data class SubagentRunResult(
  * 「跑一个子代理预设并等它结束」的窄接口。
  *
  * **为什么要这层接口**：`SubagentRunner` 依赖 [ChatToolFactory]（它要用装配点装配工具），
- * 而工具又要由 [ChatToolFactory] 装配——直接互相注入就是构造环。工具只依赖这个两方法的
+ * 而工具又要由 [ChatToolFactory] 装配——直接互相注入就是构造环。工具只依赖这个窄
  * 接口，工厂侧拿到的是**延迟解析的 provider**（`() -> SubagentDispatcher?`），环就断在
  * 那一个 lambda 上。
  */
@@ -76,6 +77,9 @@ data class SubagentDispatchContext(
 )
 
 interface SubagentDispatcher {
+    /** Status only, never the unscoped run, transcript, error text or result. */
+    suspend fun backgroundRunStatus(runId: String, parentConversationId: String, scopeToken: String): String? = null
+
     suspend fun dispatchBackground(
         preset: SubagentPreset, goal: String, timeoutMillis: Long, parentConversationId: String,
         context: SubagentDispatchContext = SubagentDispatchContext(),
@@ -142,6 +146,7 @@ internal fun resolveSubagentEnvelope(
         setOf(
             SUBAGENT_DISPATCH_TOOL_NAME,
             SUBAGENT_LIST_TOOL_NAME,
+            SUBAGENT_STATUS_TOOL_NAME,
             "ask_user",
             app.androidrik.ai.core.DEFERRED_TOOL_SEARCH_TOOL_NAME,
         )
@@ -159,6 +164,7 @@ internal fun runToolCatalog(segments: List<ToolSegment>): List<String> =
         .filter {
             it != SUBAGENT_DISPATCH_TOOL_NAME &&
                 it != SUBAGENT_LIST_TOOL_NAME &&
+                it != SUBAGENT_STATUS_TOOL_NAME &&
                 it != "ask_user" &&
                 it != app.androidrik.ai.core.DEFERRED_TOOL_SEARCH_TOOL_NAME
         }
@@ -182,12 +188,21 @@ fun createSubagentTools(
     enableBackgroundSubagent: Boolean = false,
     dispatchContext: () -> SubagentDispatchContext = { SubagentDispatchContext() },
     autoResume: Boolean = false,
+    currentSubagentScope: (() -> String?)? = null,
 ): List<Tool> {
     if (presets.isEmpty()) return emptyList()
 
     val namesInOrder = presets.joinToString(", ") { it.name }
 
-    return listOf(
+    // Auto-resume alone is not permission to query the ledger. Preview/headless contexts have no live scope.
+    val statusTool = if (
+        enableBackgroundSubagent && !parentConversationId.isNullOrBlank() && currentSubagentScope != null &&
+        (autoResume || presets.any { it.executionMode == SubagentExecutionMode.BACKGROUND })
+    ) {
+        createSubagentStatusTool(dispatcher, parentConversationId, currentSubagentScope)
+    } else null
+
+    return listOfNotNull(
         Tool(
             name = SUBAGENT_DISPATCH_TOOL_NAME,
             description = """
@@ -254,7 +269,7 @@ fun createSubagentTools(
 
                 val context = dispatchContext().copy(workspaceTaskId = args.jsonObject["workspace_task_id"]?.jsonPrimitive?.content)
                 val result = if ((autoResume || (enableBackgroundSubagent &&
-                    preset.executionMode == app.androidrik.rikkahub.data.model.SubagentExecutionMode.BACKGROUND)) &&
+                    preset.executionMode == SubagentExecutionMode.BACKGROUND)) &&
                     parentConversationId != null
                 ) {
                     dispatcher.dispatchBackground(preset, goal, preset.timeoutSeconds * 1000L, parentConversationId, context)
@@ -299,6 +314,7 @@ fun createSubagentTools(
                 )
             },
         ),
+        statusTool,
     )
 }
 
@@ -328,7 +344,7 @@ internal fun formatSubagentList(
             buildJsonArray {
                 filtered.forEach { preset ->
                     val mode = if (autoResume || (enableBackgroundSubagent &&
-                            preset.executionMode == app.androidrik.rikkahub.data.model.SubagentExecutionMode.BACKGROUND)
+                            preset.executionMode == SubagentExecutionMode.BACKGROUND)
                     ) "background" else "blocking"
                     val allowedToolsMode = when {
                         preset.allowedTools == null -> "capability_switches"
@@ -375,7 +391,7 @@ internal fun subagentCatalogBlock(presets: List<SubagentPreset>, enableBackgroun
         appendLine("  <subagent>")
         appendLine("    <name>${preset.name}</name>")
         val mode = if (autoResume || (enableBackgroundSubagent && preset.executionMode ==
-            app.androidrik.rikkahub.data.model.SubagentExecutionMode.BACKGROUND)) "background" else "blocking"
+            SubagentExecutionMode.BACKGROUND)) "background" else "blocking"
         appendLine("    <execution_mode>$mode</execution_mode>")
         if (preset.description.isNotBlank()) {
             appendLine("    <description>${preset.description}</description>")

@@ -50,6 +50,17 @@ interface AgentRunDAO {
     @Query("SELECT * FROM agent_run WHERE id = :id")
     suspend fun getRun(id: String): AgentRunEntity?
 
+    /** B4: authorize and project in one read. A retained run alone does not prove the parent still exists. */
+    @Query("""
+        SELECT r.status FROM agent_run AS r
+        JOIN ConversationEntity AS parent ON parent.id = r.parent_conversation_id
+        WHERE r.id = :runId AND parent.id = :parentConversationId AND parent.conversation_kind = 'direct'
+          AND r.scope_token = :scopeToken AND r.entry_point = 'chat'
+          AND r.depth = 0 AND r.parent_run_id IS NULL
+          AND r.delivery_mode IN ('notice', 'resume', 'handoff') AND r.delivery_state != 'orphaned'
+    """)
+    suspend fun backgroundRunStatus(runId: String, parentConversationId: String, scopeToken: String): String?
+
     /** 账本列表：按创建时间倒序（新任务在上）。 */
     @Query("SELECT * FROM agent_run ORDER BY created_at DESC")
     fun observeRuns(): Flow<List<AgentRunEntity>>

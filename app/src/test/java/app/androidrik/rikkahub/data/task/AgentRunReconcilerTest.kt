@@ -87,6 +87,9 @@ class AgentRunReconcilerTest {
         override suspend fun retainScopeRuns(scope: String) = 0
         override fun observeRun(id: String): Flow<AgentRunEntity?> = emptyFlow()
         override suspend fun getRun(id: String): AgentRunEntity? = null
+        override suspend fun backgroundRunStatus(
+            runId: String, parentConversationId: String, scopeToken: String,
+        ): String? = error("reconciliation must not invoke the parent chat status tool")
         override fun observeRuns(): Flow<List<AgentRunEntity>> = emptyFlow()
         override fun observeRunsByScope(scopeToken: String): Flow<List<AgentRunEntity>> = emptyFlow()
         override fun observeRunsByConversation(conversationId: String): Flow<List<AgentRunEntity>> = emptyFlow()
