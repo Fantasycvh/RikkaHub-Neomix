@@ -79,7 +79,7 @@ fun TextAvatar(
         modifier = modifier
             .then(gate?.modifier ?: Modifier)
             .then(Modifier.size(32.dp))
-            .clip(shape = rememberAvatarShape(loading = loading, animated = gate?.active))
+            .then(rememberAvatarShape(loading = loading, animated = gate?.active).boxClip)
             .background(color),
         contentAlignment = Alignment.Center
     ) {
@@ -152,13 +152,14 @@ fun UIAvatar(
     }
 
     val gate = if (loading) rememberDecorativeAnimationGate() else null
-    val resolvedShape = shape ?: rememberAvatarShape(loading = loading, animated = gate?.active)
+    val outline = rememberAvatarShape(loading = loading, animated = gate?.active, fixedShape = shape)
     Box(modifier = modifier.then(gate?.modifier ?: Modifier).then(Modifier.size(32.dp))) {
         Surface(
-            shape = resolvedShape,
+            shape = outline.surfaceShape,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(frame.contentInset(frameParams)),
+                .padding(frame.contentInset(frameParams))
+                .then(outline.surfaceClip),
             onClick = {
                 onClick?.invoke()
                 if (onUpdate != null) showPickOption = true

@@ -46,9 +46,10 @@ private fun AIIcon(
             .build()
     }
     val gate = if (loading) rememberDecorativeAnimationGate() else null
+    val outline = rememberAvatarShape(loading = loading, animated = gate?.active)
     Surface(
-        modifier = modifier.then(gate?.modifier ?: Modifier).size(24.dp),
-        shape = rememberAvatarShape(loading = loading, animated = gate?.active),
+        modifier = modifier.then(gate?.modifier ?: Modifier).size(24.dp).then(outline.surfaceClip),
+        shape = outline.surfaceShape,
         color = color,
     ) {
         AsyncImage(

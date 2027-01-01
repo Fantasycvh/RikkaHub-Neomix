@@ -45,6 +45,8 @@ import app.androidrik.rikkahub.ui.components.ui.AppTextField as TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.DropShadowPainter
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -130,15 +133,17 @@ data class FloatingChatUiState(
 
 /** 收起时的小图标：应用 logo，生成中轮廓不停变形，结束后标出结果。 */
 @Composable
-fun ChatFloatingBubble(state: FloatingChatUiState, onClick: () -> Unit) {
+fun ChatFloatingBubble(state: FloatingChatUiState, visible: Boolean = true, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val logoLayers = rememberAppLogoLayers()
     val shapePosition = remember { Animatable(0f) }
     val spin = remember { Animatable(0f) }
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val morphing = state.generating && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    LaunchedEffect(morphing) {
-        if (!morphing) {
+    val active = visible && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    LaunchedEffect(active, state.generating) {
+        // 让屏仅改变窗口透明度，不会触发生命周期事件。不可见时连收尾弹簧也暂停。
+        if (!active) return@LaunchedEffect
+        if (!state.generating) {
             shapePosition.animateTo(ceil(shapePosition.value), MorphSpring)
             return@LaunchedEffect
         }
@@ -154,14 +159,20 @@ fun ChatFloatingBubble(state: FloatingChatUiState, onClick: () -> Unit) {
             morph.join()
         }
     }
-    val logoShape = logoMorphShape(shapePosition.value, extraRotation = spin.value)
+    // 仅缓存当前轮廓；阴影与裁剪各在绘制、图层阶段读取，不让动画帧使整个浮球重组。
+    val logoShape = remember {
+        derivedStateOf { logoMorphShape(shapePosition.value, extraRotation = spin.value) }
+    }
     // 不用 Surface，拖动交给外层浮窗；凹轮廓不能用 elevation 阴影以免阻塞 RenderThread。
     Box(modifier = Modifier.padding(6.dp)) {
         Box(
             modifier = Modifier
                 .size(52.dp)
                 .morphingDropShadow(logoShape, BubbleShadow)
-                .clip(logoShape)
+                .graphicsLayer {
+                    shape = logoShape.value
+                    clip = true
+                }
                 .clickable(onClick = onClick)
                 .drawAppLogo(logoLayers)
         )
@@ -184,8 +195,8 @@ private val BubbleShadow = Shadow(radius = 6.dp, offset = DpOffset(0.dp, 2.dp), 
  * 从不淘汰。变形时每帧一个新 Shape，缓存只增不减，生成十几分钟就把内存耗尽（上游 #2377 / b2b4eca6a）。
  * 直接构造的 [DropShadowPainter] 不经过缓存，画完位图就可以回收，画出来的阴影是一样的。
  */
-private fun Modifier.morphingDropShadow(shape: Shape, shadow: Shadow): Modifier = drawBehind {
-    with(DropShadowPainter(shape, shadow)) { draw(size) }
+private fun Modifier.morphingDropShadow(shape: State<Shape>, shadow: Shadow): Modifier = drawBehind {
+    with(DropShadowPainter(shape.value, shadow)) { draw(size) }
 }
 
 @Composable

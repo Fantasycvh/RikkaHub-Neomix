@@ -96,7 +96,7 @@ class ChatFloatingWindows(
     private var panel: OverlayWindow? = null
 
     /** Phone Use 截图/手势期间悬浮窗让位；render 重建窗口后要重新应用 */
-    private var yielding = false
+    private var yielding by mutableStateOf(false)
     private val sizePreferences = context.getSharedPreferences("floating_chat_window", Context.MODE_PRIVATE)
     private var preferredGeometry by mutableStateOf<WindowGeometry?>(null)
     private var preMaximize by mutableStateOf<WindowGeometry?>(null)
@@ -276,7 +276,9 @@ class ChatFloatingWindows(
         ),
         animation = OverlayAnimation.Scale,
     ) {
-        WindowContent { state -> ChatFloatingBubble(state = state, onClick = tracker::expand) }
+        WindowContent { state ->
+            ChatFloatingBubble(state = state, visible = !yielding, onClick = tracker::expand)
+        }
     }
 
     private fun createPanel(): OverlayWindow = OverlayWindow(

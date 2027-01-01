@@ -15,6 +15,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,10 +24,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -38,9 +37,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.androidrik.asr.ASRState
 import app.androidrik.rikkahub.ui.components.motion.rememberDecorativeAnimationGate
@@ -198,31 +202,32 @@ private fun AudioLevelDots(
         else -> listOf(0f, 0f, 0f)
     }
 
+    val bars = values.mapIndexed { index, amp ->
+        animateFloatAsState(
+            targetValue = amp.coerceIn(0f, 1f),
+            animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
+            label = "bar_$index",
+        )
+    }
+    // 固定波形占位；只在绘制阶段读取弹簧值，避免每一帧重新测量三根音量柱。
     val barWidth = 3.5.dp
-    val minHeight = 4.dp
+    val spacing = 2.5.dp
     val maxHeight = 16.dp
-
-    Row(
-        modifier = modifier.height(maxHeight),
-        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        values.forEachIndexed { index, amp ->
-            val animatedAmp by animateFloatAsState(
-                targetValue = amp.coerceIn(0f, 1f),
-                animationSpec = spring(
-                    dampingRatio = 0.6f,
-                    stiffness = 400f,
-                ),
-                label = "bar_$index"
-            )
-            val barHeight = minHeight + (maxHeight - minHeight) * animatedAmp
-            Box(
-                modifier = Modifier
-                    .width(barWidth)
-                    .height(barHeight)
-                    .clip(RoundedCornerShape(barWidth / 2))
-                    .background(color)
+    val width = with(LocalDensity.current) {
+        (barWidth.roundToPx() * 3 + spacing.roundToPx() * 2).toDp()
+    }
+    Canvas(modifier.size(width, maxHeight)) {
+        val w = barWidth.roundToPx().toFloat()
+        val step = w + spacing.roundToPx()
+        val corner = CornerRadius(w / 2f)
+        bars.forEachIndexed { index, amplitude ->
+            val height = (4.dp + 12.dp * amplitude.value).roundToPx().toFloat().coerceIn(0f, size.height)
+            val x = if (layoutDirection == LayoutDirection.Ltr) index * step else size.width - w - index * step
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(x, (size.height - height) / 2f),
+                size = Size(w, height),
+                cornerRadius = corner,
             )
         }
     }
