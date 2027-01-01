@@ -978,6 +978,7 @@ private fun MessagePartsBlock(
                                                             messageId = messageId,
                                                             bubbleStyle = appearance.assistantBubble,
                                                             tailAtEnd = !appearance.layout.userAlignEnd,
+                                                            onEditRequest = onReasoningEditRequest,
                                                         )
                                                     }
                                                 }

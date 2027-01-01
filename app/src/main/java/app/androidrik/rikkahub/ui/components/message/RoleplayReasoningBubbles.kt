@@ -3,6 +3,7 @@ package app.androidrik.rikkahub.ui.components.message
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -16,12 +17,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.ai.ui.isProviderSigned
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.regex.RegexMacroResolver
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
@@ -114,6 +117,7 @@ internal fun RoleplayInnerReasoningBubbles(
     messageId: Uuid,
     bubbleStyle: ChatBubble,
     tailAtEnd: Boolean,
+    onEditRequest: ((UIMessagePart.Reasoning) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val stepLoading = loading && reasoning.finishedAt == null
@@ -134,8 +138,11 @@ internal fun RoleplayInnerReasoningBubbles(
             promptPresets = promptPresets,
         )
     }
-    val paragraphs = remember(displayContent, stepLoading) {
+    val showEdit = reasoning.finishedAt != null && onEditRequest != null
+    val paragraphs = remember(displayContent, stepLoading, showEdit) {
         splitMarkdownParagraphs(displayContent, streaming = stepLoading).filter { it.isNotBlank() }
+            // 正则隐藏全部正文时仍保留原思考块的编辑入口。
+            .ifEmpty { if (showEdit) listOf("") else emptyList() }
     }
     if (paragraphs.isEmpty()) return
 
@@ -194,10 +201,20 @@ internal fun RoleplayInnerReasoningBubbles(
                             defaultContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             tailAtEnd = tailAtEnd,
                         ) {
-                            BetterText(
-                                text = paragraphs[paragraphIndex],
-                                style = innerTextStyle,
-                            )
+                            val text = paragraphs[paragraphIndex]
+                            if (showEdit && paragraphIndex == paragraphs.lastIndex) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (text.isNotEmpty()) {
+                                        BetterText(text, Modifier.weight(1f, fill = false), style = innerTextStyle)
+                                    }
+                                    ReasoningEditIcon(
+                                        onEditRequest = { onEditRequest(reasoning) },
+                                        editDisabled = reasoning.isProviderSigned(),
+                                    )
+                                }
+                            } else {
+                                BetterText(text = text, style = innerTextStyle)
+                            }
                         }
                     }
                 }

@@ -504,35 +504,38 @@ private fun RowOfExtra(
                 )
             }
         }
-        if (showEdit) {
-            val toaster = LocalToaster.current
-            val editDisabledHint = stringResource(R.string.chat_message_reasoning_edit_disabled_signed)
-            // #1929：编辑思考过程。只放表头不放消息 ⋮ 菜单——那里已有「编辑」指代
-            // 整条消息，两个"编辑"并排会歧义；流式生成中不显示（会被后续 chunk 覆盖）。
-            Icon(
-                imageVector = HugeIcons.Edit02,
-                contentDescription = stringResource(R.string.chat_message_reasoning_edit),
-                modifier = Modifier
-                    .padding(start = 6.dp)
-                    .size(14.dp)
-                    .onClick(
-                        onClick = {
-                            if (editDisabled) {
-                                // 签名块禁用编辑：只解释原因，不打开编辑器
-                                toaster.show(message = editDisabledHint, type = ToastType.Warning)
-                            } else {
-                                onEditRequest?.invoke()
-                            }
-                        }
-                    ),
-                tint = if (editDisabled) {
-                    MaterialTheme.colorScheme.outline
-                } else {
-                    MaterialTheme.colorScheme.secondary
-                }
-            )
+        if (showEdit && onEditRequest != null) {
+            ReasoningEditIcon(onEditRequest, editDisabled)
         }
     }
+}
+
+@Composable
+internal fun ReasoningEditIcon(onEditRequest: () -> Unit, editDisabled: Boolean) {
+    val toaster = LocalToaster.current
+    val editDisabledHint = stringResource(R.string.chat_message_reasoning_edit_disabled_signed)
+    Icon(
+        imageVector = HugeIcons.Edit02,
+        contentDescription = stringResource(R.string.chat_message_reasoning_edit),
+        modifier = Modifier
+            .padding(start = 6.dp)
+            .size(14.dp)
+            .onClick(
+                onClick = {
+                    if (editDisabled) {
+                        // 签名块禁用编辑：只解释原因，不打开编辑器
+                        toaster.show(message = editDisabledHint, type = ToastType.Warning)
+                    } else {
+                        onEditRequest()
+                    }
+                }
+            ),
+        tint = if (editDisabled) {
+            MaterialTheme.colorScheme.outline
+        } else {
+            MaterialTheme.colorScheme.secondary
+        }
+    )
 }
 
 @Composable

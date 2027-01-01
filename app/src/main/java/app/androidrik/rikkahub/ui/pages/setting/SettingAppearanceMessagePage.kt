@@ -46,6 +46,7 @@ import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.UsageDisplayMode
 import app.androidrik.rikkahub.data.files.FilesManager
+import app.androidrik.rikkahub.data.model.AssistantRoleplayMode
 import app.androidrik.rikkahub.data.model.ChatAppearance
 import app.androidrik.rikkahub.data.model.withChatAppearance
 import app.androidrik.rikkahub.ui.components.ai.useCropLauncher
@@ -290,7 +291,9 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    if (displaySetting.roleplayModeEnabled) {
+                    if (displaySetting.roleplayModeEnabled ||
+                        settings.assistants.any { it.roleplayMode == AssistantRoleplayMode.ENABLED }
+                    ) {
                         item(
                             headlineContent = {
                                 Text(stringResource(R.string.setting_display_page_roleplay_reasoning_bubbles_title))
