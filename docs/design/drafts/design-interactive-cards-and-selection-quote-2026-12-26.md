@@ -147,7 +147,7 @@ flowchart LR
 ### 4.1 架构对比：为何优于 `Yueby` PR #30 的剪贴板拦截方案
 
 - `Yueby` PR #30 因外部依赖或单消息容器设计，在 `SelectableContent` 中注入 `QuoteInterceptingClipboard` 并从拦截到的纯文本构造引用：**缺少源 `messageId`，无法点击引用卡片跳回原消息**，且存在协程解除武装与复制调用的时序耦合。
-- 本仓同时拥有自研 [SelectionContainer.kt](../../../bettertext-text/src/main/java/me/rerere/bettertext/text/SelectionContainer.kt#L88-L275) 与 [Selection.kt](../../../bettertext-text/src/main/java/me/rerere/bettertext/text/Selection.kt#L124-L180)，且 [ChatList.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatList.kt#L778) 采用列表级单一 [SharedSelectableContent](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/SelectableContent.kt#L39-L49) + `BetterSelectionGroup` 架构——`SelectionRegistry` 内部**天然持有当前选区的 `registry.selectedText()` 与所属 `registry.selection?.start?.text?.group`**。
+- 本仓同时拥有自研 [SelectionContainer.kt](https://github.com/Fantasycvh/bettertext/blob/deb43d3b5e7f1517d9c4732c0803654516046291/text/src/main/java/me/rerere/bettertext/text/SelectionContainer.kt) 与 [Selection.kt](https://github.com/Fantasycvh/bettertext/blob/deb43d3b5e7f1517d9c4732c0803654516046291/text/src/main/java/me/rerere/bettertext/text/Selection.kt)，且 [ChatList.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatList.kt#L778) 采用列表级单一 [SharedSelectableContent](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/SelectableContent.kt#L39-L49) + `BetterSelectionGroup` 架构——`SelectionRegistry` 内部**天然持有当前选区的 `registry.selectedText()` 与所属 `registry.selection?.start?.text?.group`**。
 
 因此本仓采取**零剪贴板拦截、原生支持组溯源**的方案：
 
@@ -159,7 +159,7 @@ flowchart LR
    - `quoteEnabled` 与 `quoteLabel` 随组合更新，在 `DisposableEffect.onDispose` 时主动 `hide()` 防止 `ActionMode` 泄漏；
    - 提供纯函数 `extractQuoteAndClearSelection(selectedText, clearSelection, onQuote)` 供 JVM 单测锁定归一化、空串过滤与选区清空顺序。
 
-2. **打通 `BetterSelectionContainer` 原生引用回调（[SelectionContainer.kt](../../../bettertext-text/src/main/java/me/rerere/bettertext/text/SelectionContainer.kt#L88-L275)）**：
+2. **打通 `BetterSelectionContainer` 原生引用回调（[SelectionContainer.kt](https://github.com/Fantasycvh/bettertext/blob/deb43d3b5e7f1517d9c4732c0803654516046291/text/src/main/java/me/rerere/bettertext/text/SelectionContainer.kt)）**：
    - 为 `BetterSelectionContainer`（含 `scoped = false` 与 `scoped = true` 重载）增加可选能力参数或扩展 `TextToolbar` 桥接：在 `SelectionContainerImpl` 内部新增 `quote()` 动作：
      ```kotlin
      fun quoteSelection() {

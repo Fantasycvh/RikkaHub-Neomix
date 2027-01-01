@@ -44,7 +44,7 @@ CODE_EXTS = (".kt", ".kts", ".java", ".py", ".ts", ".tsx", ".js", ".json",
 TOP_DIRS = (
     "app", "ai", "common", "document", "material3", "search", "speech", "web",
     "workspace", "terminal", "mediagen", "oauth", "gradle", "scripts",
-    "build-logic", "web-ui", "bettertext-text", "bettertext-markdown",
+    "build-logic", "web-ui",
     "plugin-api", "plugin-manager", "docs", "ui",
 )
 

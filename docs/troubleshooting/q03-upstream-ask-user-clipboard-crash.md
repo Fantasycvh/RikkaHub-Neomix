@@ -46,7 +46,7 @@ Compose 的 Android 文本选择管理器要从当前 `LocalClipboard` 取出原
 | `LocalClipboard` 注入 | 生产源码没有 `LocalClipboard provides`；仅设备测试使用隔离替身 | 应用运行时没有用非原生实现替换 `LocalClipboard` |
 | 划选引用工具栏 | [SelectableContent.kt](../../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/SelectableContent.kt#L110-L131) 使用 `LocalTextToolbar` 与引用工具栏，provider 内恢复原始 `LocalTextToolbar` 给子组件 | 改的是工具栏通道，不是 `LocalClipboard` |
 | 引用工具栏实现 | [QuoteTextToolbar.kt](../../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/QuoteTextToolbar.kt#L62-L93) 实现 `BetterSelectionTextToolbar`，拦截 ActionMode 菜单 | 不是 `androidx.compose.ui.platform.Clipboard` 的实现，不进入 `LocalClipboard` |
-| 复制与引用动作 | [SelectionContainer.kt](../../bettertext-text/src/main/java/me/rerere/bettertext/text/SelectionContainer.kt#L185-L213) 直接使用 `LocalClipboard.current`；复制写入系统剪贴板，引用读取选区文本后回调并清除选区 | 引用不依赖剪贴板，也未包装剪贴板 |
+| 复制与引用动作 | [SelectionContainer.kt](https://github.com/Fantasycvh/bettertext/blob/deb43d3b5e7f1517d9c4732c0803654516046291/text/src/main/java/me/rerere/bettertext/text/SelectionContainer.kt#L187-L215) 直接使用 `LocalClipboard.current`；复制写入系统剪贴板，引用读取选区文本后回调并清除选区 | 引用不依赖剪贴板，也未包装剪贴板 |
 | 询问栏单选、多选与自由回答 | [ChatMessageTools.kt](../../app/src/main/java/app/androidrik/rikkahub/ui/components/message/ChatMessageTools.kt#L660-L775) 的选项是 `FilterChip`，三个自定义回答框在 688、730、766 行使用 `OutlinedTextField` | 未给这些输入框注入自定义剪贴板 |
 | 输入框实际委托 | [AppSkinComponents.kt](../../app/src/main/java/app/androidrik/rikkahub/ui/components/ui/AppSkinComponents.kt#L176-L192) 的文本输入框直接委托 Material 3 `OutlinedTextField` | 没有隐藏的剪贴板替换 |
 
@@ -57,8 +57,10 @@ Compose 的 Android 文本选择管理器要从当前 `LocalClipboard` 取出原
 在基线 `223f90be8a` 上运行（关闭 Web 打包，仅验证 JVM 侧）：
 
 ```powershell
-./gradlew.bat :bettertext-text:testDebugUnitTest --tests "*SelectionQuoteActionTest" :app:testDebugUnitTest --tests "*QuoteTextToolbarTest" --tests "*ChatSelectionQuotePolicyTest" -x :web:buildWebUi --console=plain --offline
+./gradlew.bat :app:testDebugUnitTest --tests "*QuoteTextToolbarTest" --tests "*ChatSelectionQuotePolicyTest" -x :web:buildWebUi --console=plain --offline
 ```
+
+> **迁移注记（2027-01-01）**：上表与命令是基线 `223f90be8a` 的历史验证记录，当时 BetterText 尚内嵌为 `:bettertext-text`。现在源码已迁至独立 fork，`SelectionQuoteActionTest` 在 fork 克隆中运行 `./gradlew :text:testDebugUnitTest --tests "*SelectionQuoteActionTest"`；本仓只运行 `:app` 侧测试。
 
 | 测试套件 | 结果 | 覆盖内容 |
 | --- | --- | --- |

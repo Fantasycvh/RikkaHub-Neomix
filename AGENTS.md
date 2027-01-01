@@ -35,8 +35,7 @@ Built with Jetpack Compose, Kotlin, and follows Material Design 3 principles.
 - **ui**: Shared UI primitives (`app.androidrik.ui`), currently overlay window components (`OverlayWindow`, `DraggableOverlay`)
 - **document**: Document parsing module for handling PDF, DOCX, PPTX, and EPUB files
 - **material3**: Material color utility extensions used by the app UI
-- **bettertext-text**: Custom text layout/rendering engine (`me.rerere.bettertext.text`) used by chat bubbles and rich text.
-- **bettertext-markdown**: Markdown parsing, render-document and streaming block parser (`me.rerere.bettertext.markdown`).
+- **BetterText（独立 fork，非本仓模块）**：文本布局/渲染引擎 `me.rerere.bettertext.text` 与 Markdown 解析/渲染文档/流式块解析器 `me.rerere.bettertext.markdown`，用于聊天气泡与富文本。源码、测试和定制说明在 [Fantasycvh/bettertext](https://github.com/Fantasycvh/bettertext)；本仓只通过 `gradle/libs.versions.toml` 的 `com.github.Fantasycvh.bettertext` 坐标从 JitPack 消费（当前版本 `0.1.6-neomix.1`；JitPack 会去掉 tag 的前导 `v`），不再内嵌 `bettertext-text`/`bettertext-markdown` 模块。修改 BetterText 请先改 fork，推送并打新 tag，待 JitPack 构建成功后更新版本目录。本地临时验证可用 fork 的 `publishToMavenLocal`，但 `mavenLocal()` 不是其他开发者或 CI 的产物来源。
 - **search**: Search functionality SDK for multiple providers (Exa, Tavily, Zhipu, Bing, Brave, SearXNG, and others)
 - **speech**: Speech module for TTS and ASR implementations
 - **web**: Embedded web server module that provides Ktor server startup function and hosts static frontend build files (

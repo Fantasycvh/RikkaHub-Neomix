@@ -43,7 +43,7 @@ Kotlin/Compose 升级已在工作区完成，作为 SaltUI spike 的前置独立
 
 - [gradle/libs.versions.toml:5-18](../../../gradle/libs.versions.toml#L5)
 - [app/build.gradle.kts:196-204](../../../app/build.gradle.kts#L196)
-- [bettertext-text/build.gradle.kts:6-9](../../../bettertext-text/build.gradle.kts#L6)
+- [bettertext-text/build.gradle.kts:6-9](https://github.com/Fantasycvh/bettertext/blob/deb43d3b5e7f1517d9c4732c0803654516046291/text/build.gradle.kts#L6)
 
 `dependencyInsight` 已确认 AndroidX Compose runtime 为 `1.12.1`，CMP runtime/foundation/UI 为 `1.12.2`；二者来自不同坐标体系，不能把“CMP 1.12.2”误写成“AndroidX runtime 1.12.2”。
 

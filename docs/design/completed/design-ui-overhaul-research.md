@@ -34,7 +34,7 @@
 
 - AGP `9.4.0`、Kotlin `2.4.20`、Compose BOM `2026.09.00`、Compose Multiplatform `1.12.2`、Material3 `1.5.0-rc01`（[gradle/libs.versions.toml:2-18](../../../gradle/libs.versions.toml#L2)）
 - app compileSdk 37（minor API 2）、minSdk 26、Java/JVM target 17（[app/build.gradle.kts:17-33](../../../app/build.gradle.kts#L17)、[app/build.gradle.kts:111-113](../../../app/build.gradle.kts#L111)、[app/build.gradle.kts:164-167](../../../app/build.gradle.kts#L164)）
-- haze `2.0.1`，含 `haze-blur` / `haze-glass` 双引擎；app 与 `bettertext-text` 共用 catalog 中的 Compose BOM `2026.09.00`，CMP runtime/foundation/UI 统一约束为 `1.12.2`（[gradle/libs.versions.toml:54](../../../gradle/libs.versions.toml#L54)、[app/build.gradle.kts:196-204](../../../app/build.gradle.kts#L196)、[bettertext-text/build.gradle.kts:6-9](../../../bettertext-text/build.gradle.kts#L6)）
+- haze `2.0.1`，含 `haze-blur` / `haze-glass` 双引擎；app 与 `bettertext-text` 共用 catalog 中的 Compose BOM `2026.09.00`，CMP runtime/foundation/UI 统一约束为 `1.12.2`（[gradle/libs.versions.toml:54](../../../gradle/libs.versions.toml#L54)、[app/build.gradle.kts:196-204](../../../app/build.gradle.kts#L196)、[bettertext-text/build.gradle.kts:6-9](https://github.com/Fantasycvh/bettertext/blob/deb43d3b5e7f1517d9c4732c0803654516046291/text/build.gradle.kts#L6)）
 - material3-adaptive（Nav3 版）`1.3.0-rc01`、Navigation3 `1.2.0` 已在依赖；Coil 3.5、Lucide/HugeIcons 图标
 
 ### 1.2 已有能力（改造时不可重复建设）

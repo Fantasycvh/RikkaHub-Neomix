@@ -142,7 +142,7 @@
 | 项目 | 当前值 | SaltUI 3.0.0 门槛 / 目标 | 结果 |
 |------|--------|------------------------|------|
 | Kotlin | `2.4.20`（[libs.versions.toml:5](../../../gradle/libs.versions.toml#L5)） | 至少 `2.4.20` | 已对齐；Compose compiler 插件随 Kotlin 版本，KSP/Room、序列化插件与语言/API 兼容性属于本次升级的回归面 |
-| Compose | 共享 BOM `2026.09.00`；CMP `1.12.2`（[libs.versions.toml:16-17](../../../gradle/libs.versions.toml#L16)、[app/build.gradle.kts:196-204](../../../app/build.gradle.kts#L196)、[bettertext-text/build.gradle.kts:6-9](../../../bettertext-text/build.gradle.kts#L6)） | 文档标注 CMP `1.12.2` | BOM 已收敛，CMP runtime/foundation/UI 已约束；AndroidX Compose runtime 解析为 `1.12.1`，与 CMP `1.12.2` 属不同坐标体系 |
+| Compose | 共享 BOM `2026.09.00`；CMP `1.12.2`（[libs.versions.toml:16-17](../../../gradle/libs.versions.toml#L16)、[app/build.gradle.kts:196-204](../../../app/build.gradle.kts#L196)、[bettertext-text/build.gradle.kts:6-9](https://github.com/Fantasycvh/bettertext/blob/deb43d3b5e7f1517d9c4732c0803654516046291/text/build.gradle.kts#L6)） | 文档标注 CMP `1.12.2` | BOM 已收敛，CMP runtime/foundation/UI 已约束；AndroidX Compose runtime 解析为 `1.12.1`，与 CMP `1.12.2` 属不同坐标体系 |
 | AGP | `9.4.0`（[libs.versions.toml:2](../../../gradle/libs.versions.toml#L2)） | `9.1.1` | 当前已更高，无需为此降级或升级 |
 | compileSdk / minSdk | 37 / 26（[app/build.gradle.kts:17-33](../../../app/build.gradle.kts#L17)） | 37 / 23（navigation 24） | 已满足，无需改动 |
 | JDK / Java target | CI 已用 JDK 21（[release.yml:40](../../../.github/workflows/release.yml#L40)）；app Java/JVM target 17（[app/build.gradle.kts:111-113](../../../app/build.gradle.kts#L111)） | 文档要求构建 JDK 21 | 构建 JDK 与编译 target 分开判断；target 保持 17 |

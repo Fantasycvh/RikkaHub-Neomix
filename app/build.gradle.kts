@@ -420,14 +420,6 @@ kotlin {
     }
 }
 
-// Keep BetterText v0.1.5 APIs while extending brush drawing and Markdown render projections.
-configurations.configureEach {
-    resolutionStrategy.dependencySubstitution {
-        substitute(module("com.github.re-ovo.bettertext:text")).using(project(":bettertext-text"))
-        substitute(module("com.github.re-ovo.bettertext:markdown")).using(project(":bettertext-markdown"))
-    }
-}
-
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

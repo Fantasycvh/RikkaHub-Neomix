@@ -80,7 +80,7 @@
 
 ### 8C · 轻量原生数据组件与 `::: metrics` 增强
 
-1. **容器注册与纯文本/HTML 解析兼容**（[MarkdownContainers.kt](../../../bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownContainers.kt)、[StructuredBlocks.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/StructuredBlocks.kt)）：
+1. **容器注册与纯文本/HTML 解析兼容**（[MarkdownContainers.kt](https://github.com/Fantasycvh/bettertext/blob/deb43d3b5e7f1517d9c4732c0803654516046291/markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownContainers.kt)、[StructuredBlocks.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/StructuredBlocks.kt)）：
    - `BLOCK_CONTAINERS` 扩展增加 `"progress"`、`"ranking"`、`"sparkline"`；保持未闭合容器、多气泡模式不拆断与超限自动降级回普通表格的既有契约。
    - **沿用“紧凑小表格”统一语法底座**：所有新数据组件均以容器内单个标准 Markdown 表格作为唯一数据源，模型无需记忆复杂的专用 YAML/JSON DSL，即使在其他客户端降级仍可读为干净表格。
 2. **四类轻量原生组件规范**（[MetricCards.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/MetricCards.kt)、`app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/DataVizContainers.kt`（新））：

@@ -23,7 +23,7 @@
 | 根 [`CONTRIBUTING.md`](../CONTRIBUTING.md) | PR 接受标准、Discussions 反馈规则、本地测试命令 |
 | 根 [`AGENTS.md`](../AGENTS.md) | AI 代理与贡献者的架构、模块与反回归硬约束 |
 
-子项目文档：`ai/README.md`、`bettertext-text/README.md`、`bettertext-markdown/README.md`、`terminal/README.md`、`app/baselineprofile/README.md`（各 README 说明各自模块职责与构建/测试方式）。`web-ui/` 的开发说明在 `web-ui/CLAUDE.md`（`web-ui/AGENTS.md` 为指向它的符号链接），前端入口 README 见 `web-ui/README.md`。
+子项目文档：`ai/README.md`、`terminal/README.md`、`app/baselineprofile/README.md`（各 README 说明各自模块职责与构建/测试方式）。BetterText 的 `text`/`markdown`/`latex`/`highlight` 已迁出为独立 fork [Fantasycvh/bettertext](https://github.com/Fantasycvh/bettertext)，定制说明见其 [Neomix 定制文档](https://github.com/Fantasycvh/bettertext/blob/main/docs/neomix-customizations.md)；本仓不再保留内嵌模块源码。`web-ui/` 的开发说明在 `web-ui/CLAUDE.md`（`web-ui/AGENTS.md` 为指向它的符号链接），前端入口 README 见 `web-ui/README.md`。
 
 ## 三、`design/` —— 设计文档生命周期
 

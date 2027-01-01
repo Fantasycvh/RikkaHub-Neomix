@@ -2,7 +2,7 @@
 agp = "9.4.0"
 asm = "9.9"
 dom4j = "2.2.0"
-bettertext = "v0.1.6"
+bettertext = "0.1.6-neomix.1"
 kotlin = "2.4.20"
 coreKtx = "1.19.0"
 webkit = "1.17.0"
@@ -90,11 +90,11 @@ androidx-media3-common = { module = "androidx.media3:media3-common", version.ref
 androidx-media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
 androidx-media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
 dom4j = { module = "org.dom4j:dom4j", version.ref = "dom4j" }
-bettertext-bom = { module = "com.github.re-ovo.bettertext:bom", version.ref = "bettertext" }
-bettertext-text = { module = "com.github.re-ovo.bettertext:text" }
-bettertext-latex = { module = "com.github.re-ovo.bettertext:latex" }
-bettertext-markdown = { module = "com.github.re-ovo.bettertext:markdown" }
-bettertext-highlight = { module = "com.github.re-ovo.bettertext:highlight" }
+bettertext-bom = { module = "com.github.Fantasycvh.bettertext:bom", version.ref = "bettertext" }
+bettertext-text = { module = "com.github.Fantasycvh.bettertext:text" }
+bettertext-latex = { module = "com.github.Fantasycvh.bettertext:latex" }
+bettertext-markdown = { module = "com.github.Fantasycvh.bettertext:markdown" }
+bettertext-highlight = { module = "com.github.Fantasycvh.bettertext:highlight" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 # 仅测试用：document 模块的解析器走 org.xmlpull（Android 自带，JVM 测试需要实现）
 kxml2 = { module = "net.sf.kxml:kxml2", version.ref = "kxml2" }
