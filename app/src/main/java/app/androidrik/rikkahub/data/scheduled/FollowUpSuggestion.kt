@@ -1,12 +1,15 @@
 package app.androidrik.rikkahub.data.scheduled
 
 import app.androidrik.ai.core.MessageRole
+import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.isContentFilterTruncation
 import app.androidrik.ai.ui.isExternalNotice
 import app.androidrik.ai.ui.isOutputLimitTruncation
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.MemoryMode
+import app.androidrik.rikkahub.data.repository.MemoryChatSource
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZonedDateTime
@@ -21,9 +24,29 @@ internal fun Conversation.suggestFollowUp(
     assistant: Assistant,
     now: ZonedDateTime = ZonedDateTime.now(),
 ): FollowUpSuggestion? {
-    if (!assistant.suggestFollowUps || assistant.pureRequest || !canDraftFollowUp(assistant)) return null
-    val path = currentMessages
-    val reply = path.lastOrNull() ?: return null
+    if (!assistant.canSuggestFollowUps() || hidden || !canDraftFollowUp(assistant)) return null
+    val reply = currentMessages.lastOrNull() ?: return null
+    val message = suggestionTurn(reply.id) ?: return null
+    val text = message.followUpText()
+    if (text.length !in 4..240 || refusal.containsMatchIn(text) || !commitment.containsMatchIn(text)) return null
+    val date = proposedDate(text, message.createdAt.date.toJavaLocalDate()) ?: return null
+    val at = date.atTime(18, 0).atZone(now.zone)
+    if (!at.isAfter(now)) return null
+    val draft = followUpDraft(assistant, message, now) ?: return null
+    val completed = MemoryChatSource.capture(this, reply.id) ?: return null
+    return FollowUpSuggestion(reply.id, draft.copy(runAt = at.toInstant().toEpochMilli(), suggestedBy = completed))
+}
+
+internal fun Assistant.canSuggestFollowUps(): Boolean =
+    enabled && enableMemory && memoryMode == MemoryMode.ENTRIES && suggestFollowUps && !pureRequest
+
+/** The same turn may now have more messages after it, but never accept a different reply or branch. */
+internal fun Conversation.suggestionTurn(replyId: Uuid): UIMessage? {
+    val messages = currentMessages
+    val index = messages.indexOfFirst { it.id == replyId }
+    if (index < 0) return null
+    val path = messages.subList(0, index + 1)
+    val reply = path.last()
     if (reply.role != MessageRole.ASSISTANT || reply.followUpText().isBlank() || reply.finishIncomplete ||
         reply.isExternalNotice || isContentFilterTruncation(reply.finishReason) ||
         isOutputLimitTruncation(reply.finishReason) || reply.finishedAt == null
@@ -34,14 +57,7 @@ internal fun Conversation.suggestFollowUp(
                 message.annotations.any { it is UIMessageAnnotation.ScheduledTrigger }
         }
     ) return null
-    val message = path[userIndex]
-    val text = message.followUpText()
-    if (text.length !in 4..240 || refusal.containsMatchIn(text) || !commitment.containsMatchIn(text)) return null
-    val date = proposedDate(text, message.createdAt.date.toJavaLocalDate()) ?: return null
-    val at = date.atTime(18, 0).atZone(now.zone)
-    if (!at.isAfter(now)) return null
-    val draft = followUpDraft(assistant, message, now) ?: return null
-    return FollowUpSuggestion(reply.id, draft.copy(runAt = at.toInstant().toEpochMilli()))
+    return path[userIndex]
 }
 
 private val refusal = Regex(

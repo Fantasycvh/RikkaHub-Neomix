@@ -44,6 +44,7 @@ import app.androidrik.tts.provider.TTSManager
 import org.koin.dsl.module
 
 val appModule = module {
+    single { app.androidrik.rikkahub.data.scheduled.FollowUpInbox(get(), get(), get(), get(), get()) }
     single {
         app.androidrik.rikkahub.data.scheduled.ChatFollowUpScheduler(
             get(), get(), get(), get(), get(), get(), get(), get(), get(),

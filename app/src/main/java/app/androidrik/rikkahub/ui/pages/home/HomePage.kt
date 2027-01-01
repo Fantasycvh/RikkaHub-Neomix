@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.compose.collectAsLazyPagingItems
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
+import app.androidrik.rikkahub.ui.pages.setting.scheduled.ProactiveCenterBell
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.model.ChromeStyle
 import app.androidrik.rikkahub.data.model.Conversation
@@ -150,6 +151,7 @@ fun HomePage(vm: HomeVM = koinViewModel()) {
                     title = stringResource(tab.labelRes),
                     actions = {
                         when (tab) {
+                            HomeTab.Conversations -> ProactiveCenterBell()
                             HomeTab.Assistants -> IconButton(onClick = { navController.navigate(Screen.Assistant) }) {
                                 Icon(
                                     imageVector = HugeIcons.Settings03,

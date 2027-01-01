@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
+import app.androidrik.rikkahub.ui.pages.setting.scheduled.ProactiveCenterBell
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.Avatar
 import app.androidrik.rikkahub.data.model.ChromeStyle
@@ -290,7 +291,7 @@ private fun DrawerActionBarSlot(
 }
 
 @Composable
-internal fun DrawerActions(navController: Navigator) {
+internal fun DrawerActions(navController: Navigator, unreadRecords: Int = 0) {
     // 聊天历史与 AI 翻译等宽并排，搜索聊天按钮独立放在最右侧，释放垂直空间给会话列表。
     Row(
         modifier = Modifier
@@ -318,6 +319,7 @@ internal fun DrawerActions(navController: Navigator) {
                 .weight(1f)
                 .fillMaxHeight(),
         )
+        ProactiveCenterBell(navController, unreadRecords)
         DrawerIconEntry(
             icon = HugeIcons.Search01,
             description = stringResource(R.string.chat_page_search_chats),

@@ -95,6 +95,7 @@ import app.androidrik.rikkahub.ui.pages.setting.SettingThemePage
 import app.androidrik.rikkahub.ui.pages.setting.SettingWebPage
 import app.androidrik.rikkahub.ui.pages.setting.scheduled.ScheduledTaskCreatePage
 import app.androidrik.rikkahub.ui.pages.setting.scheduled.ScheduledTaskDetailPage
+import app.androidrik.rikkahub.ui.pages.setting.scheduled.ProactiveCenterPage
 import app.androidrik.rikkahub.ui.pages.setting.scheduled.ScheduledTaskRunsPage
 import app.androidrik.rikkahub.ui.pages.setting.scheduled.ScheduledTasksPage
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingGlobalSearchPage
@@ -404,6 +405,8 @@ internal fun appEntryProvider(
                     entry<Screen.SettingSpeech> {
     SettingMediaPage(initialTab = 2)
                     }
+
+                    entry<Screen.ProactiveCenter> { ProactiveCenterPage() }
 
                     entry<Screen.SettingScheduledTasks> {
     ScheduledTasksPage()

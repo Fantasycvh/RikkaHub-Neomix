@@ -19,14 +19,19 @@ internal data class ChatFollowUpDraft(
     val runAt: Long,
     val startHour: Int = 9,
     val endHour: Int = 21,
+    // Only suggestions bind a completed reply. Manual long-press drafts do not require opt-in.
+    val suggestedBy: MemoryChatSource? = null,
 ) {
     fun stillValid(conversation: Conversation, assistant: Assistant): Boolean =
         conversation.canDraftFollowUp(assistant) && assistant.memoryId() == storeId &&
-            MemoryChatSource.capture(conversation, source.messageId) == source
+            MemoryChatSource.capture(conversation, source.messageId) == source &&
+            (suggestedBy == null || (assistant.canSuggestFollowUps() && !conversation.hidden &&
+                MemoryChatSource.capture(conversation, suggestedBy.messageId) == suggestedBy &&
+                conversation.suggestionTurn(suggestedBy.messageId)?.id == source.messageId))
 }
 
 internal fun Conversation.canDraftFollowUp(assistant: Assistant): Boolean =
-    groupChat == null && !memoryDisabled && assistantId == assistant.id &&
+    groupChat == null && !hidden && !memoryDisabled && assistant.enabled && assistantId == assistant.id &&
         assistant.enableMemory && assistant.memoryMode == MemoryMode.ENTRIES
 
 internal fun UIMessage.followUpText(): String {

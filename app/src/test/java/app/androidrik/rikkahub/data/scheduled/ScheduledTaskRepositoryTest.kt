@@ -260,6 +260,13 @@ class ScheduledTaskRepositoryTest {
                     .take(limit)
             }
 
+        override fun flowFollowUpRuns(limit: Int): Flow<List<ScheduledTaskRunEntity>> =
+            flow.map {
+                runs.values.filter { it.taskId.startsWith("memory-follow-up:") && it.status == "OK" && it.finishedAt != null }
+                    .sortedWith(compareByDescending<ScheduledTaskRunEntity> { it.startedAt }.thenByDescending { it.id })
+                    .take(limit)
+            }
+
         override fun flowRecentRuns(limit: Int): Flow<List<ScheduledTaskRunEntity>> =
             flow.map {
                 runs.values.sortedByDescending { it.startedAt }.take(limit)

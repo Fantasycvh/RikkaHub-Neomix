@@ -13,7 +13,8 @@ import app.androidrik.ai.ui.UIMessage
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.scheduled.ChatFollowUpDraft
-import app.androidrik.rikkahub.data.scheduled.ChatFollowUpScheduler
+import app.androidrik.rikkahub.data.scheduled.FollowUpInbox
+import app.androidrik.rikkahub.data.scheduled.FollowUpSuggestion
 import app.androidrik.rikkahub.data.scheduled.canDraftFollowUp
 import app.androidrik.rikkahub.data.scheduled.followUpDraft
 import app.androidrik.rikkahub.ui.context.LocalToaster
@@ -52,9 +53,11 @@ internal fun ChatFollowUpSheet(
     draft: ChatFollowUpDraft,
     global: Boolean,
     onDismiss: () -> Unit,
+    suggestion: FollowUpSuggestion? = null,
+    fromCenter: Boolean = false,
     onSaved: () -> Unit,
 ) {
-    val scheduler = koinInject<ChatFollowUpScheduler>()
+    val inbox = koinInject<FollowUpInbox>()
     val topic = rememberTextFieldState(draft.topic)
     var at by remember { mutableLongStateOf(draft.runAt) }
     var start by remember { mutableIntStateOf(draft.startHour) }
@@ -71,7 +74,7 @@ internal fun ChatFollowUpSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("跟进草稿", style = MaterialTheme.typography.titleLarge)
-            Text("来源：所选消息 · 仅在当前会话跟进一次")
+            Text(if (fromCenter) "来源：对话建议 · 仅在原私聊跟进一次" else "来源：所选消息 · 仅在当前会话跟进一次")
             Text(if (global) "确认后将保存为全局记忆待办，使用全局库的其他助手也可读取。"
                 else "确认后将保存为此助手的记忆待办。")
             OutlinedTextField(
@@ -90,7 +93,7 @@ internal fun ChatFollowUpSheet(
                             runAt = at, startHour = start, endHour = end)
                         scope.launch {
                             try {
-                                scheduler.confirm(confirmed)
+                                inbox.confirm(confirmed, suggestion, fromCenter)
                                 onSaved()
                             } catch (e: CancellationException) {
                                 throw e

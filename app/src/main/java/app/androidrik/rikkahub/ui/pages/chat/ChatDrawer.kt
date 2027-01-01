@@ -96,6 +96,7 @@ import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.hugeicons.stroke.TransactionHistory
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
+import app.androidrik.rikkahub.ui.pages.setting.scheduled.rememberCenterState
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.datastore.getCurrentChatModel
@@ -379,7 +380,7 @@ fun ChatDrawerContent(
                 onOpenSwitcher = { showAssistantSwitcherSheet = true },
             )
 
-            DrawerActions(navController = navController)
+            DrawerActions(navController, unreadRecords = rememberCenterState()?.getOrNull()?.unread?.size ?: 0)
             DrawerPanelSwitcher(
                 selected = when {
                     showFilesPanel && boundWorkspaceId != null -> DrawerPanel.FILES

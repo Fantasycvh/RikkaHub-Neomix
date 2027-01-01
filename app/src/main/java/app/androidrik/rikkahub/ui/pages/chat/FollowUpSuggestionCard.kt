@@ -27,9 +27,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.Conversation
-import app.androidrik.rikkahub.data.scheduled.ChatFollowUpScheduler
+import app.androidrik.rikkahub.data.repository.MemoryRepository
+import app.androidrik.rikkahub.data.scheduled.FollowUpInbox
 import app.androidrik.rikkahub.data.scheduled.FollowUpSuggestion
 import app.androidrik.rikkahub.data.scheduled.canDraftFollowUp
+import app.androidrik.rikkahub.data.scheduled.canSuggestFollowUps
 import app.androidrik.rikkahub.data.scheduled.suggestFollowUp
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Sparkles
@@ -45,6 +47,7 @@ import kotlin.uuid.Uuid
 internal class SuggestionHost(
     val suggestion: FollowUpSuggestion,
     val global: Boolean,
+    val fromCenter: Boolean = false,
     val dismiss: () -> Unit,
 )
 
@@ -58,7 +61,10 @@ internal fun followUpSuggestionHost(
     generating: Boolean,
     preview: Boolean,
 ): SuggestionHost? {
-    if (!assistant.suggestFollowUps || !conversation.canDraftFollowUp(assistant) || assistant.pureRequest) return null
+    if (preview || conversation.hidden || !assistant.canSuggestFollowUps() ||
+        !conversation.canDraftFollowUp(assistant)
+    ) return null
+    val inbox = koinInject<FollowUpInbox>()
     var observed by remember(conversation.id, assistant.id) { mutableStateOf(false) }
     var candidate by remember(conversation.id, assistant.id) { mutableStateOf<FollowUpSuggestion?>(null) }
     LaunchedEffect(generating, conversation.id, assistant.id) {
@@ -67,11 +73,13 @@ internal fun followUpSuggestionHost(
             candidate = null
         } else if (observed) {
             observed = false
-            candidate = conversation.suggestFollowUp(assistant)?.takeIf { findPendingInteractionSummary(conversation).first == 0 }
+            candidate = conversation.suggestFollowUp(assistant)?.takeIf {
+                findPendingInteractionSummary(conversation).first == 0 && inbox.offer(it)
+            }
         }
     }
     val current = candidate ?: return null
-    if (generating || preview) return null
+    if (generating) return null
     val valid = remember(conversation, current, assistant) {
         conversation.currentMessages.lastOrNull()?.id == current.replyId &&
             current.draft.stillValid(conversation, assistant)
@@ -88,16 +96,26 @@ internal fun FollowUpSuggestionCard(replyId: Uuid) {
 }
 
 @Composable
+internal fun PendingFollowUpCard(suggestion: FollowUpSuggestion) {
+    val global = suggestion.draft.storeId == MemoryRepository.GLOBAL_MEMORY_ID
+    key(suggestion) { SuggestionBubble(SuggestionHost(suggestion, global, fromCenter = true) {}) }
+}
+
+@Composable
 private fun SuggestionBubble(host: SuggestionHost) {
     val draft = host.suggestion.draft
     val scope = rememberCoroutineScope()
-    val scheduler = koinInject<ChatFollowUpScheduler>()
+    val inbox = koinInject<FollowUpInbox>()
     var editing by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var accepted by remember { mutableStateOf(false) }
     var ignored by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(true) }
+    val indexed by remember(host.suggestion) { inbox.contains(host.suggestion) }.collectAsState(initial = true)
+    LaunchedEffect(indexed, saving, accepted, ignored) {
+        if (!indexed && !saving && !accepted && !ignored) host.dismiss()
+    }
     val shape = RoundedCornerShape(11.dp)
     val accent = if (accepted) Color(0xff238454) else MaterialTheme.colorScheme.primary
     val shadow = accent.copy(alpha = .14f)
@@ -141,7 +159,8 @@ private fun SuggestionBubble(host: SuggestionHost) {
             if (!accepted) {
                 Text(draft.topic, style = MaterialTheme.typography.bodyMedium)
                 Text("要不要到时聊聊进展？", style = MaterialTheme.typography.bodyMedium)
-                Text("$stamp · 当前会话 · 来源：刚才的对话", style = MaterialTheme.typography.bodySmall)
+                val origin = if (host.fromCenter) "原私聊 · 来源：对话建议" else "当前会话 · 来源：刚才的对话"
+                Text("$stamp · $origin", style = MaterialTheme.typography.bodySmall)
                 Text(if (host.global) "确认后保存到全局待办，使用全局库的其他助手也可读取。"
                     else "确认后保存为此助手的待办，只跟进一次。", style = MaterialTheme.typography.bodySmall)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -150,7 +169,7 @@ private fun SuggestionBubble(host: SuggestionHost) {
                         saving = true
                         scope.launch {
                             try {
-                                scheduler.confirm(draft)
+                                inbox.confirm(draft, host.suggestion, host.fromCenter)
                                 accepted = true
                             } catch (e: CancellationException) {
                                 throw e
@@ -162,12 +181,18 @@ private fun SuggestionBubble(host: SuggestionHost) {
                         }
                     }) { Text("安排跟进") }
                     TextButton(enabled = !saving && !ignored, onClick = { editing = true }) { Text("调整") }
-                    TextButton(enabled = !saving && !ignored, onClick = { ignored = true }) { Text("忽略") }
+                    TextButton(enabled = !saving && !ignored, onClick = {
+                        ignored = true
+                        inbox.ignore(host.suggestion)
+                    }) { Text("忽略") }
                 }
             }
         }
     }
-    if (editing) ChatFollowUpSheet(draft, host.global, onDismiss = { editing = false }) {
+    if (editing) ChatFollowUpSheet(
+        draft, host.global, onDismiss = { editing = false },
+        suggestion = host.suggestion, fromCenter = host.fromCenter,
+    ) {
         editing = false
         accepted = true
     }

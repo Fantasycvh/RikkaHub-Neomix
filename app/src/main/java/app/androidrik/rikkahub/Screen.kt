@@ -206,6 +206,9 @@ sealed interface Screen : NavKey {
     @Serializable
     data object SettingScheduledTasks : Screen
 
+    @Serializable
+    data object ProactiveCenter : Screen
+
     /** 记忆与整理（Round A 唯一新增全局路由）：全局记忆预算/提取/做梦模型/提示词/触发方式。 */
     @Serializable
     data object SettingMemory : Screen

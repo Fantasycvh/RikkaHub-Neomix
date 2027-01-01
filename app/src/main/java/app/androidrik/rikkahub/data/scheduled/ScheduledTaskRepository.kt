@@ -23,6 +23,9 @@ class ScheduledTaskRepository(
     private val dao: ScheduledTaskDAO,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    fun flowFollowUpRuns(limit: Int = 100): Flow<List<ScheduledTaskRunEntity>> =
+        dao.flowFollowUpRuns(limit.coerceIn(1, 100))
+
     fun flowAll(): Flow<List<ScheduledTaskEntity>> = dao.flowAll()
 
     suspend fun allTasks(): List<ScheduledTaskEntity> = dao.all()

@@ -19,6 +19,13 @@ import kotlinx.coroutines.flow.Flow
  */
 @Dao
 interface ScheduledTaskDAO {
+    @Query("""
+        SELECT * FROM scheduled_task_runs
+        WHERE task_id GLOB 'memory-follow-up:*' AND status = 'OK' AND finished_at IS NOT NULL
+        ORDER BY started_at DESC, id DESC LIMIT :limit
+    """)
+    fun flowFollowUpRuns(limit: Int): Flow<List<ScheduledTaskRunEntity>>
+
     @Query("SELECT * FROM scheduled_tasks ORDER BY created_at ASC")
     fun flowAll(): Flow<List<ScheduledTaskEntity>>
 
