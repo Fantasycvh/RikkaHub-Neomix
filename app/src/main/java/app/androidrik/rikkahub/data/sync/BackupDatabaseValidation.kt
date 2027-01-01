@@ -72,6 +72,23 @@ internal fun stripSandboxSessionsFromSnapshot(snapshot: File) {
     }
 }
 
+internal enum class BackupSnapshotFormat { ZIP, INCREMENTAL }
+
+/** Only for staged copies. Validate after closing the writer, before hashing or capturing objects. */
+internal fun prepareBackupDatabaseSnapshot(
+    snapshot: File,
+    format: BackupSnapshotFormat,
+    recoverCopy: (SQLiteDatabase) -> Unit = {},
+) {
+    SQLiteDatabase.openDatabase(snapshot.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+        recoverCopy(db)
+        db.stripSandboxSessionsFromSnapshot()
+        // Logical capture excludes this table by name; ZIP publishes the physical database.
+        if (format == BackupSnapshotFormat.ZIP) db.stripWorldBookTimingStateFromSnapshot()
+    }
+    validateBackupDatabase(snapshot)
+}
+
 internal fun SQLiteDatabase.stripWorldBookTimingStateFromSnapshot() {
     if (!hasWorldBookTimingStateTable()) return
 

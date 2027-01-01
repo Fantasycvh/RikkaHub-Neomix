@@ -1,7 +1,6 @@
 package app.androidrik.rikkahub.data.sync
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.withoutSiwcChatGPTCredentials
@@ -216,7 +215,7 @@ internal class BackupArchiveWriter(
                     File(dbFile.path + suffix).takeIf { it.exists() }?.copyTo(File(snapshot.path + suffix), overwrite = true)
                 }
             }
-            SQLiteDatabase.openDatabase(snapshot.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            prepareBackupDatabaseSnapshot(snapshot, BackupSnapshotFormat.ZIP) { db ->
                 if (!vacuumed) {
                     db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
                         check(cursor.moveToFirst() && cursor.getInt(0) == 0) { "Backup snapshot WAL recovery failed" }
@@ -228,10 +227,7 @@ internal class BackupArchiveWriter(
                         check(db.version in 1..AppDatabase.SCHEMA_VERSION) { "Unsupported recovery database version" }
                     }
                 }
-                db.stripSandboxSessionsFromSnapshot()
-                db.stripWorldBookTimingStateFromSnapshot()
             }
-            validateBackupDatabase(snapshot)
             if (vacuumDatabase == null) {
                 check(LegacyBackupConverter.classify(snapshot) != LegacyDatabaseFamily.UNKNOWN) {
                     "Unknown recovery database format"
