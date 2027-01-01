@@ -1372,12 +1372,12 @@
   <string name="setting_display_page_show_assistant_bubble_title">顯示助理訊息氣泡</string>
   <string name="setting_display_page_split_assistant_bubble_title">按段落拆分助理氣泡</string>
   <string name="setting_display_page_split_assistant_bubble_desc">助理回覆按空行拆成多個氣泡顯示，程式碼塊和公式塊內的空行不拆；只影響顯示，訊息本身仍是一條。</string>
-  <string name="setting_display_page_roleplay_mode_title">角色扮演模式（全域預設）</string>
-  <string name="setting_display_page_roleplay_mode_desc">適合角色扮演遊戲的沉浸模式：去掉背景泛白遮罩按原圖顯示，上下用圖片主色補齊，頂部頂欄和底部輸入框改用不透明背景，回覆按空行拆成多氣泡。各助手可單獨覆寫。</string>
+  <string name="setting_display_page_roleplay_mode_title">沉浸模式（全域預設）</string>
+  <string name="setting_display_page_roleplay_mode_desc">沉浸模式：去掉背景泛白遮罩按原圖顯示，上下用圖片主色補齊，頂部頂欄和底部輸入框改用不透明背景，回覆按空行拆成多氣泡。各助手可單獨覆寫。</string>
   <string name="setting_display_page_roleplay_reasoning_bubbles_title">內心獨白多泡</string>
-  <string name="setting_display_page_roleplay_reasoning_bubbles_desc">角色扮演模式下，將思維鏈拆成多個內心獨白氣泡（更深氣泡底色、更小更淡的字號），與按段拆分的正文氣泡僅靠顏色和字號深淺區分。</string>
+  <string name="setting_display_page_roleplay_reasoning_bubbles_desc">沉浸模式下，將思維鏈拆成多個內心獨白氣泡（更深氣泡底色、更小更淡的字號），與按段拆分的正文氣泡僅靠顏色和字號深淺區分。</string>
   <string name="roleplay_inner_bubbles_expand_more">展開其餘 %1$d 條想法</string>
-  <string name="assistant_page_roleplay_mode_title">角色扮演模式</string>
+  <string name="assistant_page_roleplay_mode_title">沉浸模式</string>
   <string name="assistant_page_roleplay_mode_desc">開啟後目前助手使用沉浸舞台：背景原圖無泛白遮罩、上下主色補齊，頂欄與輸入框使用不透明實色背景，思維鏈內心泡與正文按段拆成多泡。選擇跟隨全域時採用全域預設開關。</string>
   <string name="setting_display_page_show_datetime_in_message_desc">在每則訊息下方顯示日期與時間</string>
   <string name="setting_display_page_show_datetime_in_message_title">在訊息中顯示日期和時間</string>

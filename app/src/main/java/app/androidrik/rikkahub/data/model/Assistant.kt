@@ -194,7 +194,7 @@ data class Assistant(
     val background: String? = null, // 聊天页背景图地址(本地文件 URI 或网络 URL), 为 null 时无背景
     val backgroundOpacity: Float = 1.0f, // 背景图不透明度(0~1)
     val useGradientBackground: Boolean = false, // 开启后聊天页使用动态渐变背景
-    /** 角色扮演沉浸模式三档覆写：跟随全局 / 强制开启 / 强制关闭。默认跟随全局。 */
+    /** 沉浸模式三档覆写：跟随全局 / 强制开启 / 强制关闭。默认跟随全局。 */
     val roleplayMode: AssistantRoleplayMode = AssistantRoleplayMode.FOLLOW_GLOBAL,
     val modeInjectionIds: Set<Uuid> = emptySet(),      // 关联的模式注入 ID
     /**
@@ -298,7 +298,7 @@ enum class AssistantVisualGuidanceMode {
     DISABLED,
 }
 
-/** 助手级「角色扮演模式」三档覆写（跟随全局 / 强开 / 强关）。 */
+/** 助手级「沉浸模式」三档覆写（跟随全局 / 强开 / 强关）。 */
 @Serializable
 enum class AssistantRoleplayMode {
     FOLLOW_GLOBAL,
@@ -306,7 +306,7 @@ enum class AssistantRoleplayMode {
     DISABLED,
 }
 
-/** 角色扮演模式唯一合成规则：助手显式档位优先于全局默认开关。 */
+/** 沉浸模式唯一合成规则：助手显式档位优先于全局默认开关。 */
 fun resolveRoleplayModeEnabled(globalEnabled: Boolean, mode: AssistantRoleplayMode?): Boolean = when (mode) {
     null, AssistantRoleplayMode.FOLLOW_GLOBAL -> globalEnabled
     AssistantRoleplayMode.ENABLED -> true

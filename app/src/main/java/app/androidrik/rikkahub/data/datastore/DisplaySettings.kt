@@ -353,13 +353,13 @@ data class DisplaySetting(
      */
     val splitAssistantBubbleByParagraph: Boolean = false,
     /**
-     * 角色扮演模式全局默认开关。开启后：聊天背景图去掉泛白遮罩按原图显示、上下以图片边缘主色补齐，
+     * 沉浸模式全局默认开关。开启后：聊天背景图去掉泛白遮罩按原图显示、上下以图片边缘主色补齐，
      * 顶栏与底部输入框改用不透明实色背景；助手可通过 `Assistant.roleplayMode` 三档覆写。
      */
     val roleplayModeEnabled: Boolean = false,
     /**
-     * 角色扮演叙事层子开关：开启时把思维链拆成「内心独白多泡」（更深底色 + 更小更淡字号），
-     * 与正文按空行拆出的正文气泡仅靠颜色/字号深浅区分。仅在角色扮演舞台生效时起作用。
+     * 沉浸模式叙事层子开关：开启时把思维链拆成「内心独白多泡」（更深底色 + 更小更淡字号），
+     * 与正文按空行拆出的正文气泡仅靠颜色/字号深浅区分。仅在沉浸舞台生效时起作用。
      */
     val roleplayReasoningBubbles: Boolean = true,
     val bubbleOpacity: Float = 1.0f,
@@ -623,7 +623,7 @@ data class GlobalProxySetting(
 }
 
 /**
- * 角色扮演沉浸舞台的 UI 专用显示投影（仅内存使用，绝不写回全局 SettingsStore）：
+ * 沉浸舞台的 UI 专用显示投影（仅内存使用，绝不写回全局 SettingsStore）：
  * - 舞台层：关闭毛玻璃与顶栏模糊，使输入框和顶栏胶囊回落到不透明实色背景；
  * - 叙事层：关闭整轮折叠与段落拆泡开关限制，强制助手气泡可见且实色（无遮罩立绘上保持可读），
  *   用户气泡同步实色不透明。withChatAppearance 在内存副本上解绑预设遮蔽，保证 toChatAppearance 生效。

@@ -954,7 +954,7 @@ private fun MessagePartsBlock(
                     // key 让折叠/展开后的槽位不串位（步骤级状态按位置错配）
                     key(block.steps.first().stableKey()) {
                         if (innerBubbles) {
-                            // 角色扮演叙事层：Reasoning 拆成内心独白多泡；工具/ServerTool/Narration
+                            // 沉浸模式叙事层：Reasoning 拆成内心独白多泡；工具/ServerTool/Narration
                             // 按连续区间交给 MINIMAL 思维链渲染（审批/问答入口绝不吞掉）。
                             val runs = remember(block.steps) { roleplayStepRuns(block.steps) }
                             Column(

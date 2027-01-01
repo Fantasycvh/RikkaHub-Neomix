@@ -167,7 +167,7 @@ internal fun TopBar(
     showDrawerButton: Boolean = !bigScreen,
     onOpenWorkspaceFiles: (() -> Unit)? = null,
     onOpenRuntimeConsole: (() -> Unit)? = null,
-    /** 角色扮演沉浸舞台：顶栏强制走胶囊形态（按钮各自实色胶囊底，背景原图铺满到状态栏）。 */
+    /** 沉浸舞台：顶栏强制走胶囊形态（按钮各自实色胶囊底，背景原图铺满到状态栏）。 */
     roleplayStage: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()

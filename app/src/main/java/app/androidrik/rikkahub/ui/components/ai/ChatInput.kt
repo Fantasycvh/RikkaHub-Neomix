@@ -123,7 +123,7 @@ fun ChatInput(
     permissionModeDeviated: Boolean = false,
     groupChat: Boolean = false,
     hubRingBindings: ChatHubRingBindings? = null,
-    /** 角色扮演沉浸舞台：输入框强制使用不透明实色背景，忽略毛玻璃与输入框背景图。 */
+    /** 沉浸舞台：输入框强制使用不透明实色背景，忽略毛玻璃与输入框背景图。 */
     forceSolidBackground: Boolean = false,
     onCancelClick: () -> Unit,
     onSendClick: () -> Unit,

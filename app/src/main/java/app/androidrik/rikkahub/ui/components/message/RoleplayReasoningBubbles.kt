@@ -41,7 +41,7 @@ import me.rerere.bettertext.text.BetterText
 import kotlin.uuid.Uuid
 
 /**
- * 角色扮演「内心独白多泡」开关（由 ChatPage 按角色扮演舞台 + 子开关注入）。
+ * 沉浸模式「内心独白多泡」开关（由 ChatPage 按沉浸舞台 + 子开关注入）。
  * 默认 false：导出图片、设置预览、悬浮窗等其它调用方保持原有思维链样式完全不变。
  */
 val LocalRoleplayInnerBubbles = staticCompositionLocalOf { false }

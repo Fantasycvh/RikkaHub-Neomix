@@ -754,7 +754,7 @@ private fun ChatPageContent(
             },
         )
     }
-    // 角色扮演舞台投影：仅作用于本聊天页的 UI 设置副本，绝不写回全局 SettingsStore。
+    // 沉浸舞台投影：仅作用于本聊天页的 UI 设置副本，绝不写回全局 SettingsStore。
     val roleplayStageEnabled = remember(setting.displaySetting.roleplayModeEnabled, effectiveAssistant.roleplayMode) {
         resolveRoleplayModeEnabled(setting.displaySetting.roleplayModeEnabled, effectiveAssistant.roleplayMode)
     }
