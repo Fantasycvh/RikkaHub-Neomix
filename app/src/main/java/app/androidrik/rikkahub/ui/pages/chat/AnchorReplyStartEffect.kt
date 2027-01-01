@@ -148,6 +148,25 @@ internal fun Modifier.anchorTailMinHeight(minHeight: IntState): Modifier = layou
     layout(placeable.width, height) { placeable.place(0, 0) }
 }
 
+private enum class ApprovalFollowDecision { WAIT, ABANDON, FOLLOW }
+
+/** A pending layout is retryable. A different reply or a stale visible row ends this attempt. */
+private fun ChatRenderIndex.approvalFollowDecision(
+    node: Uuid,
+    replyId: Uuid,
+    layout: LazyListLayoutInfo,
+): ApprovalFollowDecision {
+    val tail = rows.lastOrNull()
+    if (tail == null || layout.totalItemsCount != totalCount || layout.visibleItemsInfo.isEmpty()) {
+        return ApprovalFollowDecision.WAIT
+    }
+    if (tail.nodeId != node || tail.messageId != replyId) return ApprovalFollowDecision.ABANDON
+    val visible = layout.visibleItemsInfo.any { item ->
+        item.index in nodeRanges.getValue(node) && keyToIndex[item.key] == item.index
+    }
+    return if (visible) ApprovalFollowDecision.FOLLOW else ApprovalFollowDecision.ABANDON
+}
+
 /** A dock jump suspends following until the same reply resumes. Reading another part of a long
  * reply is also user navigation, so a visible reply alone never grants permission to scroll. */
 @Composable
@@ -166,27 +185,16 @@ internal fun ResumeApprovalFollowEffect(
     val busy by rememberUpdatedState(blocked)
     val follow by rememberUpdatedState(onFollow)
     LaunchedEffect(state, controller, node, generationKey, replyId, continuing) {
-        val resume = snapshotFlow {
+        val decision = snapshotFlow {
             when {
-                controller.approvalNode != node || !continuing -> false
-                controller.request != null || busy() || state.isScrollInProgress -> null
-                else -> {
-                    val index = latestIndex()
-                    val info = state.layoutInfo
-                    val tail = index.rows.lastOrNull()
-                    when {
-                        tail == null || info.totalItemsCount != index.totalCount || info.visibleItemsInfo.isEmpty() -> null
-                        tail.nodeId != node || tail.messageId != replyId -> false
-                        else -> info.visibleItemsInfo.any { item ->
-                            item.index in index.nodeRanges.getValue(node) && index.keyToIndex[item.key] == item.index
-                        }
-                    }
-                }
+                controller.approvalNode != node || !continuing -> ApprovalFollowDecision.ABANDON
+                controller.request != null || busy() || state.isScrollInProgress -> ApprovalFollowDecision.WAIT
+                else -> latestIndex().approvalFollowDecision(node, replyId, state.layoutInfo)
             }
-        }.first { it != null }
+        }.first { it != ApprovalFollowDecision.WAIT }
         if (controller.approvalNode != node) return@LaunchedEffect
         controller.abandonApprovalFollow()
-        if (resume == true) {
+        if (decision == ApprovalFollowDecision.FOLLOW) {
             follow()
             state.requestScrollToItem(latestIndex().lastIndex)
         }
