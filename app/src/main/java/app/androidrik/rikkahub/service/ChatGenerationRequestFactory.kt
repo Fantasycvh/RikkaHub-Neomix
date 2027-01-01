@@ -43,6 +43,7 @@ import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.SessionPermissionMode
 import app.androidrik.rikkahub.data.model.groupChat
+import app.androidrik.rikkahub.data.repository.MemoryChatSource
 import app.androidrik.rikkahub.data.model.mergeGenerationMessages
 import app.androidrik.rikkahub.data.model.resolveEffectiveSessionConfig
 import app.androidrik.rikkahub.data.model.resolveGroupMember
@@ -100,6 +101,7 @@ internal data class ToolAssemblyRequest(
     val permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
     /** 本轮可见历史里的附件（未按压缩检查点裁剪）：read_document 只能读到这些附件 */
     val documents: List<app.androidrik.ai.ui.UIMessagePart.Document> = emptyList(),
+    val chatSource: MemoryChatSource? = null,
 )
 
 internal class PreparedChatGeneration(
@@ -381,10 +383,14 @@ internal class ChatGenerationRequestFactory(
             },
         )
         val loadedMemoriesAt = elapsedRealtimeMs()
+        val requestWindow = if (options.messageRange == null) conversation.requestWindowMessages() else promptMessages
         val assembledTools = tools.assembleTools(
             ToolAssemblyRequest(
                 sharedMemory = sharedMemory,
-                imageMessages = if (options.messageRange == null) conversation.requestWindowMessages() else promptMessages,
+                imageMessages = requestWindow,
+                chatSource = if (assistant.enableMemory && !assistant.pureRequest && groupContext == null &&
+                    !base.scheduled && assistant.memoryMode == MemoryMode.ENTRIES && assistant.id == conversation.assistantId
+                ) MemoryChatSource.forTurn(liveConversation, requestWindow) else null,
                 settings = settings,
                 assistant = assistant,
                 model = model,

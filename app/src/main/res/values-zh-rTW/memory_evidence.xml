@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="memory_evidence_source">觸發對話 · 對話 %1$s · 訊息 %2$s · 版本 %3$s</string>
+  <string name="memory_evidence_locate">定位原訊息</string>
+  <string name="memory_evidence_changed">訊息已修改，無法核對原版本。</string>
+  <string name="memory_evidence_branch">原訊息在其他分支中，未切換目前選擇。</string>
+  <string name="memory_evidence_unavailable">原對話或訊息已無法使用。</string>
+</resources>

@@ -12,7 +12,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.repository.MemoryHistoryRecord
+import app.androidrik.rikkahub.ui.navigation.navigateToChatPage
+import app.androidrik.rikkahub.data.repository.ConversationRepository
+import app.androidrik.rikkahub.data.repository.MemoryChatSource
+import app.androidrik.rikkahub.data.repository.SourceStatus
+import app.androidrik.rikkahub.ui.context.LocalNavController
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.koin.compose.koinInject
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -36,7 +45,9 @@ internal fun MemoryEvidenceSheet(storeId: String, memory: AssistantMemory, onDis
             Text(memory.description.ifBlank { memory.content }, style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.memory_evidence_scope, storeId, memory.id, memory.revision))
             Text(stringResource(R.string.memory_evidence_shared_note), style = MaterialTheme.typography.bodySmall)
-            Text(stringResource(R.string.memory_evidence_origin_unknown))
+            if (history?.none { it.chatSource != null } == true) {
+                Text(stringResource(R.string.memory_evidence_origin_unknown))
+            }
             Text(
                 stringResource(
                     R.string.memory_evidence_reads,
@@ -71,6 +82,7 @@ internal fun MemoryEvidenceSheet(storeId: String, memory: AssistantMemory, onDis
                             style = MaterialTheme.typography.labelMedium,
                         )
                         Text(record.snapshot.content)
+                        record.chatSource?.let { ChatSourceLink(it, onDismiss) }
                         Text(
                             stringResource(
                                 R.string.memory_evidence_reason,
@@ -83,4 +95,54 @@ internal fun MemoryEvidenceSheet(storeId: String, memory: AssistantMemory, onDis
             }
         }
     }
+}
+
+@Composable
+private fun ChatSourceLink(source: MemoryChatSource, onDismiss: () -> Unit) {
+    val repository = koinInject<ConversationRepository>()
+    val nav = LocalNavController.current
+    val scope = rememberCoroutineScope()
+    var checking by remember(source) { mutableStateOf(false) }
+    var result by remember(source) { mutableStateOf<SourceStatus?>(null) }
+    Text(
+        stringResource(
+            R.string.memory_evidence_source,
+            source.conversationId.toString().take(8),
+            source.messageId.toString().take(8),
+            source.version.take(10),
+        ),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    TextButton(
+        modifier = Modifier.testTag("memory_source_${source.messageId}"),
+        enabled = !checking,
+        onClick = {
+            checking = true
+            scope.launch {
+                try {
+                    result = withContext(Dispatchers.IO) {
+                        val chat = repository.getConversationForAssistant(source.conversationId, source.assistantId)
+                        source.resolve(chat)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    result = SourceStatus.UNAVAILABLE
+                } finally {
+                    checking = false
+                }
+                if (result == SourceStatus.ACTIVE) {
+                    onDismiss()
+                    navigateToChatPage(nav, chatId = source.conversationId, nodeId = source.nodeId)
+                }
+            }
+        },
+    ) { Text(stringResource(R.string.memory_evidence_locate)) }
+    val warning = when (result) {
+        SourceStatus.CHANGED -> R.string.memory_evidence_changed
+        SourceStatus.OTHER_BRANCH -> R.string.memory_evidence_branch
+        SourceStatus.UNAVAILABLE -> R.string.memory_evidence_unavailable
+        else -> null
+    }
+    if (warning != null) Text(stringResource(warning), style = MaterialTheme.typography.bodySmall)
 }

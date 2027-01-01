@@ -48,6 +48,7 @@ import app.androidrik.rikkahub.data.model.MemoryReadSource
 import app.androidrik.rikkahub.data.model.MemoryTaskStatus
 import app.androidrik.rikkahub.data.model.SessionPermissionMode
 import app.androidrik.rikkahub.data.repository.ConversationRepository
+import app.androidrik.rikkahub.data.repository.MemoryChatSource
 import app.androidrik.rikkahub.data.repository.MemoryRepository
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.data.plugin.PluginToolProvider
@@ -218,8 +219,10 @@ class ChatToolFactory(
         skillMessages: List<app.androidrik.ai.ui.UIMessage> = imageMessages,
         documents: List<app.androidrik.ai.ui.UIMessagePart.Document> = emptyList(),
         currentSubagentScope: (() -> String?)? = null,
+        chatSource: MemoryChatSource? = null,
     ): List<Tool> = createToolSegments(
         sharedMemory = sharedMemory,
+        chatSource = chatSource,
         settings = settings,
         assistant = assistant,
         model = model,
@@ -295,6 +298,7 @@ class ChatToolFactory(
         skillMessages: List<app.androidrik.ai.ui.UIMessage> = imageMessages,
         documents: List<app.androidrik.ai.ui.UIMessagePart.Document> = emptyList(),
         currentSubagentScope: (() -> String?)? = null,
+        chatSource: MemoryChatSource? = null,
     ): List<ToolSegment> {
         if (assistant.pureRequest) {
             return applyPermissionModeToSegments(pureToolSegments(settings, assistant, model), permissionMode)
@@ -340,35 +344,40 @@ class ChatToolFactory(
                     json = json,
                     onCreation = { content, importance, description ->
                         memoryRepository.addMemory(memoryAssistantId, content, importance, description,
-                            actor = "CHAT", reason = "memory_tool create")
+                            chatSource = chatSource, actor = "CHAT", reason = "memory_tool create")
                     },
                     onUpdate = { _, _, _, _ -> error("Versioned update callback is required") },
                     onDelete = { error("Versioned delete callback is required") },
                     versionedOnUpdate = { id, content, importance, description, revision ->
                         memoryRepository.updateContentInStore(memoryAssistantId, id, content, importance, description,
-                            expectedRevision = revision, actor = "CHAT", reason = "memory_tool edit")
+                            expectedRevision = revision, chatSource = chatSource,
+                            actor = "CHAT", reason = "memory_tool edit")
                     },
                     typedOnCreation = { content, importance, description, kind, dueAt, aliases ->
                         memoryRepository.addMemory(memoryAssistantId, content, importance, description,
-                            actor = "CHAT", reason = "memory_tool create", kind = kind, dueAt = dueAt,
-                            aliases = aliases)
+                            chatSource = chatSource, actor = "CHAT", reason = "memory_tool create",
+                            kind = kind, dueAt = dueAt, aliases = aliases)
                     },
                     typedVersionedOnUpdate = { id, content, importance, description, revision, kind, dueAt, aliases ->
                         memoryRepository.updateContentInStore(memoryAssistantId, id, content, importance, description,
-                            expectedRevision = revision, actor = "CHAT", reason = "memory_tool edit",
+                            expectedRevision = revision, chatSource = chatSource,
+                            actor = "CHAT", reason = "memory_tool edit",
                             kind = kind, dueAt = dueAt, aliases = aliases)
                     },
                     versionedOnComplete = { id, revision ->
                         memoryRepository.setTaskStatusInStore(memoryAssistantId, id, MemoryTaskStatus.DONE,
-                            expectedRevision = revision, actor = "CHAT", reason = "memory_tool complete")
+                            expectedRevision = revision, chatSource = chatSource,
+                            actor = "CHAT", reason = "memory_tool complete")
                     },
                     versionedOnDrop = { id, revision ->
                         memoryRepository.setTaskStatusInStore(memoryAssistantId, id, MemoryTaskStatus.DROPPED,
-                            expectedRevision = revision, actor = "CHAT", reason = "memory_tool drop")
+                            expectedRevision = revision, chatSource = chatSource,
+                            actor = "CHAT", reason = "memory_tool drop")
                     },
                     versionedOnDelete = { id, revision ->
                         check(memoryRepository.deleteMemoryInStore(memoryAssistantId, id,
-                            expectedRevision = revision, actor = "CHAT", reason = "memory_tool delete")) {
+                            expectedRevision = revision, chatSource = chatSource,
+                            actor = "CHAT", reason = "memory_tool delete")) {
                             "Memory record $id not found in store"
                         }
                     },

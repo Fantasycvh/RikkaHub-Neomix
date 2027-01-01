@@ -22,7 +22,11 @@ import kotlin.random.Random
 
 class MemoryRevisionConflictException(message: String) : IllegalStateException(message)
 
-data class MemoryHistoryRecord(val event: MemoryHistoryEntity, val snapshot: MemoryEntity)
+data class MemoryHistoryRecord(val event: MemoryHistoryEntity, val snapshot: MemoryEntity) {
+    val chatSource: MemoryChatSource? by lazy {
+        Json.chatSourceOrNull(event.snapshot)?.takeIf { it.matchesStore(event.assistantId) }
+    }
+}
 data class MemoryTrashRecord(val tombstone: MemoryTrashEntity, val snapshot: MemoryEntity)
 
 /** Every business write, its history, and any quota tombstones share the same Room transaction. */
@@ -193,12 +197,13 @@ class MemoryRepository(
         allowKindChange: Boolean = true,
         allowOpenTaskKindChange: Boolean = true,
         aliases: List<String>? = null,
+        chatSource: MemoryChatSource? = null,
     ): AssistantMemory = transactions.run {
         val old = requireNotNull(findEntityInStore(storeId, id)) { "Memory record $id not found in store" }
         checkRevision(old, expectedRevision, actor)
         updateEntityContent(
             old, content, importance, description, now, actor, reason, kind, dueAt,
-            allowKindChange, allowOpenTaskKindChange, aliases,
+            allowKindChange, allowOpenTaskKindChange, aliases, chatSource,
         )
     }
 
@@ -215,6 +220,7 @@ class MemoryRepository(
         allowKindChange: Boolean,
         allowOpenTaskKindChange: Boolean,
         aliases: List<String>? = null,
+        chatSource: MemoryChatSource? = null,
     ): AssistantMemory {
         val oldKind = MemoryKind.fromStorage(old.kind)
         val nextKind = kind ?: oldKind
@@ -241,7 +247,7 @@ class MemoryRepository(
             nextKind.storage, nextStatus, nextDue,
             aliases?.let(::encodeAliases),
         ))
-        recordHistory(old, "UPDATE", actor, reason, now)
+        recordHistory(old, "UPDATE", actor, reason, now, chatSource)
         return requireNotNull(memoryDAO.getMemoryById(old.id)).toModel()
     }
 
@@ -344,6 +350,7 @@ class MemoryRepository(
         kind: MemoryKind = MemoryKind.TOPIC,
         dueAt: Long = 0L,
         aliases: List<String> = emptyList(),
+        chatSource: MemoryChatSource? = null,
     ): AssistantMemory = transactions.run {
         require(dueAt >= 0L) { "Invalid due date" }
         val normalized = content.trim()
@@ -356,7 +363,7 @@ class MemoryRepository(
                 requireCas(memoryDAO.backfillDescription(
                     old.id, assistantId, normalizeDescription(description), old.revision,
                 ))
-                recordHistory(old, "BACKFILL", actor, reason, now)
+                recordHistory(old, "BACKFILL", actor, reason, now, chatSource)
                 return@run requireNotNull(memoryDAO.getMemoryById(old.id)).toModel()
             }
             return@run old.toModel()
@@ -374,7 +381,7 @@ class MemoryRepository(
             displayOrder = nextDisplayOrder(assistantId),
         )
         val insertedId = memoryDAO.insertMemory(newMemory).toInt()
-        recordHistory(newMemory.copy(id = insertedId), "CREATE", actor, reason, now)
+        recordHistory(newMemory.copy(id = insertedId), "CREATE", actor, reason, now, chatSource)
         enforceMaxCount(assistantId, now, actor, reason)
         checkNotNull(memoryDAO.getMemoryById(insertedId)) {
             "Memory capacity exceeded: new record would be evicted"
@@ -393,9 +400,13 @@ class MemoryRepository(
         kind: MemoryKind = MemoryKind.TOPIC,
         dueAt: Long = 0L,
         aliases: List<String> = emptyList(),
+        chatSource: MemoryChatSource? = null,
     ): AssistantMemory = transactions.run {
         require(kind != MemoryKind.TASK || !isAnchor) { "Task memories cannot be anchors" }
-        val created = addMemory(storeId, content, importance, description, now, actor = "USER", reason = reason, kind = kind, dueAt = dueAt, aliases = aliases)
+        val created = addMemory(
+            storeId, content, importance, description, now, actor = "USER", reason = reason,
+            kind = kind, dueAt = dueAt, aliases = aliases, chatSource = chatSource,
+        )
         if (isAnchor && !created.isAnchor) {
             setAnchor(created.id, true, expectedRevision = created.revision, actor = "USER", reason = reason)
         }
@@ -405,9 +416,10 @@ class MemoryRepository(
     suspend fun setTaskStatusInStore(
         storeId: String, id: String, status: MemoryTaskStatus, expectedRevision: Long,
         actor: String = "USER", reason: String = "", now: Long = System.currentTimeMillis(),
+        chatSource: MemoryChatSource? = null,
     ): AssistantMemory = transactions.run {
         val old = requireNotNull(findEntityInStore(storeId, id)) { "Memory record $id not found in store" }
-        setEntityTaskStatus(old, status, expectedRevision, actor, reason, now)
+        setEntityTaskStatus(old, status, expectedRevision, actor, reason, now, chatSource)
     }
 
     suspend fun setTaskStatus(
@@ -421,13 +433,14 @@ class MemoryRepository(
     private suspend fun setEntityTaskStatus(
         old: MemoryEntity, status: MemoryTaskStatus, expectedRevision: Long,
         actor: String, reason: String, now: Long,
+        chatSource: MemoryChatSource? = null,
     ): AssistantMemory {
         checkRevision(old, expectedRevision, actor)
         require(MemoryKind.fromStorage(old.kind) == MemoryKind.TASK) { "not a task" }
         if (MemoryTaskStatus.fromStorage(old.taskStatus) == status) return old.toModel()
         ensureRevisionAvailable(old.revision)
         requireCas(memoryDAO.updateTaskStatus(old.id, old.assistantId, status.storage, old.revision))
-        recordHistory(old, "TASK_STATUS", actor, reason, now)
+        recordHistory(old, "TASK_STATUS", actor, reason, now, chatSource)
         return requireNotNull(memoryDAO.getMemoryById(old.id)).toModel()
     }
 
@@ -540,14 +553,18 @@ class MemoryRepository(
         expectedRevision: Long? = null,
         actor: String = "USER",
         reason: String = "",
+        chatSource: MemoryChatSource? = null,
     ): Boolean = transactions.run {
         val old = findEntityInStore(storeId, id) ?: return@run false
         checkRevision(old, expectedRevision, actor)
-        moveToTrash(old, System.currentTimeMillis(), "DELETE", actor, reason)
+        moveToTrash(old, System.currentTimeMillis(), "DELETE", actor, reason, chatSource)
         true
     }
 
-    private suspend fun moveToTrash(old: MemoryEntity, now: Long, operation: String, actor: String, reason: String) {
+    private suspend fun moveToTrash(
+        old: MemoryEntity, now: Long, operation: String, actor: String, reason: String,
+        chatSource: MemoryChatSource? = null,
+    ) {
         ensureRevisionAvailable(old.revision)
         // Insert uses ABORT, not REPLACE: conflicting tombstones must never be silently overwritten.
         trashDAO.insert(MemoryTrashEntity(
@@ -556,7 +573,7 @@ class MemoryRepository(
             actor = actor, reason = reason, deletedAt = now,
         ))
         requireCas(memoryDAO.deleteMemoryInStore(old.id, old.assistantId, old.revision))
-        recordHistory(old, operation, actor, reason, now)
+        recordHistory(old, operation, actor, reason, now, chatSource)
     }
 
     suspend fun listHistory(storeId: String, id: String): List<MemoryHistoryRecord> = transactions.run {
@@ -637,10 +654,13 @@ class MemoryRepository(
         restored.toModel()
     }
 
-    private suspend fun recordHistory(old: MemoryEntity, operation: String, actor: String, reason: String, now: Long) {
+    private suspend fun recordHistory(
+        old: MemoryEntity, operation: String, actor: String, reason: String, now: Long,
+        chatSource: MemoryChatSource? = null,
+    ) {
         historyDAO.insert(MemoryHistoryEntity(
             assistantId = old.assistantId, memoryId = old.id, publicId = old.publicId,
-            revision = old.revision, snapshot = snapshotJson.encodeToString(old), operation = operation,
+            revision = old.revision, snapshot = snapshotJson.historySnapshot(old, chatSource), operation = operation,
             actor = actor, reason = reason, recordedAt = now,
         ))
         historyDAO.prune(old.assistantId, old.id, MAX_HISTORY_COUNT)

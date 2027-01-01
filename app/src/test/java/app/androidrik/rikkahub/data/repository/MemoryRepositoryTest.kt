@@ -1,5 +1,9 @@
 package app.androidrik.rikkahub.data.repository
 
+import app.androidrik.ai.ui.UIMessage
+import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.MessageNode
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -29,6 +33,50 @@ import org.junit.Test
  * - 兼容历史消息里的旧自增编号引用（纯数字回退）
  */
 class MemoryRepositoryTest {
+    @Test fun `chat audit stays on actual write and does not attribute old or duplicate memories`() = runBlocking {
+        val message = UIMessage.user("private source text")
+        val conversation = Conversation(assistantId = Uuid.random(), messageNodes = listOf(MessageNode.of(message)))
+        val store = conversation.assistantId.toString()
+        val source = requireNotNull(MemoryChatSource.capture(conversation, message.id))
+        val old = repo.addMemory(store, "existing")
+        repo.addMemory(store, "existing", actor = "CHAT", chatSource = source)
+        assertNull(repo.listHistory(store, old.id).single().chatSource)
+        val other = repo.addMemory("other", "do not link across assistants", chatSource = source)
+        assertNull(repo.listHistory("other", other.id).single().chatSource)
+        val task = repo.createMemoryInStore(store, "interview", kind = MemoryKind.TASK, chatSource = source)
+        val created = repo.listHistory(store, task.id).single()
+        assertEquals(source, created.chatSource)
+        assertFalse(created.event.snapshot.contains("private source text"))
+        assertEquals("interview", created.snapshot.content)
+        val edited = repo.updateContentInStore(
+            store, task.id, "follow up", expectedRevision = task.revision, actor = "CHAT", chatSource = source,
+        )
+        assertEquals(source, repo.listHistory(store, task.id).first().chatSource)
+        repo.setTaskStatusInStore(store, task.id, MemoryTaskStatus.DONE, edited.revision)
+        assertNull(repo.listHistory(store, task.id).first().chatSource)
+    }
+
+    @Test fun `resumed request uses only its user anchor and refuses stale message versions`() {
+        val user = UIMessage.user("before")
+        val node = MessageNode.of(user)
+        val reply = UIMessage.assistant("approval")
+        val later = UIMessage.user("later")
+        val chat = Conversation(
+            assistantId = Uuid.random(), messageNodes = listOf(node, MessageNode.of(reply), MessageNode.of(later)),
+        )
+        val source = requireNotNull(MemoryChatSource.forTurn(chat, listOf(user, reply)))
+        assertEquals(user.id, source.messageId)
+        assertEquals(SourceStatus.ACTIVE, source.resolve(chat))
+        assertEquals(SourceStatus.UNAVAILABLE, source.resolve(null))
+        assertEquals(SourceStatus.UNAVAILABLE, source.resolve(chat.copy(assistantId = Uuid.random())))
+        assertNull(MemoryChatSource.forTurn(chat.copy(memoryDisabled = true), listOf(user)))
+        assertNull(MemoryChatSource.forTurn(chat, listOf(reply)))
+        val mutated = node.copy(messages = listOf(user.copy(parts = later.parts)))
+        assertEquals(SourceStatus.CHANGED, source.resolve(chat.copy(messageNodes = listOf(mutated))))
+        val branch = node.copy(messages = listOf(user, later), selectIndex = 1)
+        assertEquals(SourceStatus.OTHER_BRANCH, source.resolve(chat.copy(messageNodes = listOf(branch))))
+    }
+
     @Test fun `timeline is library scoped and records status changes as before images`() = runBlocking {
         val memory = repo.addMemory("a", "submit proposal", kind = MemoryKind.TASK)
         repo.addMemory("b", "private other library")

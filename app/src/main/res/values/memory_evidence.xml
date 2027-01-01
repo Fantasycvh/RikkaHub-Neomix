@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="memory_evidence_source">Source turn · Chat %1$s · Message %2$s · Version %3$s</string>
+  <string name="memory_evidence_locate">Locate original message</string>
+  <string name="memory_evidence_changed">Message changed. Cannot verify this version.</string>
+  <string name="memory_evidence_branch">This message is in another branch. Your selection was not changed.</string>
+  <string name="memory_evidence_unavailable">The original chat or message is unavailable.</string>
+</resources>

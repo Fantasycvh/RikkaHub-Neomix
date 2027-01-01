@@ -430,6 +430,7 @@ internal class DefaultGenerationToolGateway(
     override suspend fun assembleTools(request: ToolAssemblyRequest) =
         chatToolFactory.createTools(
             sharedMemory = request.sharedMemory,
+            chatSource = request.chatSource,
             imageMessages = request.imageMessages,
             settings = request.settings,
             assistant = request.assistant,
