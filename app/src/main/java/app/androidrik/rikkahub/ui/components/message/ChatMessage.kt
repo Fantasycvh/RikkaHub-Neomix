@@ -951,9 +951,59 @@ private fun MessagePartsBlock(
                             }
                         }
                     }
+                    val innerBubbles = LocalRoleplayInnerBubbles.current
                     // key 让折叠/展开后的槽位不串位（步骤级状态按位置错配）
                     key(block.steps.first().stableKey()) {
-                        if (block.canCollapse || block.forceExpand) {
+                        if (innerBubbles) {
+                            // 角色扮演叙事层：Reasoning 拆成内心独白多泡；工具/ServerTool/Narration
+                            // 按连续区间交给 MINIMAL 思维链渲染（审批/问答入口绝不吞掉）。
+                            val runs = remember(block.steps) { roleplayStepRuns(block.steps) }
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                runs.fastForEachIndexed { runIndex, run ->
+                                    key("$runIndex:${run.first().stableKey()}") {
+                                        if (run.first() is ThinkingStep.ReasoningStep) {
+                                            run.fastForEach { step ->
+                                                if (step is ThinkingStep.ReasoningStep) {
+                                                    key(step.reasoning.createdAt) {
+                                                        RoleplayInnerReasoningBubbles(
+                                                            reasoning = step.reasoning,
+                                                            loading = loading,
+                                                            assistant = assistant,
+                                                            depth = depth,
+                                                            macroResolver = displayMacroResolver,
+                                                            promptPresets = promptPresets,
+                                                            messageId = messageId,
+                                                            bubbleStyle = appearance.assistantBubble,
+                                                            tailAtEnd = !appearance.layout.userAlignEnd,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            ChainOfThought(
+                                                cardColors = CardDefaults.cardColors(
+                                                    containerColor = Color.Transparent,
+                                                ),
+                                                steps = run,
+                                                collapsedVisibleCount = if (run.any { it.isPendingStep() }) {
+                                                    run.size
+                                                } else {
+                                                    6
+                                                },
+                                                collapsedAdaptiveWidth = false,
+                                                style = ChainOfThoughtStyle.MINIMAL,
+                                                custom = null,
+                                                animateSizeChanges = animateSizeChanges,
+                                                content = stepContent,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (block.canCollapse || block.forceExpand) {
                             WholeTurnFoldBlock(
                                 steps = block.steps,
                                 canCollapse = block.canCollapse,

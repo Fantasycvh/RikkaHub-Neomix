@@ -1903,6 +1903,11 @@ private fun ChatPageContent(
                     }
                 },
                 app.androidrik.rikkahub.ui.components.cards.LocalCardChatHost provides cardChatHost,
+                // 叙事层仅作用于消息列表子树：LocalSettings 与 ChatList 统一使用舞台投影副本，
+                // 列表外的弹窗/抽屉仍读原始全局设置；导出图片等其它入口不经过这里。
+                app.androidrik.rikkahub.ui.context.LocalSettings provides chatStageSettings,
+                app.androidrik.rikkahub.ui.components.message.LocalRoleplayInnerBubbles provides
+                    (roleplayStageEnabled && chatStageSettings.displaySetting.roleplayReasoningBubbles),
             ) {
             val viewport = vm.replyViewport.collectAsStateWithLifecycle().value?.takeIf { it.job === loadingJob }
             ChatList(
@@ -1916,7 +1921,7 @@ private fun ChatPageContent(
                 loading = loadingJob != null,
                 processingStatus = processingStatus,
                 previewMode = previewMode,
-                settings = setting,
+                settings = chatStageSettings,
                 hazeState = hazeState,
                 glassHazeState = glassHazeState,
                 errors = errors,

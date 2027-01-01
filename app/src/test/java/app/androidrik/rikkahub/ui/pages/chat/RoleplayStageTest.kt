@@ -5,6 +5,12 @@ import app.androidrik.rikkahub.data.datastore.withRoleplayStage
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.AssistantRoleplayMode
 import app.androidrik.rikkahub.data.model.resolveRoleplayModeEnabled
+import app.androidrik.rikkahub.data.model.toChatAppearance
+import app.androidrik.rikkahub.ui.components.message.ROLEPLAY_INNER_BUBBLE_COLLAPSE_INDEX
+import app.androidrik.rikkahub.ui.components.message.ThinkingStep
+import app.androidrik.rikkahub.ui.components.message.innerBubbleWindow
+import app.androidrik.rikkahub.ui.components.message.roleplayStepRuns
+import app.androidrik.ai.ui.UIMessagePart
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,22 +34,94 @@ class RoleplayStageTest {
     }
 
     @Test
-    fun `roleplay stage display projection only disables blur and never mutates source`() {
+    fun `roleplay stage display projection enables solid paragraph bubbles and never mutates source`() {
         val base = DisplaySetting(
             enableBlurEffect = true,
             enableTopBarBlur = true,
             bubbleOpacity = 0.75f,
-            splitAssistantBubbleByParagraph = true,
+            showAssistantBubble = false,
+            wholeTurnFolding = true,
+            splitAssistantBubbleByParagraph = false,
+            roleplayReasoningBubbles = false,
         )
         val projected = base.withRoleplayStage(true)
         assertFalse(projected.enableBlurEffect)
         assertFalse(projected.enableTopBarBlur)
-        assertEquals(0.75f, projected.bubbleOpacity, 1e-5f)
+        assertFalse(projected.wholeTurnFolding)
         assertTrue(projected.splitAssistantBubbleByParagraph)
+        assertTrue(projected.showAssistantBubble)
+        assertEquals(1f, projected.bubbleOpacity, 1e-5f)
+
+        val appearance = projected.toChatAppearance()
+        assertTrue(appearance.assistantBubble.visible)
+        assertEquals(1f, appearance.assistantBubble.opacity, 1e-5f)
+        assertTrue(appearance.userBubble.visible)
+        assertEquals(1f, appearance.userBubble.opacity, 1e-5f)
+        // 内存副本解绑皮肤预设遮蔽，保证 resolveAppSkin 走 toChatAppearance 而非预设 visible=false
+        assertTrue(projected.chatAppearanceDetached)
+        assertEquals(null, projected.chatAppearancePresetId)
+        // 内心泡子开关保留用户选择，不被舞台投影改写
+        assertFalse(projected.roleplayReasoningBubbles)
+        assertTrue(DisplaySetting().roleplayReasoningBubbles)
+
         // 源对象保持不变，证明是纯投影
         assertTrue(base.enableBlurEffect)
         assertTrue(base.enableTopBarBlur)
+        assertTrue(base.wholeTurnFolding)
+        assertFalse(base.showAssistantBubble)
+        assertEquals(0.75f, base.bubbleOpacity, 1e-5f)
         assertTrue(base.withRoleplayStage(false) === base)
+    }
+
+    @Test
+    fun `inner bubble window folds long thoughts with non-overlapping head and tail`() {
+        assertEquals(emptyList<Int>(), innerBubbleWindow(0, showAll = false).indices)
+        assertEquals(0, innerBubbleWindow(0, showAll = false).hiddenCount)
+
+        // 边界：恰好 maxVisible(30) 不折叠
+        val exact = innerBubbleWindow(30, showAll = false)
+        assertEquals((0 until 30).toList(), exact.indices)
+        assertEquals(0, exact.hiddenCount)
+
+        // 50 段折叠：前 8 + 占位(-1) + 后 14，隐藏 28 段且首尾不重叠
+        val folded = innerBubbleWindow(50, showAll = false)
+        assertEquals(8 + 1 + 14, folded.indices.size)
+        assertEquals(28, folded.hiddenCount)
+        assertEquals((0 until 8).toList(), folded.indices.take(8))
+        assertEquals(ROLEPLAY_INNER_BUBBLE_COLLAPSE_INDEX, folded.indices[8])
+        assertEquals((36 until 50).toList(), folded.indices.drop(9))
+        val visibleIndices = folded.indices.filter { it >= 0 }
+        assertEquals(visibleIndices.size, visibleIndices.distinct().size)
+
+        // 展开后全量可见、无占位
+        val expanded = innerBubbleWindow(50, showAll = true)
+        assertEquals((0 until 50).toList(), expanded.indices)
+        assertEquals(0, expanded.hiddenCount)
+
+        // 防御：head + tail >= total 时不插入负占位，直接全显
+        val degenerate = innerBubbleWindow(15, showAll = false, maxVisible = 10, head = 9, tail = 9)
+        assertEquals((0 until 15).toList(), degenerate.indices)
+        assertEquals(0, degenerate.hiddenCount)
+    }
+
+    @Test
+    fun `roleplay step runs group adjacent reasoning without swallowing tool or narration order`() {
+        val r1 = ThinkingStep.ReasoningStep(UIMessagePart.Reasoning(reasoning = "第一段想法"))
+        val r2 = ThinkingStep.ReasoningStep(UIMessagePart.Reasoning(reasoning = "第二段想法"))
+        val t1 = ThinkingStep.ToolStep(
+            UIMessagePart.Tool(toolCallId = "tc1", toolName = "search_web", input = "{}", output = emptyList())
+        )
+        val r3 = ThinkingStep.ReasoningStep(UIMessagePart.Reasoning(reasoning = "工具后想法"))
+        val input = listOf(r1, r2, t1, r3)
+
+        val runs = roleplayStepRuns(input)
+        assertEquals(3, runs.size)
+        assertEquals(listOf(r1, r2), runs[0])
+        assertEquals(listOf(t1), runs[1])
+        assertEquals(listOf(r3), runs[2])
+        // 拍平后顺序与原始完全一致：不丢步骤、不重排审批
+        assertEquals(input, runs.flatten())
+        assertTrue(roleplayStepRuns(emptyList()).isEmpty())
     }
 
     @Test

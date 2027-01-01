@@ -290,7 +290,27 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(anchorId = "appearance.bubble_opacity",
+                    if (displaySetting.roleplayModeEnabled) {
+                        item(
+                            headlineContent = {
+                                Text(stringResource(R.string.setting_display_page_roleplay_reasoning_bubbles_title))
+                            },
+                            supportingContent = {
+                                Text(stringResource(R.string.setting_display_page_roleplay_reasoning_bubbles_desc))
+                            },
+                            trailingContent = {
+                                Switch(
+                                    checked = displaySetting.roleplayReasoningBubbles,
+                                    onCheckedChange = { enabled ->
+                                        updateDisplaySetting { current ->
+                                            current.copy(roleplayReasoningBubbles = enabled)
+                                        }
+                                    },
+                                )
+                            },
+                        )
+                    }
+                    item(anchorId = "appearance.bubble_opacity", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_bubble_opacity_title)) },
                         supportingContent = {
                             Row(
