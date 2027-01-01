@@ -118,7 +118,7 @@ internal fun ChatComposerActionBar(
     hubRingBindings: ChatHubRingBindings?,
     inputFadeItems: List<@Composable () -> Unit>,
     inputAlwaysItems: List<@Composable () -> Unit>,
-    iconFadeAlpha: Float,
+    amplitudes: () -> List<Float>,
     iconFadeHidden: Boolean,
     contextUsage: ContextUsage?,
     asrState: ASRState,
@@ -162,7 +162,7 @@ internal fun ChatComposerActionBar(
         ChatInputActionRow(
             inputFadeItems = inputFadeItems,
             inputAlwaysItems = inputAlwaysItems,
-            iconFadeAlpha = iconFadeAlpha,
+            amplitudes = amplitudes,
             iconFadeHidden = iconFadeHidden,
             asrState = asrState,
             loading = loading,

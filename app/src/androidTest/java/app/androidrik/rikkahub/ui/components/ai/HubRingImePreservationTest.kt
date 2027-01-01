@@ -141,7 +141,7 @@ class HubRingImePreservationTest {
                             ),
                             inputFadeItems = emptyList(),
                             inputAlwaysItems = emptyList(),
-                            iconFadeAlpha = 1f,
+                            amplitudes = { emptyList() },
                             iconFadeHidden = false,
                             contextUsage = ContextUsage(100, 1000),
                             asrState = ASRState(),

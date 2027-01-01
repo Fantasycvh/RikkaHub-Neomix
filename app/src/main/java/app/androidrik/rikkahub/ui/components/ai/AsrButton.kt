@@ -57,6 +57,7 @@ private enum class AsrDisplayState {
 @Composable
 internal fun AsrButton(
     state: ASRState,
+    amplitudes: () -> List<Float> = { state.amplitudes },
     onClick: () -> Unit,
 ) {
     val motion = LocalMotionTokens.current
@@ -167,7 +168,7 @@ internal fun AsrButton(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AudioLevelDots(
-                            amplitudes = state.amplitudes,
+                            amplitudes = amplitudes,
                             color = contentColor,
                         )
                         Text(
@@ -185,11 +186,11 @@ internal fun AsrButton(
 
 @Composable
 private fun AudioLevelDots(
-    amplitudes: List<Float>,
+    amplitudes: () -> List<Float>,
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    val recent = amplitudes.takeLast(3)
+    val recent = amplitudes().takeLast(3)
     val values = when {
         recent.size >= 3 -> recent
         recent.size == 2 -> listOf(recent[0] * 0.6f, recent[1], recent[1] * 0.8f)

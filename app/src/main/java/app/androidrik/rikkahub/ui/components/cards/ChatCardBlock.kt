@@ -73,6 +73,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -220,6 +221,12 @@ private data class ScrollReconcileSnapshot(
 
 private val LocalCardRuntime = staticCompositionLocalOf<CardRuntime?> { null }
 
+internal fun VerticalBounds.cardViewport(padding: PaddingValues, density: Density): VerticalBounds {
+    val insetTop = top + with(density) { padding.calculateTopPadding().toPx() }
+    val insetBottom = bottom - with(density) { padding.calculateBottomPadding().toPx() }
+    return if (insetBottom > insetTop) VerticalBounds(insetTop, insetBottom) else this
+}
+
 /**
  * Provides the bounded active-card pool and 180ms scroll-settle coordinator for chat cards.
  */
@@ -257,10 +264,25 @@ internal fun HtmlCardHost(
 
     val density = LocalDensity.current
     val ime = WindowInsets.ime
-    val topInsetPx by rememberUpdatedState(with(density) { contentPadding.calculateTopPadding().toPx() })
-    val bottomInsetPx by rememberUpdatedState(with(density) { contentPadding.calculateBottomPadding().toPx() })
-    val stringKeyToMessageId by rememberUpdatedState(keyToMessageId.mapValues { it.value.toString() })
-    val stringOrderedMessageIds by rememberUpdatedState(orderedMessageIds.map { it.toString() })
+    val stringKeyToMessageId by rememberUpdatedState(
+        remember(keyToMessageId) { keyToMessageId.mapValues { it.value.toString() } }
+    )
+    val stringOrderedMessageIds by rememberUpdatedState(
+        remember(orderedMessageIds) { orderedMessageIds.map { it.toString() } }
+    )
+
+    // IME 升降可只改变 Scaffold 补白而不移动外层 Box，须同时观察外框与补白。
+    var hostBounds by remember { mutableStateOf<VerticalBounds?>(null) }
+    LaunchedEffect(runtime, contentPadding, density) {
+        snapshotFlow { hostBounds?.cardViewport(contentPadding, density) }.collect { next ->
+            val prev = runtime.viewportBoundsFlow.value
+            val unchanged = prev == next || (
+                prev != null && next != null &&
+                    abs(prev.top - next.top) <= 2f && abs(prev.bottom - next.bottom) <= 2f
+                )
+            if (!unchanged) runtime.viewportBoundsFlow.value = next
+        }
+    }
 
     if (listState != null) {
         LaunchedEffect(runtime) {
@@ -354,22 +376,7 @@ internal fun HtmlCardHost(
                 .onGloballyPositioned { coords ->
                     if (!coords.isAttached) return@onGloballyPositioned
                     val rect = coords.boundsInRoot()
-                    val next = if (rect.height > 0f) {
-                        val top = rect.top + topInsetPx
-                        val bottom = rect.bottom - bottomInsetPx
-                        if (bottom > top) VerticalBounds(top, bottom) else VerticalBounds(rect.top, rect.bottom)
-                    } else {
-                        null
-                    }
-                    val prev = runtime.viewportBoundsFlow.value
-                    val unchanged = prev == next || (
-                        prev != null && next != null &&
-                            abs(prev.top - next.top) <= 2f &&
-                            abs(prev.bottom - next.bottom) <= 2f
-                        )
-                    if (!unchanged) {
-                        runtime.viewportBoundsFlow.value = next
-                    }
+                    hostBounds = if (rect.height > 0f) VerticalBounds(rect.top, rect.bottom) else null
                 },
         ) {
             content()

@@ -76,6 +76,7 @@ import androidx.compose.ui.platform.LocalScrollCaptureInProgress
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceAtLeast
 import androidx.compose.ui.zIndex
@@ -125,13 +126,22 @@ import app.androidrik.rikkahub.ui.theme.rememberChatAppearance
 import app.androidrik.rikkahub.ui.theme.ChatFontProvider
 import app.androidrik.rikkahub.utils.collectConversationImageUrls
 import app.androidrik.rikkahub.utils.normalizeLocalFileUrl
-import app.androidrik.rikkahub.utils.plus
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
 
 private const val TAG = "ChatList"
 private const val LoadingIndicatorKey = "LoadingIndicator"
 private const val ScrollBottomKey = "ScrollBottomKey"
+
+// Scaffold 的上下补白会随 IME 和输入框高度变化。只在列表测量、卡片视口观察时读取，
+// 不在组合阶段求和；横向仍只用聊天布局的边距，避免重复叠加系统边距。
+internal class ChatListContentPadding(
+    private val inner: PaddingValues,
+    private val margin: Dp,
+) : PaddingValues by PaddingValues(margin) {
+    override fun calculateTopPadding() = margin + inner.calculateTopPadding()
+    override fun calculateBottomPadding() = margin + (32.dp + inner.calculateBottomPadding())
+}
 
 private data class BottomFollowSnapshot(
     val items: List<LazyListItemInfo>,
@@ -828,9 +838,9 @@ private fun ChatListNormal(
                     )
                 },
             ) {
-            val listContentPadding = PaddingValues(appearance.layout.listPaddingDp.dp) +
-                PaddingValues(top = innerPadding.calculateTopPadding()) +
-                PaddingValues(bottom = 32.dp + innerPadding.calculateBottomPadding())
+            val listContentPadding = remember(innerPadding, appearance.layout.listPaddingDp) {
+                ChatListContentPadding(innerPadding, appearance.layout.listPaddingDp.dp)
+            }
             val cardKeyToMessageId = remember(renderIndex) {
                 renderIndex.rows.associate { it.key to it.messageId }
             }

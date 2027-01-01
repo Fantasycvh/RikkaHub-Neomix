@@ -4,8 +4,6 @@ import coil3.compose.AsyncImage
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +25,10 @@ import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,6 +56,7 @@ import app.androidrik.ai.core.reasoningPresets
 import app.androidrik.ai.provider.ModelAbility
 import app.androidrik.ai.util.reasoningOverrideKeys
 import app.androidrik.ai.provider.ModelType
+import app.androidrik.asr.ASRState
 import app.androidrik.asr.ASRStatus
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Cancel01
@@ -74,7 +76,6 @@ import app.androidrik.rikkahub.ui.components.ui.permission.rememberPermissionSta
 import app.androidrik.rikkahub.ui.context.LocalASRState
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
-import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 import app.androidrik.rikkahub.ui.theme.chatInputFloatingPill
 import app.androidrik.rikkahub.ui.hooks.ChatInputState
 import app.androidrik.rikkahub.service.MessageQueueState
@@ -85,6 +86,12 @@ import kotlin.uuid.Uuid
 import app.androidrik.rikkahub.utils.SoundEffectPlayer
 import org.koin.compose.koinInject
 import kotlin.time.Duration.Companion.seconds
+
+/** 音量和转写由各自的消费端读取；输入栏只订阅会改变操作入口或提示的字段。 */
+internal fun State<ASRState>.composerAsrControls(): State<ASRState> = derivedStateOf(structuralEqualityPolicy()) {
+    val current = value
+    ASRState(status = current.status, isAvailable = current.isAvailable, errorMessage = current.errorMessage)
+}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -201,12 +208,6 @@ fun ChatInput(
     // 低频图标组淡入淡出开关（仅浮动 pill 形态生效）：非输入态淡出隐藏而非折叠布局
     val iconFade = pill && settings.displaySetting.chatInputIconFade
     val iconFadeHidden = iconFade && !imeVisible
-    val motion = LocalMotionTokens.current
-    val iconFadeAlpha by animateFloatAsState(
-        targetValue = if (iconFadeHidden) 0f else 1f,
-        animationSpec = tween(durationMillis = motion.quickMs),
-        label = "chat_input_icon_fade",
-    )
     val inputStyle = chatInputStyle(pill, imeVisible)
     val containerShape = inputStyle.shape
     val hazeTintColor = inputStyle.color
@@ -248,7 +249,8 @@ fun ChatInput(
     }
 
     val asr = LocalASRState.current
-    val asrState by asr.state.collectAsState()
+    val asrUpdates = asr.state.collectAsState()
+    val asrState by remember(asrUpdates) { asrUpdates.composerAsrControls() }
     val hapticFeedback = LocalHapticFeedback.current
     val soundEffectPlayer: SoundEffectPlayer = koinInject()
     LaunchedEffect(Unit) { soundEffectPlayer.preload(R.raw.asr_start, R.raw.asr_stop) }
@@ -578,7 +580,7 @@ fun ChatInput(
                         hubRingBindings = hubRingBindings,
                         inputFadeItems = inputFadeItems,
                         inputAlwaysItems = inputAlwaysItems,
-                        iconFadeAlpha = iconFadeAlpha,
+                        amplitudes = { asrUpdates.value.amplitudes },
                         iconFadeHidden = iconFadeHidden,
                         contextUsage = contextUsage,
                         asrState = asrState,

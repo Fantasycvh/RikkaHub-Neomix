@@ -4,6 +4,7 @@ package app.androidrik.rikkahub.ui.components.ai
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,9 +34,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -131,7 +132,7 @@ internal fun ChatConfigEntryButton(
 internal fun ChatInputActionRow(
     inputFadeItems: List<@Composable () -> Unit>,
     inputAlwaysItems: List<@Composable () -> Unit>,
-    iconFadeAlpha: Float,
+    amplitudes: () -> List<Float>,
     iconFadeHidden: Boolean,
     asrState: ASRState,
     loading: Boolean,
@@ -159,9 +160,14 @@ internal fun ChatInputActionRow(
             horizontalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             // 低频组（模型/搜索/思考强度）：pill 非输入态淡出时同步屏蔽点击与语义树
+            val iconFadeAlpha = animateFloatAsState(
+                targetValue = if (iconFadeHidden) 0f else 1f,
+                animationSpec = tween(durationMillis = LocalMotionTokens.current.quickMs),
+                label = "chat_input_icon_fade",
+            )
             Row(
                 modifier = Modifier
-                    .alpha(iconFadeAlpha)
+                    .graphicsLayer { alpha = iconFadeAlpha.value }
                     .then(
                         if (iconFadeHidden) {
                             Modifier
@@ -191,6 +197,7 @@ internal fun ChatInputActionRow(
         if (asrState.isAvailable || asrState.isRecording) {
             AsrButton(
                 state = asrState,
+                amplitudes = amplitudes,
                 onClick = onAsrClick,
             )
         }
