@@ -17,6 +17,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -92,10 +93,12 @@ fun ErrorCardsDisplay(
 
             // 错误卡片列表
             errors.forEach { error ->
-                ErrorCard(
-                    error = error,
-                    onDismiss = { onDismissError(error.id) },
-                )
+                androidx.compose.runtime.key(error.id) {
+                    ErrorCard(
+                        error = error,
+                        onDismiss = { onDismissError(error.id) },
+                    )
+                }
             }
         }
     }
@@ -153,6 +156,9 @@ fun ErrorCard(
                     color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f),
                     overflow = TextOverflow.Ellipsis,
                 )
+                error.retryGeneration?.let { retry ->
+                    TextButton(onClick = retry) { Text(stringResource(R.string.chat_failure_retry)) }
+                }
                 if (error.solution == ChatErrorSolution.CheckTitleModelSettings) {
                     Text(
                         text = buildAnnotatedString {

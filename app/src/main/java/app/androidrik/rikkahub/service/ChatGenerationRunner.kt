@@ -49,6 +49,7 @@ internal class ChatGenerationRunner(
         prepared: PreparedChatGeneration,
         turnCompression: TurnCompression,
         groupRequestObserver: ProviderRequestObserver?,
+        attempt: GenerationFailureAttempt? = null,
     ) {
         val conversationId = session.id
         val groupContext = base.groupContext
@@ -73,19 +74,27 @@ internal class ChatGenerationRunner(
                 suppressNotices = workspaceNoticeInbox::suppress,
                 reportNotice = { errorReporter.reportGenerationNotice(it, conversationId, session, context) },
             )
-            generate(session, base, options, prepared, turnCompression, groupRequestObserver)
+            generate(session, base, options, prepared, turnCompression, groupRequestObserver, attempt)
                 .coalesceMessageUpdates(onUndelivered = stream::onUndelivered)
                 .onCompletion { completionCause ->
                     // 上游取消安全回调已经在 Flow 子协程退出前提交；先合入再清理空候选。
                     sessionStore.restoreInterruptedStream(session)
+                    var emptyReply = false
                     val ended = stream.finish {
                         if (groupContext == null || completionCause !is CancellationException) {
-                            errorReporter.addError(
-                                IllegalStateException(context.getString(R.string.chat_generation_empty_reply)),
-                                conversationId,
-                                title = context.getString(R.string.error_title_operation),
-                            )
+                            emptyReply = true
                         }
+                    }
+                    if (emptyReply) {
+                        val recorded = attempt?.failure(
+                            completionCause ?: app.androidrik.rikkahub.data.ai.EmptyGenerationResponseException()
+                        ) == true
+                        errorReporter.addError(
+                            IllegalStateException(context.getString(R.string.chat_generation_empty_reply)),
+                            conversationId,
+                            title = context.getString(R.string.error_title_operation),
+                            representedLocally = recorded,
+                        )
                     }
                     appEventBus.emit(ended)
                 }.collect { chunk ->
@@ -113,6 +122,7 @@ internal class ChatGenerationRunner(
         prepared: PreparedChatGeneration,
         turnCompression: TurnCompression,
         groupRequestObserver: ProviderRequestObserver?,
+        attempt: GenerationFailureAttempt?,
     ): Flow<GenerationChunk> {
         val conversationId = session.id
         val conversation = prepared.conversation
@@ -210,6 +220,7 @@ internal class ChatGenerationRunner(
             ),
             emitIncrementalUpdates = true,
             requestObserver = groupRequestObserver,
+            onToolBatchStarted = attempt?.let { current -> { current.toolBatchStarted = true } },
         )
     }
 }

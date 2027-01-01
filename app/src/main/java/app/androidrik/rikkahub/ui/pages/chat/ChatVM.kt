@@ -71,6 +71,7 @@ import app.androidrik.rikkahub.data.repository.DraftIndexResult
 import app.androidrik.rikkahub.data.repository.FavoriteRepository
 import app.androidrik.rikkahub.service.AssistantMoveResult
 import app.androidrik.rikkahub.service.ChatError
+import app.androidrik.rikkahub.service.matches
 import app.androidrik.rikkahub.service.ChatService
 import app.androidrik.rikkahub.service.CompressionEvent
 import app.androidrik.rikkahub.service.InterruptReason
@@ -453,13 +454,30 @@ class ChatVM(
     }.stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     // 错误状态：只显示本对话及全局无归属错误，其他对话的常驻压缩失败卡不串台（上游 26c320077）
-    val errors: StateFlow<List<ChatError>> = chatService.errors
-        .map { list -> list.filter { it.isVisibleIn(_conversationId) } }
+    private val failureStore = conversationRepo.generationFailures
+    private val failures = failureStore?.observe(_conversationId) ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    private val localFailure = combine(failures, conversation, conversationJob, processingStatus,
+        chatService.getMessageQueueFlow(_conversationId)) { records, chat, job, processing, queue ->
+        if (job != null) return@combine null
+        val record = records.lastOrNull { it.matches(chat) } ?: return@combine null
+        record.toFailureCard(context, processing == null && !queue.paused && queue.messages.isEmpty(),
+            chatService::retryGenerationFailure)
+    }
+    val errors: StateFlow<List<ChatError>> = combine(chatService.errors, localFailure) { runtime, local ->
+        runtime.filter { !it.representedLocally && it.isVisibleIn(_conversationId) } + listOfNotNull(local)
+    }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    fun dismissError(id: Uuid) = chatService.dismissError(id)
+    fun dismissError(id: Uuid) {
+        chatService.dismissError(id)
+        appScope.launch { failureStore?.dismiss(_conversationId, id) }
+    }
 
-    fun clearAllErrors() = chatService.clearErrors(_conversationId)
+    fun clearAllErrors() {
+        val visible = errors.value
+        chatService.clearErrors(_conversationId)
+        appScope.launch { visible.forEach { failureStore?.dismiss(_conversationId, it.id) } }
+    }
 
     // 生成完成
     val generationDoneFlow: SharedFlow<Uuid> = chatService.generationDoneFlow
@@ -929,7 +947,7 @@ class ChatVM(
         message: UIMessage,
         scope: ChatService.RegenerateScope = ChatService.RegenerateScope.INCLUDE_FOLLOWING,
     ) {
-        chatService.regenerateAtMessage(_conversationId, message, scope)
+        chatService.regenerateAtMessage(_conversationId, message, scope, interactive = true)
     }
 
     private val _switchingBranch = MutableStateFlow(false)

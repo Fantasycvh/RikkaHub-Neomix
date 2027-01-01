@@ -24,7 +24,13 @@ internal class ChatGenerationCompletion(
     private val launchSuggestion: (Uuid, Conversation) -> Unit,
     private val log: (String) -> Unit = { Logging.log("ChatService", it) },
 ) {
-    suspend fun failure(conversationId: Uuid, senderName: String, hasRequestObserver: Boolean, failure: Throwable) {
+    suspend fun failure(
+        conversationId: Uuid,
+        senderName: String,
+        hasRequestObserver: Boolean,
+        failure: Throwable,
+        attempt: GenerationFailureAttempt? = null,
+    ) {
         sessions.sessionOrNull(conversationId)?.let { session ->
             suppressNotices(session.externalNoticeRootScope ?: session.backgroundTaskOwner)
         }
@@ -80,15 +86,16 @@ internal class ChatGenerationCompletion(
 
         failure.printStackTrace()
         val title = if (failure is SharedMemoryChanged) R.string.shared_memory_changed_retry else R.string.error_title_generation
-        errors.addError(failure, conversationId, title = string(title))
+        val recorded = attempt?.failure(failure) == true
+        errors.addError(failure, conversationId, title = string(title), representedLocally = recorded)
         log("handleMessageComplete: $failure")
         log(failure.stackTraceToString())
     }
 
-    suspend fun success(conversationId: Uuid, group: Boolean) {
+    suspend fun success(conversationId: Uuid, group: Boolean): Boolean {
         val finalConversation = sessions.currentConversation(conversationId)
         // D1：落库防护——与 onFailure 半截落库同款降级，防止成功路径写入静默失败
-        runCatching { sessions.saveConversation(conversationId, finalConversation) }
+        val saved = runCatching { sessions.saveConversation(conversationId, finalConversation) }
             .onFailure { saveError ->
                 errors.addError(
                     saveError,
@@ -102,5 +109,6 @@ internal class ChatGenerationCompletion(
             launchTitle(conversationId, finalConversation)
             launchSuggestion(conversationId, finalConversation)
         }
+        return saved.isSuccess
     }
 }

@@ -1,0 +1,6 @@
+<resources>
+  <string name="chat_failure_retry">Retry reply</string>
+  <string name="chat_failure_network">The request failed. Check your connection and provider settings.</string>
+  <string name="chat_failure_http">The provider returned HTTP %1$d.</string>
+  <string name="chat_failure_unknown">The reply could not be completed.</string>
+</resources>

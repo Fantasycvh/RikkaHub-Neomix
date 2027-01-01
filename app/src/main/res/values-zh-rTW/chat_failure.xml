@@ -1,0 +1,6 @@
+<resources>
+  <string name="chat_failure_retry">重新產生回覆</string>
+  <string name="chat_failure_network">請求失敗，請檢查網路連線與供應商設定。</string>
+  <string name="chat_failure_http">供應商傳回 HTTP %1$d。</string>
+  <string name="chat_failure_unknown">本次回覆未能完成。</string>
+</resources>

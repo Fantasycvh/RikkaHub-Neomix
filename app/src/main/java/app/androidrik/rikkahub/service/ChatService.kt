@@ -263,8 +263,8 @@ class ChatService internal constructor(
                     workspaceNoticeInbox.request()
                 }
 
-                override suspend fun completeSingleReply(conversationId: Uuid) =
-                    handleMessageComplete(conversationId)
+                override suspend fun completeSingleReply(conversationId: Uuid, interactive: Boolean) =
+                    handleMessageComplete(conversationId, interactive = interactive)
 
                 override suspend fun executeQueuedGroupReply(
                     conversationId: Uuid,
@@ -460,6 +460,7 @@ class ChatService internal constructor(
 
     internal suspend fun refreshLanConversations(changed: Collection<Uuid>) {
         for (id in changed) {
+            conversationRepo.generationFailures?.clearConversation(id)
             val session = sessions[id] ?: continue
             if (session.isGenerating) continue
             val refreshed = conversationRepo.getConversationById(id)
@@ -867,6 +868,7 @@ class ChatService internal constructor(
         conversationId: Uuid,
         message: UIMessage,
         scope: RegenerateScope = RegenerateScope.INCLUDE_FOLLOWING,
+        interactive: Boolean = false,
     ) {
         val session = getOrCreateSession(conversationId)
         if (groupCompressionBlocksHistory(session)) return
@@ -908,6 +910,7 @@ class ChatService internal constructor(
                 // scope B（已收短路径）：全量基线（允许自动压缩），新回复开新子树。
                 handleMessageComplete(
                     conversationId,
+                    interactive = interactive && (branchRoot || nodeIndex == conversation.pathNodes().lastIndex),
                     groupSpeakerId = if (conversation.groupChat != null) requireNotNull(conversation.pathNodes().getOrNull(replyNodeIndex)?.currentMessage?.groupSpeakerId) { "群聊回复缺少发言者身份" } else null,
                     messageRange = if (branchRoot) {
                         null
@@ -1179,6 +1182,25 @@ class ChatService internal constructor(
         )
     }
 
+    /** Only complete the unchanged, unanswered input. Never cancel another job or re-enqueue the user. */
+    internal fun retryGenerationFailure(record: app.androidrik.rikkahub.data.repository.GenerationFailure) {
+        val session = sessions[record.conversationId] ?: return
+        val store = conversationRepo.generationFailures ?: return
+        synchronized(session) {
+            if (!store.isCurrent(record) || !session.canRetryFailure(record)) return
+            auxJobs.cancelAll(session.id)
+            session.beginNewTurn()
+            session.phoneUseAllowedForTurn = true
+            val job = appScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                if (!store.isCurrent(record) || !session.canRetryFailure(record, coroutineContext[Job])) return@launch
+                handleMessageComplete(session.id, interactive = true)
+                _generationDoneFlow.emit(session.id)
+            }
+            session.setJob(job)
+            job.start()
+        }
+    }
+
     private suspend fun handleMessageComplete(
         conversationId: Uuid,
         messageRange: ClosedRange<Int>? = null,
@@ -1192,8 +1214,14 @@ class ChatService internal constructor(
         groupTurnGuidance: String? = null,
         groupMaxStepsOverride: Int? = null,
         groupRequestObserver: app.androidrik.rikkahub.data.ai.ProviderRequestObserver? = null,
+        interactive: Boolean = false,
     ) {
         val activeSession = getOrCreateSession(conversationId)
+        val turn = activeSession.currentTurn
+        if (interactive) turn.interactiveReply = true
+        val attempt = if (interactive || (resumeToolApproval && turn.interactiveReply)) {
+            GenerationFailureAttempt.begin(conversationRepo.generationFailures, activeSession)
+        } else null
         activeSession.replyMessageId.value = null
         val viewportJob = activeSession.getJob()
         activeSession.replyViewport.value = null
@@ -1275,11 +1303,11 @@ class ChatService internal constructor(
                     )
                 },
             )
-            generationRunner.run(session, base, options, prepared, turnCompression, groupRequestObserver)
+            generationRunner.run(session, base, options, prepared, turnCompression, groupRequestObserver, attempt)
         }.onFailure {
-            generationCompletion.failure(conversationId, senderName, groupRequestObserver != null, it)
+            generationCompletion.failure(conversationId, senderName, groupRequestObserver != null, it, attempt)
         }.onSuccess {
-            generationCompletion.success(conversationId, group = groupContext != null)
+            if (generationCompletion.success(conversationId, group = groupContext != null)) attempt?.success()
         }
     }
 
@@ -1664,6 +1692,11 @@ class ChatService internal constructor(
             // 阶段 3：删除只来自本处显式差集；repo 不再用「库 − 内存」推导，
             // 否则稀疏加载后未加载的前缀会被误删。
             conversationRepo.updateConversation(updatedConversation, removedNodeIds)
+        }
+        // Only explicit removals from the loaded window. Switching candidates is not a deletion.
+        conversationRepo.generationFailures?.takeIf { it.mayHaveRecords(conversationId) }?.let { store ->
+            val removed = removedFailureMessageIds(previousNodes, updatedConversation.messageNodes)
+            if (removed.isNotEmpty()) store.removeMessages(conversationId, removed)
         }
     }
 

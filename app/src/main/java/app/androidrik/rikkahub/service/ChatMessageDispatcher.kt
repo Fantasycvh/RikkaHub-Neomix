@@ -59,7 +59,7 @@ internal interface MessageDispatcherTurnHooks {
     suspend fun finishInterruptedPendingTools(conversationId: Uuid, reason: InterruptReason)
     suspend fun beforeUserTurn(session: ConversationSession)
     fun requestNoticeDelivery()
-    suspend fun completeSingleReply(conversationId: Uuid)
+    suspend fun completeSingleReply(conversationId: Uuid, interactive: Boolean)
     suspend fun executeQueuedGroupReply(
         conversationId: Uuid,
         settings: Settings,
@@ -556,7 +556,7 @@ internal class ChatMessageDispatcher(
                 // 开始补全
                 if (answer) {
                     val group = currentConversation.groupChat
-                    if (group == null) turnHooks.completeSingleReply(conversationId)
+                    if (group == null) turnHooks.completeSingleReply(conversationId, queued.isInteractiveReply())
                     else turnHooks.executeQueuedGroupReply(conversationId, settings, group, queued)
                     if (queued.turnOwner?.startsWith("sched:") == true) {
                         turnHooks.bridgeScheduledMemoryApprovals(session, queued.turnOwner)

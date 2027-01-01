@@ -510,6 +510,10 @@ data class Conversation(
     fun areaFingerprintFor(boundaryNodeIndex: Int): String? =
         if (boundaryNodeIndex in pathNodes().indices) computeSummaryAreaFingerprint(boundaryNodeIndex) else null
 
+    /** A loaded path's index can omit ancestors. Resolve the boundary on the complete ID path instead. */
+    internal fun selectedPathFingerprintThrough(nodeId: Uuid): String? =
+        summaryPathNodeIds().indexOf(nodeId).takeIf { it >= 0 }?.let(::computeSummaryAreaFingerprint)
+
     /**
      * 边界之后的节点（存储侧视图，UI 折叠与压缩输入都以它为准）；无有效检查点时返回全量。
      */

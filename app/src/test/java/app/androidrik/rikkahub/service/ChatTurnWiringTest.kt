@@ -51,7 +51,8 @@ class ChatTurnWiringTest {
             "syncScheduledMemory = if (prepared.mayNeedScheduledMemorySync)", "scheduledEvidence.recordScheduledMemorySync(",
             "generationTurn,",
             "checkpoints.schedule(updated, latest)", "appEventBus.tryEmit(it)", "workspaceNoticeInbox::suppress",
-            "errorReporter.reportGenerationNotice(it", "generate(session, base, options, prepared, turnCompression, groupRequestObserver)",
+            "errorReporter.reportGenerationNotice(it",
+            "generate(session, base, options, prepared, turnCompression, groupRequestObserver, attempt)",
             "coalesceMessageUpdates(onUndelivered = stream::onUndelivered)", ".onCompletion", "restoreInterruptedStream(session)",
             "stream.finish {", "appEventBus.emit(ended)", ".collect { chunk ->", "stream.onChunk(chunk)",
         )
@@ -77,6 +78,7 @@ class ChatTurnWiringTest {
             "consumeMidTurnSteering = if (messageRange == null && groupContext == null)",
             "session.lastCommittedMessages.value = committed", "session.interruptedStreamMessages.value = interrupted",
             "emitIncrementalUpdates = true", "requestObserver = groupRequestObserver",
+            "onToolBatchStarted = attempt?.let",
         )
         assertTrue(requestFactory.contains("tools.assembleTools("))
         val adapters = root.resolve("ChatServiceKoinAdapters.kt").readText()

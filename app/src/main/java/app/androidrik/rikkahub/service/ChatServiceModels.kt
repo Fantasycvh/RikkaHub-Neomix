@@ -197,6 +197,9 @@ data class ChatError(
     val solution: ChatErrorSolution? = null,
     /** 几秒后自动消失；压缩等失败时需要用户事后看到（上游 179cf36be），设为 false 常驻 */
     val autoDismiss: Boolean = true,
+    /** Runtime event still reaches Web and schedulers; the chat screen uses a separate safe local projection. */
+    val representedLocally: Boolean = false,
+    val retryGeneration: (() -> Unit)? = null,
 ) {
     /** 不属于任何对话的错误在哪个对话里都显示（上游 26c320077） */
     fun isVisibleIn(id: Uuid): Boolean = conversationId == null || conversationId == id

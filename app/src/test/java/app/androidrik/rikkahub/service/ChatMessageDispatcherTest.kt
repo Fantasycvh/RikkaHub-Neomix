@@ -154,7 +154,7 @@ class ChatMessageDispatcherTest {
                     events += "requestNoticeDelivery"
                 }
 
-                override suspend fun completeSingleReply(conversationId: Uuid) =
+                override suspend fun completeSingleReply(conversationId: Uuid, interactive: Boolean) =
                     completeReplyHook(conversationId)
 
                 override suspend fun executeQueuedGroupReply(

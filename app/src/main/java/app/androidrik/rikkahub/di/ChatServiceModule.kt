@@ -63,7 +63,7 @@ import org.koin.dsl.module
  * 统一绑定无环底座、注册表、文案、持久化适配器及纯会话消费组件，并显式暴露窄接口类型。
  */
 internal val chatServiceModule = module {
-    single { ChatErrorReporter() }
+    single { ChatErrorReporter(get<AppScope>()) }
     single { AuxJobRegistry() }
     single { ManualCompressionRegistry() }
 

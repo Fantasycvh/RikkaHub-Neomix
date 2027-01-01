@@ -56,6 +56,7 @@ import app.androidrik.rikkahub.data.files.FileConversationScanner
 import app.androidrik.rikkahub.data.files.FileRefBackfillPending
 import app.androidrik.rikkahub.data.files.FileRefSync
 import app.androidrik.rikkahub.data.repository.ConversationRepository
+import app.androidrik.rikkahub.data.repository.GenerationFailureStore
 import app.androidrik.rikkahub.ui.pages.backup.components.RestoreRestartSignal
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -280,6 +281,7 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
             _startupState.value = StartupState.Failed(e.message ?: "Quarantine failed", canRetry = true)
             return
         }
+        if (downgraded != null) GenerationFailureStore.clearForDatabaseChange(noBackupFilesDir)
         val applied = try {
             PendingRestoreStore.applyIfPending(
                 filesDir,
@@ -297,11 +299,14 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
             _startupState.value = StartupState.Failed(e.message ?: "Restore failed", canRetry = true)
             return
         }
+        // 失败提示仅属于产生它的本机库。回滚会删除 applied 标记，需在回滚之前读取。
+        val databaseChanged = applied || PendingRestoreStore.hasApplied(filesDir)
         if (!applied) {
             // 上次启动换库成功但没活着确认（Room 打开失败/进程早死）：自动回滚
             runCatching { PendingRestoreStore.rollbackIfUnconfirmed(filesDir, dbFile) }
                 .onFailure { Log.e(TAG, "rollbackIfUnconfirmed failed", it) }
         }
+        if (databaseChanged && downgraded == null) GenerationFailureStore.clearForDatabaseChange(noBackupFilesDir)
         // 第 0.5 步：升级前快照（借鉴 NMoi `65e13bf`，台账 nmoi-agent.md §13.4 候选 4）。
         // 版本落后时 VACUUM INTO 一份完整库到 migration_snapshots/，给升级迁移链兜底。
         // **fail-open**：快照失败只记警告不拦启动——失败快照+成功迁移无损，拦启动反而把

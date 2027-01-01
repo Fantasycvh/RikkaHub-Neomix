@@ -97,6 +97,7 @@ class ConversationRepository(
     private val cardStateStore: app.androidrik.rikkahub.data.cards.CardStateStore? = null,
     /** 索引损坏后在后台重建全部索引用；测试不传时退化为同步重建。 */
     private val appScope: AppScope? = null,
+    internal val generationFailures: GenerationFailureStore? = null,
 ) {
     /** filesDir 是启动后不变的应用目录；同步核心无状态，lazy 单份即可 */
     private val fileRefSync by lazy {
@@ -612,6 +613,12 @@ class ConversationRepository(
                 fingerprint = fingerprint,
             )
         }
+        // 物理清理直接删库，不经过 ChatService.saveConversation 的消息差集。
+        generationFailures?.let { store ->
+            val removed = mutableSetOf<Uuid>()
+            candidates.forEach { id -> bodyById.getValue(id).messages.mapTo(removed) { it.id } }
+            store.removeMessages(conversationId, removed)
+        }
         Log.i(
             TAG,
             "pruneCompressedPrefix: removed ${candidates.size}/${summaries.size} nodes (conv=$conversationId)",
@@ -973,6 +980,8 @@ class ConversationRepository(
             true
         }
         if (!deleted) deleteRows()
+        // 失败提示不是可撤销的会话内容。LAN 删除需等待外层同步事务提交后统一清理。
+        if (propagatedAt == null) generationFailures?.clearConversation(conversation.id)
         val removedDraft = chatDraftStore?.onConversationDeleted(conversation.id)
         // 历史页撤销场景：deleteFiles=false 时保留附件文件，
         // 撤销窗口结束后由调用方清理（否则撤销恢复的对话附件会永久丢失）。

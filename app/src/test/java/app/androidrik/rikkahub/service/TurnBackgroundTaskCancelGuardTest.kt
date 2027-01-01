@@ -116,18 +116,20 @@ class TurnBackgroundTaskCancelGuardTest {
             combined.countOccurrences("session.beginGroupSpeakerTurn()") >= 2,
         )
         assertEquals(
-            "beginNewTurn 的调用点应恰好五处：队列派发、重新生成、继续生成、工作区 Notice 续跑、群成员点名回复",
-            5,
+            "beginNewTurn 的调用点应恰好六处：队列派发、重新生成、继续生成、工作区 Notice 续跑、群成员点名回复、失败卡重试",
+            6,
             // P0.5 起队列派发那条带归属令牌参数（session.beginNewTurn(queued.turnOwner)），
             // 故只匹配签名前缀，不限定无参形式。
             combined.countOccurrences("session.beginNewTurn("),
         )
-        // 四处异步启动点都必须在 appScope.launch 之前同步调用：协程体可能晚于 session.setJob(job) 才开始跑，
+        // 异步启动点都必须在 appScope.launch 之前同步调用：协程体可能晚于 session.setJob(job) 才开始跑，
         // 那时令牌还没换新，setJob 捕获到的就是上一轮的令牌。
         val launchMarkers = listOf(
             "ChatMessageDispatcher.kt" to (messageDispatcher to "private fun sendQueuedMessage"),
             "ChatService.kt" to (service to "fun regenerateAtMessage"),
             "ChatService.kt" to (service to "fun continueMessage"),
+            "ChatService.kt" to (service to "fun retryGenerationFailure"),
+            "ChatService.kt" to (service to "fun startWorkspaceContinuation"),
             "GroupDiscussionCoordinator.kt" to (groupCoordinator to "fun requestGroupReply"),
         )
         for ((fileName, sourceAndMarker) in launchMarkers) {

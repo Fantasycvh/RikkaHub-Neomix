@@ -502,6 +502,7 @@ class GenerationHandler(
         sharedMemory: SharedMemorySession? = null,
         /** 快速模型自动审批器（null 或设置未开启/非 GUARDED 档时不触发，零行为变化；上游 4da52bd79） */
         toolApprovalReviewer: ToolApprovalReviewer? = null,
+        onToolBatchStarted: (() -> Unit)? = null,
     ): Flow<GenerationChunk> = flow {
         val phoneUseDisplay = if (tools.any { it.name == PHONE_USE_TOOL_NAME }) {
             phoneUseBudget.pinDisplay(settings.displaySetting.phoneUseTargetMode)
@@ -574,6 +575,7 @@ class GenerationHandler(
             loopGate = loopGate,
             initialRecoveryHint = initialRecoveryHint,
             onMessagesCommitted = onMessagesCommitted,
+            onToolBatchStarted = onToolBatchStarted,
             onStreamInterrupted = onStreamInterrupted,
             consumeStepNotices = consumeStepNotices,
             consumeMidTurnSteering = consumeMidTurnSteering,
@@ -666,6 +668,7 @@ class GenerationHandler(
         val loopGate: LoopGateConfig?,
         val initialRecoveryHint: String?,
         val onMessagesCommitted: ((List<UIMessage>) -> Unit)?,
+        val onToolBatchStarted: (() -> Unit)?,
         val onStreamInterrupted: ((List<UIMessage>) -> Unit)?,
         val consumeStepNotices: (suspend (List<UIMessage>) -> List<UIMessage>)?,
         val consumeMidTurnSteering: (suspend (List<UIMessage>) -> List<UIMessage>)?,
@@ -866,6 +869,8 @@ class GenerationHandler(
                 if (handleUnauthorizedGroupToolsIfNeeded(toolsToProcess)) {
                     break
                 }
+                // An execution may have side effects even if its result never reaches the stream.
+                config.onToolBatchStarted?.invoke()
                 val batch = toolExecutor.executeBatch(
                     messages = messages,
                     toolsInternal = toolsInternal,

@@ -80,7 +80,7 @@ class ChatServiceModuleTest {
 
         val moduleSrc = mainSource("app/androidrik/rikkahub/di/ChatServiceModule.kt")
         val expectedBindings = listOf(
-            "single { ChatErrorReporter() }",
+            "single { ChatErrorReporter(get<AppScope>()) }",
             "single { AuxJobRegistry() }",
             "single { ManualCompressionRegistry() }",
             "single<TransformerChainRegistry>",

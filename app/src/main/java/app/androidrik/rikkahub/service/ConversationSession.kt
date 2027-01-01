@@ -56,6 +56,9 @@ internal data class ScheduledMemoryEvidenceSnapshot(
 internal class ConversationTurn(
     val owner: String,
 ) {
+    // Survives an approval resume, but never a background wake-up or a new turn.
+    var interactiveReply = false
+
     @Volatile
     var lastScheduledMemoryEvidence: ScheduledMemoryEvidenceSnapshot? = null
 

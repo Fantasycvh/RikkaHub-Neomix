@@ -20,6 +20,7 @@ import app.androidrik.rikkahub.data.repository.FavoriteRepository
 import app.androidrik.rikkahub.data.repository.FolderRepository
 import app.androidrik.rikkahub.data.repository.FilesRepository
 import app.androidrik.rikkahub.data.repository.GenMediaRepository
+import app.androidrik.rikkahub.data.repository.GenerationFailureStore
 import app.androidrik.rikkahub.data.repository.MemoryConsolidationRepository
 import app.androidrik.rikkahub.data.repository.MediaCreationRepository
 import app.androidrik.rikkahub.data.repository.MemoryRepository
@@ -68,6 +69,7 @@ val repositoryModule = module {
             get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
             cardStateStore = get(),
             appScope = get(),
+            generationFailures = GenerationFailureStore(get<Context>().noBackupFilesDir),
         )
     }
 

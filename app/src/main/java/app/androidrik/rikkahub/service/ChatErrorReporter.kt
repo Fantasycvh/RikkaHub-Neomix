@@ -1,6 +1,9 @@
 package app.androidrik.rikkahub.service
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,7 +15,7 @@ import kotlin.uuid.Uuid
  * 聊天错误卡的状态与上报（批次 8 从 [ChatService] 拆出）：持有错误列表、
  * 追加/去重/清除，供 ChatVM 的错误卡列表消费。
  */
-internal class ChatErrorReporter {
+internal class ChatErrorReporter(private val scope: CoroutineScope? = null) {
     private val _errors = MutableStateFlow<List<ChatError>>(emptyList())
     val errors: StateFlow<List<ChatError>> = _errors.asStateFlow()
 
@@ -22,19 +25,25 @@ internal class ChatErrorReporter {
         title: String? = null,
         solution: ChatErrorSolution? = null,
         autoDismiss: Boolean = true,
+        representedLocally: Boolean = false,
     ) {
         if (error is CancellationException) return
         // 线路侧拒绝（如中转重建 Gemini contents 丢 tool 消息）补一条可执行提示；
         // 判据见 ProviderErrorText 的 KDoc（真机 18/18 配平仍被拒）
         val shown = error.withProviderErrorHint()
-        _errors.update {
-            it + ChatError(
-                title = title,
-                error = shown,
-                conversationId = conversationId,
-                solution = solution,
-                autoDismiss = autoDismiss,
-            )
+        val event = ChatError(
+            title = title,
+            error = shown,
+            conversationId = conversationId,
+            solution = solution,
+            autoDismiss = autoDismiss,
+            representedLocally = representedLocally,
+        )
+        _errors.update { it + event }
+        // A replaced card no longer owns the usual five-second LaunchedEffect.
+        if (representedLocally) scope?.launch {
+            delay(5_000)
+            dismissError(event.id)
         }
     }
 
