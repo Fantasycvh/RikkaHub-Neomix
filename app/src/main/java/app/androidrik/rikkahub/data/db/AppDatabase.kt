@@ -22,6 +22,7 @@ import app.androidrik.rikkahub.data.db.dao.MemoryReviewCursorDAO
 import app.androidrik.rikkahub.data.db.dao.ManagedFileDAO
 import app.androidrik.rikkahub.data.db.dao.MediaCreationDAO
 import app.androidrik.rikkahub.data.db.dao.MemoryDAO
+import app.androidrik.rikkahub.data.db.dao.MemoryRelationDAO
 import app.androidrik.rikkahub.data.db.dao.MemoryFileDAO
 import app.androidrik.rikkahub.data.db.dao.MemoryFileVersionDAO
 import app.androidrik.rikkahub.data.db.dao.MemoryFileProgressDAO
@@ -50,6 +51,7 @@ import app.androidrik.rikkahub.data.db.entity.MediaCreationSessionEntity
 import app.androidrik.rikkahub.data.db.entity.MemoryConsolidationEntity
 import app.androidrik.rikkahub.data.db.entity.ManagedFileEntity
 import app.androidrik.rikkahub.data.db.entity.MemoryEntity
+import app.androidrik.rikkahub.data.db.entity.MemoryRelationEntity
 import app.androidrik.rikkahub.data.db.entity.MemoryFileEntity
 import app.androidrik.rikkahub.data.db.entity.MemoryFileVersionEntity
 import app.androidrik.rikkahub.data.db.entity.MemoryFileProgressEntity
@@ -79,6 +81,7 @@ import app.androidrik.rikkahub.utils.JsonInstant
         ConversationEntity::class,
         ConversationWorldBookStateEntity::class,
         MemoryEntity::class,
+        MemoryRelationEntity::class,
         SharedMemoryLibrary::class,
         SharedMemoryMember::class,
         SharedMemoryGrant::class,
@@ -112,7 +115,7 @@ import app.androidrik.rikkahub.utils.JsonInstant
         MessageFileRefEntity::class,
         LanConversationTombstoneEntity::class,
     ],
-    version = 94,
+    version = 95,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -278,6 +281,7 @@ import app.androidrik.rikkahub.utils.JsonInstant
         AutoMigration(from = 91, to = 92),
         AutoMigration(from = 92, to = 93),
         AutoMigration(from = 93, to = 94),
+        AutoMigration(from = 94, to = 95),
     ]
 )
 @TypeConverters(TokenUsageConverter::class)
@@ -289,6 +293,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun lanConversationTombstoneDao(): LanConversationTombstoneDAO
 
     abstract fun memoryDao(): MemoryDAO
+    abstract fun memoryRelationDao(): MemoryRelationDAO
     abstract fun sharedMemoryDao(): SharedMemoryDAO
     abstract fun memoryFileDao(): MemoryFileDAO
     abstract fun memoryFileVersionDao(): MemoryFileVersionDAO
@@ -345,7 +350,7 @@ abstract class AppDatabase : RoomDatabase() {
          * 双保险防再犯：SchemaVersionConsistencyTest 在编译期拿 schemas/ 最新 JSON 对账；
          * RikkaHubApp 启动哨兵在运行时拿 Room 真实开库版本兜底。
          */
-        const val SCHEMA_VERSION = 94
+        const val SCHEMA_VERSION = 95
     }
 }
 

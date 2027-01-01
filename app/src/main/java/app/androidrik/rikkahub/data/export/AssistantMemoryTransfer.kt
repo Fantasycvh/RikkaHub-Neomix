@@ -5,6 +5,8 @@ import app.androidrik.rikkahub.data.db.entity.MemoryFileEntity
 import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.model.MemoryKind
 import app.androidrik.rikkahub.data.model.MemoryMode
+import app.androidrik.rikkahub.data.model.MemoryRelation
+import app.androidrik.rikkahub.data.model.MemoryRelationType
 import app.androidrik.rikkahub.data.model.MemoryTaskStatus
 import app.androidrik.rikkahub.data.repository.MAX_MEMORY_FILE_BYTES
 import app.androidrik.rikkahub.data.repository.MemoryFileException
@@ -37,7 +39,11 @@ data class AssistantMemoryBundle(
     val sourceMode: String = MemoryMode.ENTRIES.name,
     val entries: List<ExportedMemoryEntry> = emptyList(),
     val files: List<ExportedMemoryFile> = emptyList(),
+    val relations: List<ExportedMemoryRelation> = emptyList(),
 )
+
+@Serializable
+data class ExportedMemoryRelation(val fromIndex: Int, val toIndex: Int, val type: String)
 
 @Serializable
 data class ExportedMemoryEntry(
@@ -70,12 +76,14 @@ data class MemoryImportCounts(
     val updated: Int = 0,
     val unchanged: Int = 0,
     val skipped: Int = 0,
+    val relationsAdded: Int = 0,
 ) {
     operator fun plus(other: MemoryImportCounts) = MemoryImportCounts(
         added = added + other.added,
         updated = updated + other.updated,
         unchanged = unchanged + other.unchanged,
         skipped = skipped + other.skipped,
+        relationsAdded = relationsAdded + other.relationsAdded,
     )
 }
 
@@ -122,6 +130,22 @@ sealed interface FileImportAction {
 internal suspend fun MemoryFileRepository.applyImportAction(storeId: String, action: FileImportAction) =
     writeFile(storeId, action.file.path, action.expectedRevision, action.file.pinned) { action.file.content }
 
+data class PendingRelation(
+    val from: NormalizedImportEntry,
+    val to: NormalizedImportEntry,
+    val type: MemoryRelationType,
+)
+
+/** Only entries confirmed by this import are eligible. Never resolve by a source store ID. */
+internal fun List<PendingRelation>.resolveRelations(
+    accepted: Map<NormalizedImportEntry, AssistantMemory>,
+): List<MemoryRelation> = mapNotNull { edge ->
+    val a = accepted[edge.from] ?: return@mapNotNull null
+    val b = accepted[edge.to] ?: return@mapNotNull null
+    if (a.id == b.id) return@mapNotNull null
+    MemoryRelation(a.id, b.id, edge.type).canonical()
+}.distinct()
+
 data class MemoryImportPlan(
     val bundle: AssistantMemoryBundle,
     val policy: MemoryImportConflictPolicy,
@@ -131,9 +155,12 @@ data class MemoryImportPlan(
     val fileCounts: MemoryImportCounts,
     val conflicts: List<MemoryImportConflict>,
     val warnings: List<String>,
+    val relations: List<PendingRelation> = emptyList(),
+    val unchangedEndpoints: Map<NormalizedImportEntry, AssistantMemory> = emptyMap(),
+    val targetStoreId: String? = null,
 ) {
     val totalCounts: MemoryImportCounts get() = entryCounts + fileCounts
-    val mutationCount: Int get() = entryActions.size + fileActions.size
+    val mutationCount: Int get() = entryActions.size + fileActions.size + relations.size
 }
 
 fun encodeAssistantMemoryBundle(
@@ -142,12 +169,19 @@ fun encodeAssistantMemoryBundle(
     entries: List<AssistantMemory>,
     files: List<MemoryFileEntity>,
     now: Long = System.currentTimeMillis(),
+    relations: List<MemoryRelation> = emptyList(),
 ): String {
+    val indices = entries.indices.groupBy { entries[it].id }.mapValues { it.value.singleOrNull() }
     val bundle = AssistantMemoryBundle(
         formatVersion = ASSISTANT_MEMORY_BUNDLE_VERSION,
         exportedAt = now,
         assistantName = assistantName,
         sourceMode = sourceMode.name,
+        relations = relations.mapNotNull { relation ->
+            val from = indices[relation.fromId] ?: return@mapNotNull null
+            val to = indices[relation.toId] ?: return@mapNotNull null
+            ExportedMemoryRelation(from, to, relation.type.name)
+        },
         entries = entries.map { entry ->
             ExportedMemoryEntry(
                 content = entry.content,
@@ -204,6 +238,8 @@ fun planAssistantMemoryImport(
     // 1. Entries planning: normalize, deduplicate inside bundle (keep last), then diff against existing.
     var entrySkipped = 0
     val dedupedEntries = linkedMapOf<EntryKey, NormalizedImportEntry>()
+    val sourceIndices = mutableMapOf<EntryKey, Int>()
+    val unchangedEndpoints = mutableMapOf<NormalizedImportEntry, AssistantMemory>()
     bundle.entries.forEachIndexed { index, raw ->
         val normalized = normalizeEntry(raw)
         if (normalized == null) {
@@ -212,6 +248,7 @@ fun planAssistantMemoryImport(
             return@forEachIndexed
         }
         val key = EntryKey(normalized.content, normalized.kind)
+        sourceIndices[key] = if (key in sourceIndices) -1 else index
         if (key in dedupedEntries) {
             entrySkipped++
             warnings += "Entry duplicate in bundle: ${normalized.content.take(40)}"
@@ -219,7 +256,7 @@ fun planAssistantMemoryImport(
         dedupedEntries[key] = normalized
     }
 
-    val existingEntryMap = existingEntries.associateBy { EntryKey(it.content.trim(), it.kind) }
+    val existingEntryMap = existingEntries.groupBy { EntryKey(it.content.trim(), it.kind) }
     val entryActions = mutableListOf<EntryImportAction>()
     var entryAdded = 0
     var entryUpdated = 0
@@ -227,10 +264,11 @@ fun planAssistantMemoryImport(
     var projectedEntryCount = existingEntries.size
 
     dedupedEntries.forEach { (key, incoming) ->
-        val existing = existingEntryMap[key]
+        val existing = existingEntryMap[key]?.last()
         if (existing != null) {
             if (entryMatches(existing, incoming)) {
                 entryUnchanged++
+                unchangedEndpoints[incoming] = existing
             } else {
                 conflicts += MemoryImportConflict(
                     isFile = false,
@@ -321,6 +359,28 @@ fun planAssistantMemoryImport(
         }
     }
 
+    // Entry deduplication keeps the last record; it must not also merge graph identities.
+    val eligible = unchangedEndpoints.keys + entryActions.map { action ->
+        when (action) {
+            is EntryImportAction.Add -> action.entry
+            is EntryImportAction.Update -> action.entry
+        }
+    }
+    val endpoints = sourceIndices.mapNotNull { (key, index) ->
+        val entry = dedupedEntries.getValue(key)
+        if (index < 0 || existingEntryMap[key].orEmpty().size > 1 || entry !in eligible) null else index to entry
+    }.toMap()
+    val relations = bundle.relations.mapNotNull { edge ->
+        val a = endpoints[edge.fromIndex] ?: return@mapNotNull null
+        val b = endpoints[edge.toIndex] ?: return@mapNotNull null
+        val type = MemoryRelationType.entries.find { it.name == edge.type } ?: return@mapNotNull null
+        if (a == b) return@mapNotNull null
+        if (type.symmetric && edge.fromIndex > edge.toIndex) PendingRelation(b, a, type)
+        else PendingRelation(a, b, type)
+    }.distinct()
+    val discarded = bundle.relations.size - relations.size
+    if (discarded > 0) warnings += "Skipped $discarded duplicate, invalid or ambiguous memory relations"
+
     return MemoryImportPlan(
         bundle = bundle,
         policy = policy,
@@ -340,6 +400,8 @@ fun planAssistantMemoryImport(
         ),
         conflicts = conflicts,
         warnings = warnings,
+        relations = relations,
+        unchangedEndpoints = unchangedEndpoints,
     )
 }
 

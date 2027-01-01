@@ -2,4 +2,11 @@
 from build_group_chat_g01_host import build_host
 
 if __name__ == "__main__":
-    build_host("proactive-memory-extension", ("ui/pages/chat/ProactiveMemoryExtensionDeviceTest.kt",))
+    build_host("proactive-memory-extension", (
+        "ui/pages/chat/ChatFollowUpDeviceTest.kt",
+        "data/repository/SharedMemoryInstrumentedTest.kt",
+        "data/repository/MemoryRelationInstrumentedTest.kt",
+        "service/ChatApprovalDeviceTest.kt",
+        "ui/pages/setting/memory/SharedMemoryUiTest.kt",
+        "ui/pages/chat/ProactiveMemoryExtensionDeviceTest.kt",
+    ))

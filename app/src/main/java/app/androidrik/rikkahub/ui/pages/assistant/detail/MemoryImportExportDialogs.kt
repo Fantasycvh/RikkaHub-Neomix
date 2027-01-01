@@ -171,7 +171,7 @@ internal fun rememberMemoryTransferController(
                                 applied.updated,
                                 applied.unchanged,
                                 applied.skipped,
-                            ),
+                            ) + if (plan.relations.isNotEmpty()) " · 新增关系 ${applied.relationsAdded} 条" else "",
                             type = ToastType.Success,
                         )
                     } catch (cancelled: CancellationException) {
@@ -252,6 +252,12 @@ internal fun MemoryImportPreviewDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
+                if (plan.bundle.relations.isNotEmpty()) {
+                    Text(
+                        "将合并 ${plan.relations.size} 条候选关系，重复或失效的关系会跳过",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 val policies = listOf(
                     MemoryImportConflictPolicy.OVERWRITE to stringResource(R.string.memory_transfer_policy_overwrite),
                     MemoryImportConflictPolicy.SKIP to stringResource(R.string.memory_transfer_policy_skip),

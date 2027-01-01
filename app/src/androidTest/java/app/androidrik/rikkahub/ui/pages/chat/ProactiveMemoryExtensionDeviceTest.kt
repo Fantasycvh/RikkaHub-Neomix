@@ -15,6 +15,10 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.androidrik.ai.provider.*
+import app.androidrik.ai.ui.UIMessage
+import app.androidrik.rikkahub.data.db.AppDatabase
+import app.androidrik.rikkahub.data.repository.ConversationRepository
+import app.androidrik.rikkahub.data.repository.MemoryChatSource
 import app.androidrik.rikkahub.*
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.memoryId
@@ -52,6 +56,93 @@ class ProactiveMemoryExtensionDeviceTest {
     private fun clickTag(tag: String) {
         val node = compose.onNodeWithTag(tag)
         runCatching { node.performScrollTo() }; node.performClick(); compose.mainClock.advanceTimeBy(300)
+    }
+
+    @Test fun editRelationsAndLocateOriginFromBothNavigationModes() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        check(context.packageName == "app.androidrik.rikkahub.nativeverification.debug")
+        // Only this isolated verification package: a failed prior run may leave the crash-recovery gate set.
+        val app = context.applicationContext as RikkaHubApp
+        withContext(Dispatchers.Main) { app.resumeAfterCrashRecovery() }
+        check(app.awaitBootReady(30_000))
+        val koin = GlobalContext.get()
+        val settings = koin.get<SettingsStore>().also { it.awaitLoaded() }
+        val original = settings.settingsFlow.value
+        val memoryRepo = koin.get<MemoryRepository>()
+        val chats = koin.get<ConversationRepository>()
+        val assistant = Assistant(name = "关系网验收", enableMemory = true)
+        val store = assistant.memoryId()
+        val user = UIMessage.user("下周参加面试")
+        val node = MessageNode.of(user)
+        val chat = Conversation(assistantId = assistant.id, messageNodes = listOf(node))
+        val viewModels = ViewModelStore()
+        var activity: ActivityScenario<SketchTestHostActivity>? = null
+        try {
+            settings.update { original.copy(assistants = original.assistants + assistant, assistantId = assistant.id) }
+            chats.insertConversation(chat)
+            val source = checkNotNull(MemoryChatSource.capture(chat, user.id))
+            val first = memoryRepo.createMemoryInStore(store, "周三面试", chatSource = source)
+            val other = memoryRepo.createMemoryInStore(store, "准备作品集")
+            val vm = koin.get<AssistantDetailVM> { parametersOf(assistant.id.toString()) }
+            viewModels.put("relations", vm)
+            val stack = mutableStateListOf<NavKey>(Screen.SettingScheduledTasks)
+            val nav = Navigator(stack)
+            var evidence by mutableIntStateOf(0)
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation
+                .executeShellCommand("am start -W -n ${context.packageName}/app.androidrik.rikkahub.SketchTestHostActivity")).use { it.readBytes() }
+            activity = ActivityScenario.launch(Intent(context, SketchTestHostActivity::class.java))
+            activity.onActivity { host -> host.setContent {
+                val currentSettings by settings.settingsFlow.collectAsStateWithLifecycle()
+                CompositionLocalProvider(LocalSettings provides currentSettings,
+                    LocalToaster provides rememberToasterState(), LocalNavController provides nav) {
+                    MaterialTheme { Surface(Modifier.fillMaxSize()) {
+                        MemoryGarden(assistant, listOf(first, other), vm)
+                        if (evidence != 0) key(evidence) {
+                            MemoryEvidenceSheet(store, first, { evidence = 0 }) { vm.memoryEvidence(store, first.id) }
+                        }
+                    } }
+                }
+            } }
+            compose.waitForIdle()
+            clickText("关系网")
+            clickTag("memory_relation_add")
+            clickText("终点：选择记忆")
+            clickText("准备作品集")
+            clickText("依赖")
+            clickTag("memory_relation_save")
+            pump("relation graph") { compose.onAllNodesWithText("1 条关联").fetchSemanticsNodes().isNotEmpty() }
+            val dao = koin.get<AppDatabase>().memoryRelationDao()
+            assertEquals(MemoryRelation(first.id, other.id, MemoryRelationType.DEPENDS_ON),
+                dao.list(store).single().relation())
+            compose.onNodeWithContentDescription("编辑关系").performScrollTo().performClick()
+            clickText("相互矛盾")
+            clickTag("memory_relation_save")
+            pump("edit relation") { dao.list(store).singleOrNull()?.type == MemoryRelationType.CONTRADICTS }
+            compose.onNodeWithContentDescription("删除关系").performScrollTo().performClick()
+            clickText("删除关系")
+            pump("delete relation") { dao.list(store).isEmpty() }
+            assertEquals(2, memoryRepo.getMemoriesOfAssistant(store).size)
+            for (im in listOf(false, true)) {
+                compose.runOnIdle {
+                    stack.clear()
+                    if (im) stack.add(Screen.Home)
+                    stack.add(Screen.SettingScheduledTasks)
+                    evidence = if (im) 2 else 1
+                }
+                val tag = "memory_source_${user.id}"
+                pump("source link") { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+                clickTag(tag)
+                pump("source destination") { nav.currentChat?.id == chat.id.toString() }
+                assertEquals(node.id.toString(), nav.currentChat?.nodeId)
+                assertEquals(im, nav.isImMode)
+            }
+        } finally {
+            activity?.close()
+            withContext(Dispatchers.Main) { viewModels.clear() }
+            chats.deleteConversation(chat)
+            memoryRepo.deleteMemoriesOfAssistant(store)
+            settings.update { original }
+        }
     }
 
     @Test fun sqlClaimsUiNavigationTimeAndReadOnlyEvidence() = runBlocking {

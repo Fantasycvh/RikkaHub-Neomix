@@ -21,6 +21,8 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.ai.regex.splitSlashPattern
+import app.androidrik.rikkahub.data.db.dao.MemoryRelationDAO
+import app.androidrik.rikkahub.data.export.resolveRelations
 import app.androidrik.rikkahub.data.export.AssistantMemoryBundle
 import app.androidrik.rikkahub.data.export.applyImportAction
 import app.androidrik.rikkahub.data.export.EntryImportAction
@@ -78,6 +80,7 @@ class AssistantDetailVM(
     private val id: String,
     private val settingsStore: SettingsStore,
     private val memoryRepository: MemoryRepository,
+    private val memoryRelationDao: MemoryRelationDAO,
     private val filesManager: FilesManager,
     private val skillManager: SkillManager,
     private val workspaceRepository: WorkspaceRepository,
@@ -626,14 +629,16 @@ class AssistantDetailVM(
             storeId, memoryId, expectedRevision = revision, reason = "User restored from recycle bin",
         )
 
+    internal val relations = MemoryRelationAccess(assistantId, settingsStore, memoryRelationDao)
+
     suspend fun exportMemoryBundle(storeId: String): Pair<String, Pair<Int, Int>> = withContext(Dispatchers.Default) {
-        settingsStore.awaitLoaded()
-        val current = settingsStore.settingsFlow.value.getAssistantById(assistantId) ?: assistant.value
+        val current = relations.transferOwner(storeId)
         val entries = memoryRepository.getMemoriesOfAssistant(storeId)
         val files = memoryFiles.list(storeId)
         val encoded = encodeAssistantMemoryBundle(
             assistantName = current.name,
             sourceMode = current.memoryMode,
+            relations = memoryRelationDao.list(storeId).map { it.relation() },
             entries = entries,
             files = files,
         )
@@ -653,6 +658,7 @@ class AssistantDetailVM(
         bundle: AssistantMemoryBundle,
         policy: MemoryImportConflictPolicy,
     ): MemoryImportPlan = withContext(Dispatchers.Default) {
+        relations.transferOwner(storeId)
         val entries = memoryRepository.getMemoriesOfAssistant(storeId)
         val files = memoryFiles.list(storeId)
         planAssistantMemoryImport(
@@ -660,12 +666,15 @@ class AssistantDetailVM(
             existingEntries = entries,
             existingFiles = files,
             policy = policy,
-        )
+        ).copy(targetStoreId = storeId)
     }
 
     suspend fun applyMemoryImport(storeId: String, plan: MemoryImportPlan): MemoryImportCounts = appScope.async(Dispatchers.Default) {
         var added = 0
         var updated = 0
+        require(plan.targetStoreId == storeId) { "导入目标已变更，请重新预览" }
+        relations.transferOwner(storeId)
+        val accepted = plan.unchangedEndpoints.toMutableMap()
         var skipped = plan.totalCounts.skipped
         val unchanged = plan.totalCounts.unchanged
 
@@ -685,7 +694,7 @@ class AssistantDetailVM(
                             dueAt = e.dueAt,
                             aliases = e.aliases,
                         )
-                        if (e.kind == MemoryKind.TASK && e.taskStatus != created.taskStatus) {
+                        accepted[e] = if (e.kind == MemoryKind.TASK && e.taskStatus != created.taskStatus) {
                             memoryRepository.setTaskStatusInStore(
                                 storeId = storeId,
                                 id = created.id,
@@ -694,7 +703,7 @@ class AssistantDetailVM(
                                 actor = "USER",
                                 reason = "User imported memory bundle",
                             )
-                        }
+                        } else created
                         added++
                     }
 
@@ -714,7 +723,7 @@ class AssistantDetailVM(
                             dueAt = e.dueAt,
                             aliases = e.aliases,
                         )
-                        if (e.kind == MemoryKind.TASK && e.taskStatus != modified.taskStatus) {
+                        accepted[e] = if (e.kind == MemoryKind.TASK && e.taskStatus != modified.taskStatus) {
                             memoryRepository.setTaskStatusInStore(
                                 storeId = storeId,
                                 id = modified.id,
@@ -723,7 +732,7 @@ class AssistantDetailVM(
                                 actor = "USER",
                                 reason = "User imported memory bundle",
                             )
-                        }
+                        } else modified
                         updated++
                     }
                 }
@@ -748,7 +757,14 @@ class AssistantDetailVM(
             }
         }
 
-        MemoryImportCounts(added = added, updated = updated, unchanged = unchanged, skipped = skipped)
+        val relations = plan.relations.resolveRelations(accepted)
+        val relationsAdded = if (relations.isEmpty()) 0 else {
+            val current = settingsStore.settingsFlow.value.getAssistantById(assistantId)
+            if (current?.memoryId() != storeId) 0 else memoryRelationDao.merge(
+                storeId, relations, accepted.values.associate { it.id to it.revision },
+            )
+        }
+        MemoryImportCounts(added, updated, unchanged, skipped, relationsAdded)
     }.await()
 
     fun checkAvatarDelete(old: Assistant, new: Assistant) {

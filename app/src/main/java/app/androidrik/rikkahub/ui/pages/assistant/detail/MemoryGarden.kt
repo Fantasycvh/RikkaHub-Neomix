@@ -140,6 +140,7 @@ internal fun MemoryGarden(assistant: Assistant, memories: List<AssistantMemory>,
             FilterChip(view == "cards", { view = "cards" }, label = { Text(stringResource(R.string.memory_garden_view_cards)) })
             FilterChip(view == "timeline", { view = "timeline" }, label = { Text(stringResource(R.string.memory_garden_view_timeline)) })
             FilterChip(view == "stars", { view = "stars" }, label = { Text(stringResource(R.string.memory_garden_view_stars)) })
+            FilterChip(view == "relations", { view = "relations" }, label = { Text("关系网") })
             AppTextButton(onClick = { navController.navigate(Screen.SettingScheduledTasks) }) { Text(stringResource(R.string.memory_garden_manage_followups)) }
         }
         AppTextField(state = search, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -170,6 +171,8 @@ internal fun MemoryGarden(assistant: Assistant, memories: List<AssistantMemory>,
                         onRuns = { followUps[memory.id]?.let { navController.navigate(Screen.SettingScheduledTaskRuns(it.id)) } })
                 }
             }
+        } else if (view == "relations") {
+            MemoryRelationView(storeId, memories, visible, vm, Modifier.weight(1f)) { editing = it }
         } else if (view == "stars") {
             starStateHolder.SaveableStateProvider("$storeId-stars") {
                 MemoryStarMap(storeId, memories, visible, "$filter:$query",

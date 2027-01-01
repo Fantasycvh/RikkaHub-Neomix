@@ -108,6 +108,7 @@ val viewModelModule = module {
             id = it.get(),
             settingsStore = get(),
             memoryRepository = get(),
+            memoryRelationDao = get<app.androidrik.rikkahub.data.db.AppDatabase>().memoryRelationDao(),
             filesManager = get(),
             skillManager = get(),
             workspaceRepository = get(),
