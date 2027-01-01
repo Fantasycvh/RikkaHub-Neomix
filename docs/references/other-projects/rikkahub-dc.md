@@ -26,7 +26,7 @@
 - **配套 UI 与命令**：新建群聊弹窗、群聊模板（增删改）、8 项可编辑角色提示词（`{{self}}`/`{{members}}`/`{{main}}`/`{{reviewer}}`/`{{subs}}`）、任务管理页（增删改、跳过、拖动排序、手动执行）、Agents 管理页、子 Agent 折叠摘要卡、顶栏阶段与运行人数、`/stop` `/plan` `/clear` `/retry` `/tasks` `/pause` `/resume` 与 `@成员` 直接点名、全局搜索角色标签。
 - **非群聊改动**：工作区 `@` 文件补全全局索引缓存 + 变更版本号失效、崩溃日志写入设备/应用/时间元信息头与邮件附件反馈按钮、软件内离线许可查看页、长标题 `basicMarquee()`、关于/赞助页改版与移除彩蛋音效。
 
-## 二、值得借鉴（按价值排序，均未实施）
+## 二、值得借鉴（首轮评估，实施进度见第六节）
 
 | 优先级 | 项 | DC 实现（外仓路径） | 本仓现状与建议 |
 |---|---|---|---|
@@ -35,7 +35,7 @@
 | **中低** | **群聊任务协作 UX（仅借界面形态，不借编排）** | ① 规划消息的「编辑规划 + 任务跳过/排序/附加要求」确认卡（`ui/components/message/ChatMessage.kt`、`ui/components/ai/GroupTasksPicker.kt`）；② 子 Agent 工作过程折叠摘要卡（运行中 spinner / 完成或失败标记 / 首行预览 / 耗时 / token）；③ `@成员` 直接点名补全与路由（`ui/components/ai/completion/GroupMentionCompletionProvider.kt`）；④ 群聊管理页按成员累计 token 用量展示。 | 本仓群聊聚焦讨论/主持人路由，尚缺“规划确认卡 + 子任务折叠摘要 + 群内 `@成员` 点名”。后续若拓展任务协作模式，可借鉴这些 UI 形态，但底层编排仍须走本仓授权、预算与压缩管线。 |
 | **低** | **崩溃日志元信息头** | `utils/CrashHandler.kt` 写入 `Brand / Model / Device / Android (API) / ABI / Package / Version / Time / Thread`，且 `clearCrashed` 后保留日志文件供邮件 `ACTION_STREAM` 附件反馈。 | 本仓 `app/src/main/java/app/androidrik/rikkahub/utils/CrashHandler.kt` 已有脱敏堆栈、内存 log ring 与最近 5 份轮转，只需按需补充数行设备/版本元信息头；是否加反馈按钮视分发需求而定。 |
 | **低** | **软件内离线许可查看页** | `ui/pages/setting/SettingLicensePage.kt` 从 `assets/licenses/` 读取并分 Tab 展示 `LICENSE.txt`（AGPL-3.0）与 `THIRD_PARTY_LICENSES.txt`。 | 本仓 `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingAboutPage.kt` 目前点击开源许可直接外跳 GitHub URL。 |
-| **低** | **全局搜索群聊发言者标注 & 标题跑马灯** | `ui/pages/search/SearchPage.kt` 显示主/审查/子 Agent 标签；会话列表与顶栏长标题改用 `basicMarquee()`。 | 本仓 `app/src/main/java/app/androidrik/rikkahub/ui/pages/search/SearchVM.kt` 无群聊发言者标签。若补齐，应走 FTS 索引或轻投影字段，**不要抄 DC 的 N+1 全量加载**；列表大量跑马灯影响视觉安静度与功耗，仅顶栏可酌情考虑。 |
+| **低** | **全局搜索群聊发言者标注 & 标题跑马灯** | `ui/pages/search/SearchPage.kt` 显示主/审查/子 Agent 标签；会话列表与顶栏长标题改用 `basicMarquee()`。 | 已落地：搜索使用群聊发言者轻投影，避免 N+1 全量加载；会话标题仅在可见、允许动效且文字溢出时滚动。 |
 
 ## 三、已有等价 / 本仓已领先（勿替换）
 
@@ -78,3 +78,6 @@
     - 单元测试与构建：24 个目标单测套件共 169 项全部通过（0 失败 / 0 跳过）；`:app:assembleDebug` 构建通过；`audit_ime_trap.py`（`A=0, A'=0`，新增与修改文件无告警）及 `audit_docs_status.py`（`L=0, N=0`）通过。
     - 真机验收（`PJX110` / `app.androidrik.rikkahub.debug`，`app-arm64-v8a-debug.apk`）：`logcat` 全程零崩溃与零 `SQLiteException`，测试数据已清理。实测通过顶栏长标题 `basicMarquee()` 动画与布局、群聊模板保存/套用/重命名/删除与 IME 协同、顶栏及群聊列表复制群聊（空白历史与敏感授权未继承提示）、群聊前导 `@成员` 补全与插入（`当前选中` 标注，且未混入所绑工作区）、成员 Token 用量空态面板、以及 `SearchPage` 真实 SQLite FTS 查询。因设备无预存带消息群聊且既有工作区 `rikkahub_plus_ziyong` 的 `FILES` 根目录为空，单聊工作区文件补全弹层、非空成员 Token 用量累计、入队路由及搜索群聊发言者徽标渲染由前述单元测试与 `:app:assembleDebug` 覆盖验证。
   - 未做项：软件内离线许可查看页、规划确认流、LLM 自动审批、并行共享工作区。
+
+- **2027-01-01**：补齐聊天侧栏和首页会话列表的长标题跑马灯，与顶栏共用 `conversationTitleMarquee()`。侧栏关闭、标题离开视口、页面不活跃、窗口失焦或开启减弱动效时，标题恢复单行省略。
+  - Android 15 真机隔离同包测试 `conversationTitleMarqueeRespectsVisibilityAndReducedMotion` 通过，验证长标题在启用、停用和系统减弱动效切换时的排版。
