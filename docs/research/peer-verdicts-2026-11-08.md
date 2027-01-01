@@ -1246,3 +1246,60 @@ Miffan `702c19a8`（12-20）、purrcat `0f891251`（12-09）、MineChat `32d4b05
 4. **大依赖批升级**：12-09 挂账未做，需按当前版本矩阵重评。
 5. **用户拍板暂缓 / 产品决定不做（非默认待办）**：TodoWrite 回执瘦身（12-12 候选 7，暂缓）；L3Hub 联网隔离 seccomp（产品决定未做）；`#2488` API Key 保险库与 Thinking Machines 图标（已明确不做/跳过）。
 6. **P3 观察小件（源码核实未做，不主动推）**：§14.2 #3 状态栏回顶按前台页分派、#4 用量热力图按天筛选、#5 LaTeX 装饰表格/盒子；以及 ~~MCP 自定义超时（`#2519`）~~（已于 12-31 晚落地 `085226dfb4`）、MCP 手动图标（`#2515`）、日历改/删（`#2512`）、端侧离线 TinyASR（`#2506`）、持久化版 `TOOL_INTERRUPTED` 补桩等。
+
+## 二十二、2027-01-01 NMoi 专项增量判决（`aa1d6cec5c..901f3e65`，14 提交，D647/D648）
+
+> 范围：NMoi `origin/main` 经 `ls-remote` 核对仍为 `901f3e65e9edccc7ccc389ce3c77ccde1c535390`；相对 12-30 已评估锚点 `aa1d6cec5c` 新增 14 提交（12-31 23:13 至 01-01 10:45）。逐文件评估见 [nmoi-agent.md §13.10](../references/other-projects/nmoi-agent.md)。**总评：新候选 2（P2×1、P3×1）；实施 0；其余为已有等价、不同构或文档/测试。**
+
+### 22.1 本轮新候选
+
+| 优先级 | 来源 | 候选 | 判据与落点 |
+|---|---|---|---|
+| **P2** | NMoi D648 `c0cb9a40` | **持久化报错块**：终态生成失败保留为可关闭的会话内提示，记录类别/状态码/错误文本，但不进入模型上下文 | NMoi `Part::Error` 由 `Storage::append_error_message` 追加、`wire.rs` 跳过、`dismiss_error` 已读；取消与主动停止不挂。本仓 [ChatErrorReporter.kt](../../app/src/main/java/app/androidrik/rikkahub/service/ChatErrorReporter.kt#L15-L16) 只存内存，[ErrorCard.kt](../../app/src/main/java/app/androidrik/rikkahub/ui/components/ui/ErrorCard.kt#L116-L117) 默认约 5 秒消失；[UIMessagePart.kt](../../ai/src/main/java/app/androidrik/ai/ui/UIMessagePart.kt#L73-L181) 无持久化错误。可扩展现有 `uiNotice`（[UiNotice.kt](../../ai/src/main/java/app/androidrik/ai/ui/UiNotice.kt#L15-L87)）而非照搬 Rust 类型；红线是出向请求整条跳过「只剩报错」的消息，不能剥 part 后留下空 assistant；取消/停止不记失败。 |
+| **P3** | NMoi D648 `c0cb9a40` | **子代理运行状态查询** `sub_agent_status {job_id}` → 终态/原因 | NMoi 的 `SubAgentHost::status` + FFI job 表 `reason` 支持按 job id 查询 `running/done/failed/cancelled`。本仓 [SubagentTools.kt](../../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/SubagentTools.kt#L50-L110) 已有 `runId/status/summary/error`，[`list_agents`](../../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/SubagentTools.kt#L268) 只列预设；主路径由完成通知与 `await_background_tasks` 驱动。可选补只读查询，不改成轮询，优先级低于报错块。 |
+
+### 22.2 已有等价 / 不吸收 / 不同构
+
+- **D648 重试编排、流式重试、进度提示**——已有等价：本仓 [RetrySetting](../../ai/src/main/java/app/androidrik/ai/provider/ProviderSetting.kt#L21-L27) 的任意 `delaysSeconds` 阶梯支持全局/单提供商覆盖，并保留半截输出草稿；[withGenerationRetry](../../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationRetryPolicy.kt#L27-L94) 已做重试预算、多 Key 转移、零输出重试、等待状态；[GenerationErrorPolicy.kt](../../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationErrorPolicy.kt#L29-L92) 已处理可重试状态、`Retry-After`/准入限流、内容风控、鉴权与半截输出。公式/时刻表编辑器、独立网络开关收益低，不立项；并发抖动仅留作以后可选小增强。
+- **D647 B1/B2 编辑与附件事务、幂等回执**——不同构：NMoi 就地改单元并提交后删文件；本仓是会话实体 + 消息版本树，旧分支仍引用附件。附件回收已有 [deleteFilesWithReferenceCheck](../../app/src/main/java/app/androidrik/rikkahub/data/repository/ConversationRepository.kt#L1008-L1025) 保护消息与草稿引用，不按 NMoi 删文件模型改造。
+- **D647 B3 定时任务串行/条件回执**——已有等价且约束更细：本仓 [ScheduledTaskDAO.kt](../../app/src/main/java/app/androidrik/rikkahub/data/db/dao/ScheduledTaskDAO.kt#L36-L96) 的 `claim`/`claimOnce` 以 `WHERE next_run_at = :seen` 乐观锁认领，另有单次快照校验及 `deferFollowUp` 防覆盖新重排。
+- **D647 B4 恢复前核对**——已有等价：本仓 [PendingRestoreStore.kt](../../app/src/main/java/app/androidrik/rikkahub/data/sync/PendingRestoreStore.kt#L14-L50) 已由 D596 吸收 fail-closed、marker 最后写、头/大小校验、`baseDigest` 与回滚。
+- **D647 B5 游标按单元**——不适用：本仓消息树/懒加载窗口无 unit `first_seq/MAX(seq)` 结构。
+- **D647 S1 搜索下推**——已有等价：本仓 [MessageFtsManager.kt](../../app/src/main/java/app/androidrik/rikkahub/data/db/fts/MessageFtsManager.kt#L225-L254) 已在 `LIMIT 50` 前用 `assistantIds` 过滤。
+- **D647 S3 世界书原子写 / S11 备份预检忙碌**——NMoi Android 本地状态机修复，本仓路径不同，本次未发现同构缺口，不立项。
+- **D647 S4 工作区不数文件**——已有异步口径：本仓 [WorkspaceVM.kt](../../app/src/main/java/app/androidrik/rikkahub/ui/pages/extensions/workspace/WorkspaceVM.kt#L57-L72) 在 `viewModelScope` 后台补算 `diskSize`，列表不阻塞。
+- **D647 S7 计量按内容指纹 + 锁不跨 IO + 代次收结果**——通用并发判据（旧异步结果不得覆盖新指纹、锁不跨 IO、失败不记指纹）；本仓顶栏用量走 `produceState`，未发现同构竞态，记账不立项。
+- **测试/clippy/文档/发版**——`9481dd0d`、`ee4e9a99`、`d9561257`、`8850d130`、`3ed848a6` 为 D648 后续修复与测试；`80b70507`、`154f72f9`、`e9424269` 为验证与 v1.1 发版记录；无候选。
+
+### 22.3 review-followups 是未做计划，不是新能力
+
+`901f3e65` 的 `notes/design/review-followups.md` 明列上游尚未实施的 S2/S8/S11/S6/S5/S9/S10 及若干剩余项，不计入本轮功能增量。S2 本仓已有 `PersistedTextFieldState` 本地权威 + 离开页 flush；S8 的 `PageCache`、S11 的 `LogFile` 在本仓无同构对象；S5/S9/S10 强绑定 NMoi FFI/页面树/终端锁。**S6（D629 长消息块级虚拟化）仍为未实施性能观察项**，与既有长线判断一致，不升级为正式候选。
+
+## 二十三、2027-01-01 NMoi 上下文管理、安全设计与隐私专项判决（基线 `901f3e65`）
+
+> 范围：只读审查 NMoi 的 `crates/core/src/{budget,router,archive,compress,facts,images,view_media,overflow,degenerate,tokens,secrets,forge*,shell*,policy,proxy*,mcp,workspace}.rs`、Android `Vault.kt` / 备份加密 / Manifest / 网络安全配置及 `notes/`，对照本仓现有实现与既有用户决定。逐项证据见 [nmoi-agent.md §13.11](../references/other-projects/nmoi-agent.md)。**结论：本仓已有输出压缩、压缩覆盖阶梯、锚定文件访问、Shell 分档审批与图片淘汰；不重复立项。真正新增待拍板为 P2 校准项 1 个、P3 多模态 1 个；既有落盘凭据治理 P2 获得更强的参考实现。**
+
+### 23.1 候选增量
+
+| 优先级 | 候选 | 判据与边界 |
+|---|---|---|
+| **P2（并入既有）** | **工具输出落盘/归档写入时凭据脱敏**，补全既有「出站敏感文本过滤 / 落盘明文凭据治理」 | 本仓 [ToolOutputCompressor.kt](../../app/src/main/java/app/androidrik/rikkahub/data/ai/ToolOutputCompressor.kt) 的分级降级/原输出回取已强，但组件本身未见凭据脱敏调用；先核对调用链，再前移到写原输出副本和送去总结之前。NMoi `ArchiveEntry::capture` 只在归档写入等窄路径调用 `redact`，普通正文/最新小输出仍原样；其 `validate.rs` + `heal.rs` 可作既有落盘修复候选的参考（深度检查四类文本保存面、手动原地脱敏、重建归档 ref/哈希/物化文件）。NMoi **没有现成通用出站 DLP**，策略仍需本仓拍板。 |
+| **P2（校准项）** | **自动压缩先扣固定开销** | NMoi `Budget::with_reserve_fixed` 方向正确，但只在定义/测试；生产 `crates/ffi/src/turn.rs:731-745` 只传窗口与输出预留，固定成本为 0，缓存回本函数也未见生产调用。本仓应先复核聊天自动压缩比例是否计入系统提示、工具 Schema、常驻世界书；若是，先扣最坏固定占用 + 输出预留，再以真实 usage 验证，不照搬公式和阈值。 |
+| **P3** | **媒体上下文扩到视频/音频/PDF，分类限额** | NMoi `images.rs` 已真实覆盖四种，默认 20/4/4/4、硬顶 100，同类淘汰、临时额度、`view_media` 按模型能力准入并给替代方案；清单纯进程内存是局限。本仓 [ContextImageEvictionTransformer.kt](../../app/src/main/java/app/androidrik/rikkahub/data/ai/transformers/ContextImageEvictionTransformer.kt) 目前只处理 Image，可扩类并明确状态归属。 |
+| **P3（观察）** | **流式退化早期止损** | NMoi `degenerate.rs` / `agent.rs` 实际只裁 reasoning 的 n-gram 重复段，不中止正文生成；n=5、连续 20 次、最少 2000 词门控，CJK 按字切词。可作本仓回合间 loop detector 的补充观察，不列大项。 |
+
+### 23.2 已有等价 / 不立项（防重复）
+
+- **上下文压缩/输出治理**：本仓 [ToolOutputCompressor.kt](../../app/src/main/java/app/androidrik/rikkahub/data/ai/ToolOutputCompressor.kt) 已有四级降级、头尾保护、关键原子索引、`/tool_outputs` 原输出回提，且失败不改工具执行结论；[CompressionLadder.kt](../../app/src/main/java/app/androidrik/rikkahub/data/ai/compression/CompressionLadder.kt) 已有硬事实覆盖闸、取消不降档、确定性兜底。NMoi R4 `prior_read` 生产未填（只路由普通工具结果），`reserve_fixed` 未接线，缓存回本模型未形成闭环；这些都是判据/方向，不是可宣称已验证的现成收益。
+- **token 估算**：NMoi 仍存在校准估算器与字符近似多把尺子，L2 文档自标未真端点取样；本仓官方 DeepSeek 词表 + 磁盘计数缓存已足够，不移植其校准工程。
+- **文件与命令审批**：NMoi `workspace.rs` 根 fd + `openat(O_NOFOLLOW)` 是好设计，但本仓 `AnchoredFileAccess` 同向；NMoi `shellask` 超时拒绝/会话内存规则值得肯定，但 `shellguard.ask=false` 连 deny 也放行，内置硬拒绝仅两条；本仓 [ShellCommandApproval.kt](../../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/ShellCommandApproval.kt) 的 DANGEROUS 强制确认 + 复合命令拆解不弱于它，不照搬黑名单模式。
+
+### 23.3 安全与隐私判决
+
+- **真实强项**：Android `Vault.kt` 的 Keystore AES-GCM、按文件独立密文、文件名 AAD、随机临时文件/串行、StrongBox 优先、旧格式升级后关闭回落；`SecretHandle` 不 Clone、日志不输出全文、Drop 清零（前 6 字符指纹与运行期内存残留边界另记）。Forge 网关仅回环 + 随机前缀 + 丢弃外部鉴权头 + 服务端注入 + 读写独立授权 + 不记令牌审计 + 诱饵蜜罐，是凭据不交给不可信进程的优秀范式。
+- **真实隐私闭环**：归档写入时脱敏（12 类凭据、URL userinfo 先处理、报告只留类别/长度）；存储深度体检（`validate.rs`）发现明文只报 Warning、不回显片段，`heal.rs` 手动修复时重建归档 ref/哈希/引用与物化文件。可选整包备份加密用 PBKDF2-HMAC-SHA256 21 万轮 + AES-256-GCM、header AAD、流式、先认证后发布；默认不加密导出，默认包含 Vault 密文；安全开关不进备份，`allowBackup=false`。未发现 Sentry/Crashlytics/广告分析 SDK。
+- **不能夸大为边界**：PRoot 与 App 同 UID，不是容器隔离；完整 secrets broker/sandbox/云同步设计稿未实现，`notes/secrets.md` 顶部状态已过时（以 Vault/Forge 代码为准）。NLog 无统一脱敏，错误消息可能带服务端回显。`contains_secret` 未接导出，脱敏不是 DLP：只覆盖归档 capture、手动 FFI、库修复等窄路径，不覆盖所有正文/最新小工具输出/日志/附件/PII；请求降级只改请求副本，原入库消息未全部重写。
+- **网络/权限风险**：NMoi `network_security_config.xml` 全局 `cleartextTrafficPermitted=true`，并非只允许本地；Manifest 的 `MANAGE_EXTERNAL_STORAGE` 使获准的系统 shell/提示注入影响超工作区；Shell/MCP stdio 默认继承父环境，若凭据在环境变量会暴露。**本仓同样全局明文并信任用户 CA**，这是共同的加固机会，不是从 NMoi 可借鉴的已有优势，需另行最小范围评估。
+- **不做/不重开**：`#2488` API Key 保险库已由用户拍板不做，NMoi Vault 仅作安全对标；Forge 网关仅作未来终端/Agent 使用 Git 凭据时的长期架构参考，不列当前小改项。
+
+> 台账同步：[未决清单 §C](../planning/upstream-analysis.md) 更新为 9 项。
