@@ -426,42 +426,21 @@ internal suspend fun buildConversationHtmlDocument(
                     }
                     bodySb.append("<div><strong>Input</strong></div>\n")
                     bodySb.append("<pre>").append(readableToolInput(part).escapeHtml()).append("</pre>\n")
-                    if (part.output.isNotEmpty()) {
-                        bodySb.append("<div><strong>Output</strong></div>\n")
-                        part.output.forEach { outputPart ->
-                            when (outputPart) {
-                                is UIMessagePart.Text -> {
-                                    bodySb.append("<pre>").append(outputPart.text.escapeHtml()).append("</pre>\n")
-                                }
-
-                                is UIMessagePart.Notice -> bodySb.appendNotice(outputPart.text)
-
-                                is UIMessagePart.Reasoning -> {
-                                    bodySb.append(generateMarkdownHtml(outputPart.reasoning)).append('\n')
-                                }
-
-                                is UIMessagePart.Image -> {
-                                    encodeImage(outputPart)?.let { enc ->
-                                        bodySb.append("<img src=\"").append(escapeHtmlAttribute(enc.base64)).append("\" alt=\"tool image\" />\n")
-                                    }
-                                }
-
-                                is UIMessagePart.Document -> {
-                                    appendAttachmentHtml(bodySb, "Document", outputPart.url, outputPart.fileName)
-                                }
-
-                                is UIMessagePart.Video -> {
-                                    appendAttachmentHtml(bodySb, "Video", outputPart.url)
-                                }
-
-                                is UIMessagePart.Audio -> {
-                                    appendAttachmentHtml(bodySb, "Audio", outputPart.url)
-                                }
-
-                                else -> {}
+                    part.visitReadableOutput(
+                        onStart = { bodySb.append("<div><strong>Output</strong></div>\n") },
+                        onText = { bodySb.append("<pre>").append(it.escapeHtml()).append("</pre>\n") },
+                        onNotice = { bodySb.appendNotice(it) },
+                        onReasoning = { bodySb.append(generateMarkdownHtml(it)).append('\n') },
+                        onImage = { image ->
+                            encodeImage(image)?.let { enc ->
+                                bodySb.append("<img src=\"").append(escapeHtmlAttribute(enc.base64))
+                                    .append("\" alt=\"tool image\" />\n")
                             }
-                        }
-                    }
+                        },
+                        onAttachment = { attachmentLabel, url, fileName ->
+                            appendAttachmentHtml(bodySb, attachmentLabel, url, fileName)
+                        },
+                    )
                     bodySb.append("</div>\n")
                 }
 

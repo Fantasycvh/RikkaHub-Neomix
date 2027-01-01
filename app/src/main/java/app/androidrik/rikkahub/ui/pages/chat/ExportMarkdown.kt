@@ -154,46 +154,24 @@ internal suspend fun buildConversationMarkdown(
                     sb.appendLine("Input:")
                     sb.appendLine(markdownToolInput(part))
 
-                    if (part.output.isNotEmpty()) {
-                        sb.appendLine("Output:")
-                        for (outputPart in part.output) {
-                            when (outputPart) {
-                                is UIMessagePart.Text -> {
-                                    sb.appendLine(markdownCodeFence(outputPart.text, "text"))
-                                }
-
-                                is UIMessagePart.Notice -> sb.appendNoticeQuote(outputPart.text)
-
-                                is UIMessagePart.Reasoning -> {
-                                    sb.appendReasoningQuote(outputPart.reasoning)
-                                }
-
-                                is UIMessagePart.Image -> {
-                                    appendMarkdownImage(
-                                        sb,
-                                        outputPart,
-                                        alt = "Tool Image",
-                                        unavailableLabel = "Tool Image unavailable",
-                                        encodeImage,
-                                    )
-                                }
-
-                                is UIMessagePart.Document -> {
-                                    appendMarkdownAttachment(sb, label = "Document", url = outputPart.url, fileName = outputPart.fileName)
-                                }
-
-                                is UIMessagePart.Video -> {
-                                    appendMarkdownAttachment(sb, label = "Video", url = outputPart.url)
-                                }
-
-                                is UIMessagePart.Audio -> {
-                                    appendMarkdownAttachment(sb, label = "Audio", url = outputPart.url)
-                                }
-
-                                else -> {}
-                            }
-                        }
-                    }
+                    part.visitReadableOutput(
+                        onStart = { sb.appendLine("Output:") },
+                        onText = { sb.appendLine(markdownCodeFence(it, "text")) },
+                        onNotice = { sb.appendNoticeQuote(it) },
+                        onReasoning = { sb.appendReasoningQuote(it) },
+                        onImage = { image ->
+                            appendMarkdownImage(
+                                sb,
+                                image,
+                                alt = "Tool Image",
+                                unavailableLabel = "Tool Image unavailable",
+                                encodeImage,
+                            )
+                        },
+                        onAttachment = { attachmentLabel, url, fileName ->
+                            appendMarkdownAttachment(sb, attachmentLabel, url, fileName)
+                        },
+                    )
                     sb.appendLine()
                 }
 
