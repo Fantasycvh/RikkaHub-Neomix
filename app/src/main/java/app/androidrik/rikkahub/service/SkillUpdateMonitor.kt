@@ -192,7 +192,7 @@ object SkillUpdateScheduler {
 
 class SkillUpdateCheckWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters), KoinComponent {
     override suspend fun doWork(): Result {
-        if ((applicationContext as? RikkaHubApp)?.awaitBootReady() == false) return Result.retry()
+        if ((applicationContext as? RikkaHubApp)?.awaitBootReady() != true) return Result.retry()
         return try {
             get<SkillUpdateMonitor>().checkInBackground()
             Result.success()

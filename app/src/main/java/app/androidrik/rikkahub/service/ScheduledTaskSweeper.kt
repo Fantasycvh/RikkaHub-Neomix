@@ -19,6 +19,7 @@ import androidx.work.WorkerParameters
 import androidx.work.ForegroundInfo
 import app.androidrik.rikkahub.KEEP_ALIVE_NOTIFICATION_CHANNEL_ID
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.RikkaHubApp
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.scheduled.ScheduledTaskRepository
 import app.androidrik.rikkahub.data.scheduled.memoryFollowUp
@@ -44,9 +45,8 @@ import java.util.concurrent.TimeUnit
  * 三个入口共享 [ScheduledTaskExecutor] 的「查到期 → 认领 → 执行」语义，没有优先级与互斥
  * 假设——Room 乐观锁保证同一轮只执行一次，其余入口空跑无害。
  *
- * Koin 里不注册本类：WorkManager 的 KoinWorkerFactory 查不到定义时回退反射构造
- * （(Context, WorkerParameters)），依赖在 [doWork] 里按需解析——worker 不是长活单例，
- * 值得省掉一份 DSL 定义。
+ * WorkManager 通过标准 (Context, WorkerParameters) 构造。恢复期间可构造 worker，
+ * 但只有换库、Koin 和通知渠道就绪后才允许进入执行器。
  */
 class ScheduledTaskSweeperWorker(
     context: Context,
@@ -55,6 +55,8 @@ class ScheduledTaskSweeperWorker(
     private val executor: ScheduledTaskExecutor by inject()
 
     override suspend fun doWork(): Result {
+        val app = applicationContext as? RikkaHubApp ?: return Result.retry()
+        if (!app.awaitBootReady()) return Result.retry()
         // 执行期仍尝试挂 WorkManager 的前台服务：这条是兜底入口，闹钟入口自己起 FGS。
         // ROM 拒绝后台 FGS 启动时退化（闹钟入口不受影响），记一条 warning 便于真机排查。
         try {

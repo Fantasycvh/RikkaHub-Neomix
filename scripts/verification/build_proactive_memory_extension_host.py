@@ -8,6 +8,7 @@ if __name__ == "__main__":
         "data/repository/SharedMemoryInstrumentedTest.kt",
         "data/repository/MemoryRelationInstrumentedTest.kt",
         "service/ChatApprovalDeviceTest.kt",
+        "service/WorkerStartupDeviceTest.kt",
         "ui/pages/setting/memory/SharedMemoryUiTest.kt",
         "ui/pages/chat/ProactiveMemoryExtensionDeviceTest.kt",
     ))

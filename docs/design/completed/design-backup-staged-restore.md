@@ -45,9 +45,11 @@ UI 只出「重启」弹窗，不碰现库               │         └─ 失�
 
 原样移植：`StartupState` 状态机、startKoin 推迟、`PendingRestoreStore` 的 marker/目录约定（`restore_pending/`、`pending.marker`、`applied.marker`、rollback 目录、`restore_applied` 状态）、fail-closed 原则（任何失败不清 marker、不碰现库）、确认后才删 rollback、全屏阻塞 UI。
 
-### 3.2 偏差一：WorkManager 层整段省略
+### 3.2 WorkManager 按需启动，业务执行等待换库
 
-**本仓没有 worker**（全仓无 `CoroutineWorker`；manifest 已 remove 默认初始化器；Koin 里的 `workManagerFactory()` 是死注册）。Yuihub 最绕的一段对我们不存在。动作：`RikkaHubApp.onCreate` 不需要手动 `WorkManager.initialize`；无 `awaitStartup()`。`startKoin` 推迟后 worker 不会凭空出现——如果将来立项 worker，必须补回这一层（在设计里留一句警句即可）。
+最初设计时还没有 Worker。现在系统调度服务可能早于异步换库完成，甚至在崩溃恢复页等待用户选择时启动。清单继续移除默认初始化器，由应用实现 `Configuration.Provider`，让 WorkManager 按需初始化自己的数据库，不依赖 Koin，也不手动重复初始化。
+
+定时任务扫描与技能检查均使用标准构造器，执行前等待 `awaitBootReady()`。超时交给 WorkManager 重试，不访问业务数据库、不触发通知、不替用户跳过崩溃恢复。新增 Worker 也应遵守这一顺序。
 
 ### 3.3 偏差二：只有「换库」走启动期；settings 与附加文件照旧在恢复流内完成
 

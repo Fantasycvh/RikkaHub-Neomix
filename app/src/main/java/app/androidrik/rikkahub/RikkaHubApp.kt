@@ -8,6 +8,7 @@ import android.content.res.Resources
 import android.content.res.Configuration
 import android.view.Display
 import androidx.annotation.RequiresApi
+import androidx.work.Configuration as WorkConfiguration
 import app.androidrik.common.i18n.withLocalizedResources
 import android.os.Build
 import app.androidrik.rikkahub.data.i18n.LanguagePackRuntime
@@ -100,7 +101,6 @@ import app.androidrik.workspace.WorkspaceManager
 import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
-import org.koin.androidx.workmanager.koin.workManagerFactory
 import app.androidrik.common.tokenizer.TokenizerRegistry
 import org.koin.core.context.startKoin
 
@@ -143,7 +143,11 @@ sealed interface StartupState {
     data class Failed(val message: String, val canRetry: Boolean) : StartupState
 }
 
-class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResourcesProvider {
+class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResourcesProvider, WorkConfiguration.Provider {
+    // SystemJobService can start before restore or while crash recovery is waiting for consent.
+    // WorkManager owns its own database. Neither construction nor configuration may start Koin.
+    override val workManagerConfiguration: WorkConfiguration by lazy { WorkConfiguration.Builder().build() }
+
     @Volatile
     var crashRecoveryPending: Boolean = false
         private set
@@ -462,7 +466,6 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
         startKoin {
             androidLogger()
             androidContext(this@RikkaHubApp)
-            workManagerFactory()
             modules(appModule, viewModelModule, dataSourceModule, repositoryModule)
         }
     }
