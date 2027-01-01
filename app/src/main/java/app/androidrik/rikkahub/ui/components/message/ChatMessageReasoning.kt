@@ -118,9 +118,11 @@ private fun rememberReasoningState(reasoning: UIMessagePart.Reasoning): Pair<Rea
         )
     }
 
-    LaunchedEffect(reasoning.reasoning, loading) {
+    // 只在切换思考块、生成状态变化或生成中启用预览时同步，不随每个文本分片重启。
+    val previewEnabled = loading && settings.displaySetting.showThinkingContent
+    LaunchedEffect(state, loading, previewEnabled) {
         if (loading) {
-            if (!state.expandState.expanded && settings.displaySetting.showThinkingContent)
+            if (!state.expandState.expanded && previewEnabled)
                 state.expandState = ReasoningCardState.Preview
         } else {
             if (state.expandState.expanded) {

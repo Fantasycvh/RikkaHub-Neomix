@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -93,6 +94,7 @@ fun PromptInspectPage(
     val state by vm.state.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val listState = rememberLazyListState()
+    val itemCount by remember(listState) { derivedStateOf { listState.layoutInfo.totalItemsCount } }
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
     val context = LocalContext.current
@@ -231,7 +233,7 @@ fun PromptInspectPage(
             scope = scope,
             state = listState,
             itemLabel = if (state.inspection != null) {
-                "${listState.firstVisibleItemIndex + 1}/${listState.layoutInfo.totalItemsCount}"
+                "${listState.firstVisibleItemIndex + 1}/$itemCount"
             } else null,
         )
     }

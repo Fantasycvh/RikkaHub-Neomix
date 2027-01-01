@@ -402,7 +402,7 @@ internal fun ChatHubRing(
     )
     val dotPulseAlpha = if (bindings.hasActiveRuntimeTasks && !reduced) {
         val transition = rememberInfiniteTransition(label = "hub_ring_task_pulse")
-        val value by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0.35f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -411,10 +411,7 @@ internal fun ChatHubRing(
             ),
             label = "hub_ring_dot_alpha",
         )
-        value
-    } else {
-        1f
-    }
+    } else null
 
     val a11yLabel = stringResource(R.string.hub_ring_a11y_label)
     val a11yAttachments = stringResource(R.string.hub_ring_a11y_attachments)
@@ -576,7 +573,7 @@ internal fun ChatHubRing(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .graphicsLayer { alpha = dotPulseAlpha }
+                        .graphicsLayer { alpha = dotPulseAlpha?.value ?: 1f }
                         .size(6.dp)
                         .clip(CircleShape)
                         .background(dotColor),

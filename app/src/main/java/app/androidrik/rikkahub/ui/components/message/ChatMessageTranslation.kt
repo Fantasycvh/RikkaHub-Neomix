@@ -264,9 +264,9 @@ fun CollapsibleTranslationText(
                         )
 
                         val slowMs = LocalMotionTokens.current.slowMs
-                        val alpha = if (gate.active && slowMs > 0) {
+                        val pulseAlpha = if (gate.active && slowMs > 0) {
                             val infiniteTransition = rememberInfiniteTransition(label = "loading")
-                            val animated by infiniteTransition.animateFloat(
+                            infiniteTransition.animateFloat(
                                 initialValue = 0.3f,
                                 targetValue = 1f,
                                 animationSpec = infiniteRepeatable(
@@ -275,16 +275,13 @@ fun CollapsibleTranslationText(
                                 ),
                                 label = "alpha"
                             )
-                            animated
-                        } else {
-                            0.75f
-                        }
+                        } else null
 
                         Text(
                             text = stringResource(R.string.translating),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.graphicsLayer(alpha = alpha)
+                            modifier = Modifier.graphicsLayer { alpha = pulseAlpha?.value ?: 0.75f }
                         )
                     }
                 } else {

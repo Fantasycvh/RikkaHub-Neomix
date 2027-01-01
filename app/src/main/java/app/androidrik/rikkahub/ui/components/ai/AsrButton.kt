@@ -38,7 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -132,9 +132,9 @@ internal fun AsrButton(
                             .size(36.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        val scale = if (gate.active && motion.slowMs > 0) {
+                        val pulseScale = if (gate.active && motion.slowMs > 0) {
                             val infiniteTransition = rememberInfiniteTransition(label = "asr_pulse")
-                            val animated by infiniteTransition.animateFloat(
+                            infiniteTransition.animateFloat(
                                 initialValue = 0.8f,
                                 targetValue = 1.2f,
                                 animationSpec = infiniteRepeatable(
@@ -143,14 +143,15 @@ internal fun AsrButton(
                                 ),
                                 label = "asr_pulse_scale"
                             )
-                            animated
-                        } else {
-                            1f
-                        }
+                        } else null
                         Box(
                             modifier = Modifier
                                 .size(8.dp)
-                                .scale(scale)
+                                .graphicsLayer {
+                                    val scale = pulseScale?.value ?: 1f
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
                                 .clip(CircleShape)
                                 .background(contentColor)
                         )
