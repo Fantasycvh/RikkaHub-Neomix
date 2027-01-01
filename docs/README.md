@@ -18,7 +18,7 @@
 | 根 [`README.md`](../README.md) | 项目定位、版本与 Releases 入口、定制概览与致谢 |
 | [`features/`](features/README.md) | 定制功能明细、继承上游能力、与上游关系与差异、部分未验证项 |
 | [`guides/`](guides/README.md) | 版本与下载安装（[download-install.md](guides/download-install.md)）、构建指南（[build.md](guides/build.md)）、原生库说明（[native-libs.md](guides/native-libs.md)） |
-| [`troubleshooting/`](troubleshooting/README.md) | 已知问题排查 Q/A（公式中文红 `\`、中转站 no effective pricing） |
+| [`troubleshooting/`](troubleshooting/README.md) | 已知问题排查 Q/A（公式中文红 `\`、中转站 no effective pricing、上游询问栏长按崩溃的本仓排查） |
 | [`acknowledgements/`](acknowledgements/README.md) | 借鉴项目、作者与出处明细 |
 | 根 [`CONTRIBUTING.md`](../CONTRIBUTING.md) | PR 接受标准、Discussions 反馈规则、本地测试命令 |
 | 根 [`AGENTS.md`](../AGENTS.md) | AI 代理与贡献者的架构、模块与反回归硬约束 |
