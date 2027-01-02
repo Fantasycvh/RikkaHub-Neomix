@@ -122,6 +122,12 @@ private fun UIMessage.containsCard(config: CardRenderConfig) = parts.any {
         HtmlCardSplitter.hasHtmlCard(it.text, config.autoRenderFencedHtml, config.autoRenderRawHtml)
 }
 
+internal fun hasMessageFooter(message: UIMessage): Boolean =
+    !message.isContextCheckpoint && message.annotations.none {
+        it is UIMessageAnnotation.SubagentNotice || it is UIMessageAnnotation.ExternalNotice ||
+            (it is UIMessageAnnotation.ScheduledTrigger && it.proactive)
+    }
+
 @Suppress("UNUSED_PARAMETER") // Layout/loading constrain slicing, not background preparation.
 internal fun canPrepareStaticMessage(
     message: UIMessage,
@@ -132,12 +138,8 @@ internal fun canPrepareStaticMessage(
     minChars: Int = LONG_MESSAGE_MIN_CHARS,
     preflight: CardPreflight? = null,
 ): Boolean {
-    if (!enabled || message.isContextCheckpoint) return false
+    if (!enabled || !hasMessageFooter(message)) return false
     if (message.role !in setOf(MessageRole.USER, MessageRole.ASSISTANT)) return false
-    if (message.annotations.any {
-            it is UIMessageAnnotation.SubagentNotice || it is UIMessageAnnotation.ExternalNotice ||
-                (it is UIMessageAnnotation.ScheduledTrigger && it.proactive)
-        }) return false
     if (message.parts.none { it is UIMessagePart.Text && it.text.length >= minChars }) return false
     if (loading || cardConfig?.enabled != true) return true
     return !(preflight?.hasCard(message, cardConfig) ?: message.containsCard(cardConfig))

@@ -60,6 +60,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -88,6 +89,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
@@ -554,8 +556,14 @@ private fun ChatListNormal(
         assistants = settings.assistants, streamingText = streamingText,
         displaySetting = settings.displaySetting,
         cardConfig = cardConfig)
-    val tailKeys = remember(loading) {
-        if (loading) listOf(LoadingIndicatorKey, ScrollBottomKey) else listOf(ScrollBottomKey)
+    // Keep the independent row for the first response, special messages and anchor layouts.
+    // A standard reply already has a footer; its loading state replaces the actions in place.
+    val inlineLoading = loading && settings.displaySetting.chatListScrollMode == ChatListScrollMode.BOTTOM &&
+        appearance.layout.rendererId == "builtin.standard" && tail?.role == MessageRole.ASSISTANT &&
+        hasMessageFooter(tail)
+    val separateLoading = loading && !inlineLoading
+    val tailKeys = remember(separateLoading) {
+        if (separateLoading) listOf(LoadingIndicatorKey, ScrollBottomKey) else listOf(ScrollBottomKey)
     }
     val alreadySplit = remember(conversation.id) { mutableSetOf<Uuid>() }
     val lastNode by rememberUpdatedState(visibleNodes.lastOrNull()?.id)
@@ -772,16 +780,35 @@ private fun ChatListNormal(
             // requestScrollToItem 是瞬时重定位，不会置 isScrollInProgress，无自锁风险。
             if (settings.displaySetting.chatListScrollMode == ChatListScrollMode.BOTTOM) {
                 val pacedTail by rememberUpdatedState(streamingText != null)
-                // Key the collector by tail ownership. When streaming ends or the tail is materialized,
-                // cancel the frame follower before the render-index effect snaps to the new last row.
-                LaunchedEffect(conversation.id, state, scrollController, pacedTail, renderIndexUpdated.hasSlicedTail) {
+                // The last prefix can finish before its rows are measured. Only an already paced,
+                // sliced reply can hand off to a new follower; never animate unrelated history.
+                val eligible = renderIndex.hasSlicedTail && currentDisplaySetting.enableGenerationSizeAnimation &&
+                    stickToBottom && !dragging && !imeScrollInProgress && !userScrollPending &&
+                    scrollController?.request == null && pendingQuoteJump == null && pendingPreviewJump == null
+                val handoff = remember(conversation.id, state, tail?.id, eligible) { mutableStateOf(false) }
+                val awaitingStatic = staticDocuments.ready[lastNode]?.input?.streaming == true
+                LaunchedEffect(handoff, pacedTail, loading, awaitingStatic) {
+                    if (pacedTail || loading) {
+                        handoff.value = eligible && pacedTail
+                    } else if (handoff.value && !awaitingStatic) {
+                        // Wait for the layout that applies the final document, not the previous bottom.
+                        withFrameNanos { }
+                        snapshotFlow { state.canScrollForward }.first { !it }
+                        handoff.value = false
+                    }
+                }
+                val settling by rememberUpdatedState(!loading && !pacedTail && handoff.value)
+                val previewPending by rememberUpdatedState(pendingPreviewJump != null)
+                // Changing phase cancels the old frame job even if both phases are animated.
+                LaunchedEffect(conversation.id, state, scrollController, tail?.id, pacedTail, settling,
+                    renderIndexUpdated.hasSlicedTail) {
                     var followJob: Job? = null
                     fun canFollow() = stickToBottom && !state.isScrollInProgress && !dragging &&
                         !imeScrollInProgress && !userScrollPending && scrollController?.request == null &&
-                        pendingQuoteJump == null && initialAnchorConsumed
+                        pendingQuoteJump == null && !previewPending && initialAnchorConsumed
                     var lastUserPosition: Pair<Int, Int>? = null
                     var lastUserWasAtBottom = false
-                    val pacedSlicedTail = usePacedTailFollow(pacedTail, renderIndexUpdated.hasSlicedTail)
+                    fun followsInSteps() = usePacedTailFollow(pacedTail || settling, renderIndexUpdated.hasSlicedTail)
                     snapshotFlow {
                         BottomFollowSnapshot(state.layoutInfo.visibleItemsInfo, state.isScrollInProgress,
                             dragging, imeScrollInProgress, userScrollPending,
@@ -813,13 +840,13 @@ private fun ChatListNormal(
                         if (!shouldFollow) {
                             followJob?.cancel()
                             followJob = null
-                        } else if (pacedSlicedTail) {
+                        } else if (followsInSteps()) {
                             if (followJob?.isActive != true) {
                                 followJob = launch {
                                     state.followStreamingBottom(
                                         lastIndex = { renderIndexUpdated.lastIndex },
                                         allowed = {
-                                            canFollow() && usePacedTailFollow(pacedTail, renderIndexUpdated.hasSlicedTail) &&
+                                            canFollow() && followsInSteps() &&
                                                 currentDisplaySetting.enableGenerationSizeAnimation
                                         },
                                     )
@@ -1139,6 +1166,9 @@ private fun ChatListNormal(
                             }
                         } else ChatMessage(
                             slice = row.slice,
+                            loadingIndicator = if (inlineLoading && isLastRow) {
+                                { ReplyLoadingIndicator(activityStage) }
+                            } else null,
                             streamingText = streamingText.takeIf { index == lastMessageIndex },
                             node = node,
                             model = node.currentMessage.modelId?.let(modelById::get),
@@ -1199,28 +1229,14 @@ private fun ChatListNormal(
                 }
                 }
 
-            if (loading) {
+            if (separateLoading) {
                 item(LoadingIndicatorKey) {
-                    Row(
-                        modifier = Modifier.padding(top = if (renderIndex.keyToIndex.getValue(LoadingIndicatorKey) > 0) appearance.layout.listSpacingDp.dp else 0.dp).padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        RabbitLoadingIndicator(
-                            modifier = Modifier.size(28.dp)
-                        )
-                        // 阶段步进文字：shimmer 扫光为 AI 加载态的行业标志视觉（§9.1）
-                        AnimatedVisibility(
-                            visible = activityStage != null,
-                        ) {
-                            Text(
-                                text = activityStage.orEmpty(),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.shimmer(isLoading = true),
-                            )
-                        }
-                    }
+                    val hasPrevious = renderIndex.keyToIndex.getValue(LoadingIndicatorKey) > 0
+                    ReplyLoadingIndicator(
+                        activityStage,
+                        Modifier.padding(top = if (hasPrevious) appearance.layout.listSpacingDp.dp else 0.dp)
+                            .padding(vertical = 8.dp),
+                    )
                 }
             }
 
@@ -1475,6 +1491,25 @@ private fun ChatSuggestionsRow(
                     style = MaterialTheme.typography.bodySmall
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ReplyLoadingIndicator(activityStage: String?, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        RabbitLoadingIndicator(modifier = Modifier.size(28.dp))
+        AnimatedVisibility(visible = activityStage != null) {
+            Text(
+                text = activityStage.orEmpty(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.shimmer(isLoading = true),
+            )
         }
     }
 }

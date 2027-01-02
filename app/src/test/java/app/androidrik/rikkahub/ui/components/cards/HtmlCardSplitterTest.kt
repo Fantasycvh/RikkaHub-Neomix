@@ -7,6 +7,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HtmlCardSplitterTest {
+    @Test fun ordinaryCodeSamplesNeedNoCardButCannotMaskLaterTextOnlyFences() {
+        val code = "内联 `x`\n\n```kotlin\nprintln(42)\n```\n\n".repeat(200)
+        assertFalse(HtmlCardSplitter.hasHtmlCard(code))
+        assertEquals(listOf(MessagePiece.Markdown(code)), HtmlCardSplitter.split(code))
+        for (language in listOf("HtMl-CaRd", "RIKKA-STATUS", "rikka-card", "htm", "html")) {
+            for (ticks in listOf("````", "~~~~~")) {
+                val source = code + "$ticks\u2003$language collapsed\n纯文字\n$ticks"
+                assertTrue(HtmlCardSplitter.hasHtmlCard(source))
+                val explicit = '-' in language
+                assertEquals(explicit, HtmlCardSplitter.hasHtmlCard(source, false, false))
+                val card = HtmlCardSplitter.split(source).last() as MessagePiece.HtmlCard
+                assertEquals("纯文字", card.html)
+                assertTrue(card.collapsedByDefault)
+            }
+        }
+    }
+
+    @Test fun rawAndEscapedCardsRemainCandidatesWithoutAnyCodeFence() {
+        assertTrue(HtmlCardSplitter.hasHtmlCard("&LT;html&gt;Hi&lt;/html&gt;", false, true))
+        assertFalse(HtmlCardSplitter.hasHtmlCard("&lt;html&gt;Hi&lt;/html&gt;", true, false))
+        assertTrue(HtmlCardSplitter.hasHtmlCard("<svg><path d=\"M0 0\"/></svg>", false, false))
+    }
+
     @Test fun nestedCardsStayInsideCalloutsAndStructuredContainers() {
         val callout = "::: tip\n```html-card\n<div>Hi</div>\n```\n:::"
         assertEquals(listOf(MessagePiece.Markdown(callout)), HtmlCardSplitter.split(callout, true, true))

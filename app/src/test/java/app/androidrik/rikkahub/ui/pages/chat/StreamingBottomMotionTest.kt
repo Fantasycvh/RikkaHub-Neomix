@@ -36,6 +36,37 @@ class StreamingBottomMotionTest {
         assertEquals(1, motion.step(1, 8_000_000L))
     }
 
+    @Test fun arrivingAtFinalBodyAfterOneScreenDoesNotSnapThroughTheFooter() {
+        val motion = StreamingBottomMotion()
+        var travel = 0
+        while (travel < 2_780) {
+            val step = requireNotNull(motion.viewportStep(900, 4, 2_780, 16_000_000L))
+            assertTrue(step in 1..278)
+            travel += step
+        }
+        // A late frame near the end still observes the viewport cap, including the last spacer.
+        val near = requireNotNull(motion.viewportStep(1_182, 2, 2_780, 90_000_000L))
+        assertTrue(near in 1..278)
+        var remaining = 1_182 - near
+        repeat(40) {
+            val step = requireNotNull(motion.viewportStep(remaining, 0, 2_780, 16_000_000L))
+            assertTrue(step in 0..minOf(remaining, 278))
+            remaining -= step
+        }
+        assertEquals(0, remaining)
+    }
+
+    @Test fun onlyDistantOrUnusableViewportsNeedTheSafetyJump() {
+        val motion = StreamingBottomMotion()
+        assertEquals(null, motion.viewportStep(3_108, 2, 2_780, 16_000_000L))
+        assertEquals(null, motion.viewportStep(0, 1, 0, 16_000_000L))
+        var travel = 0
+        while (travel < 1_000) {
+            travel += requireNotNull(motion.viewportStep(0, 20, 1_000, 16_000_000L))
+        }
+        assertEquals(null, motion.viewportStep(0, 20, 1_000, 16_000_000L))
+    }
+
     @Test fun pacedFollowerStopsWhenTailOwnershipChanges() {
         assertTrue(usePacedTailFollow(pacedTail = true, hasSlicedTail = true))
         assertTrue(!usePacedTailFollow(pacedTail = false, hasSlicedTail = true))

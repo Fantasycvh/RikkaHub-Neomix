@@ -155,6 +155,8 @@ class ChatLazyRenderingInstrumentedTest {
     private fun rows() = compose.onAllNodes(SemanticsMatcher("chat rows") {
         it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("chat_row:") == true
     }, useUnmergedTree = true).fetchSemanticsNodes()
+    private fun visible(marker: String) = compose.onAllNodesWithText(marker, substring = true)
+        .fetchSemanticsNodes().isNotEmpty()
     private fun clipboard(): String? {
         return clipboardBackend.entry?.clipData?.getItemAt(0)?.text?.toString()
     }
@@ -263,8 +265,6 @@ class ChatLazyRenderingInstrumentedTest {
     @Test fun naturalFinishShowsAnIntermediateFrameBeforeTheCompleteTail() {
         val node = UIMessage.assistant("opening").toMessageNode()
         mountList(listOf(node), initiallyLoading = true, expectSplit = false)
-        fun visible(marker: String) = compose.onAllNodesWithText(marker, substring = true)
-            .fetchSemanticsNodes().isNotEmpty()
         compose.waitUntil(10_000) { visible("opening") }
         val text = "opening middle " + "平滑收尾".repeat(42) + " complete"
         val message = node.currentMessage.copy(
@@ -293,8 +293,6 @@ class ChatLazyRenderingInstrumentedTest {
     @Test fun streamingMarkdownKeepsPartialMarkersOutOfTheVisibleReply() {
         val node = UIMessage.assistant("Intro").toMessageNode()
         mountList(listOf(node), initiallyLoading = true, expectSplit = false)
-        fun visible(marker: String) = compose.onAllNodesWithText(marker, substring = true)
-            .fetchSemanticsNodes().isNotEmpty()
         fun show(text: String, marker: String) {
             compose.runOnIdle {
                 val message = node.currentMessage.copy(parts = listOf(UIMessagePart.Text(text)))
@@ -328,8 +326,6 @@ class ChatLazyRenderingInstrumentedTest {
             val message = node.currentMessage.copy(parts = listOf(UIMessagePart.Text(text)))
             conversation.value = conversation.value.copy(messageNodes = listOf(question, node.copy(messages = listOf(message))))
         }
-        fun visible(marker: String) = compose.onAllNodesWithText(marker, substring = true)
-            .fetchSemanticsNodes().isNotEmpty()
 
         compose.waitUntil(10_000) { visible(if (firstPacket) "question" else "start") }
         val burst = "start middle " + "一段文字".repeat(36) + " tail"
@@ -407,6 +403,136 @@ class ChatLazyRenderingInstrumentedTest {
         InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply {
             putString("stream", "Sliced paragraph offsets: ${offsets.distinct()}\n")
         })
+    }
+
+    private fun mountSlicedTail(): String {
+        // Keep a full paragraph in a separate packed row, immediately above the growing last row.
+        val source = text + "\n\n" + "独立锚段。".repeat(210) + "\n\n末段开头"
+        mountList(listOf(UIMessage.assistant(source).toMessageNode()), initiallyLoading = true)
+        compose.waitUntil(20_000) { atSlicedTail("末段开头") }
+        return source
+    }
+
+    private fun atSlicedTail(marker: String): Boolean {
+        if (!visible(marker)) return false
+        val info = state.layoutInfo
+        return info.totalItemsCount > 20 && !state.canScrollForward &&
+            info.visibleItemsInfo.lastOrNull()?.key == "ScrollBottomKey"
+    }
+
+    private fun advanceUntilDrawn(condition: () -> Boolean) {
+        compose.waitUntil(20_000) {
+            compose.mainClock.advanceTimeByFrame()
+            // Android draws independently of the Compose test clock. Do not skip a transient layout.
+            compose.waitForIdle()
+            condition()
+        }
+    }
+
+    private fun updateSlicedTail(source: String, stop: Boolean = false) = compose.runOnUiThread {
+        val current = conversation.value
+        val node = current.messageNodes.single()
+        val reply = node.currentMessage.copy(
+            parts = listOf(UIMessagePart.Text(source)), finishedAt = null, finishReason = null,
+        )
+        conversation.value = current.copy(messageNodes = listOf(node.copy(messages = listOf(reply))))
+        loading.value = !stop
+    }
+
+    @Test fun slicedReplyStopsWithLastPacketWithoutDownwardRebound() {
+        val source = mountSlicedTail()
+        val marker = "停流已结束"
+        val packet = "最后一段。".repeat(39) + marker
+        val decor = compose.activity.window.decorView
+        val frames = mutableListOf<Map<Pair<Any, Int>, Int>>()
+        val probe = android.view.ViewTreeObserver.OnPreDrawListener {
+            // Copy the coordinates now: LazyList can reuse and reposition measured items.
+            frames.add(state.layoutInfo.visibleItemsInfo
+                .filter { it.contentType == "md_slice" && it.size > 0 }
+                .associate { (it.key to it.size) to it.offset })
+            true
+        }
+        fun awaitDraw() {
+            val previous = compose.runOnUiThread { decor.invalidate(); frames.size }
+            compose.waitUntil(10_000) { compose.runOnUiThread { frames.size > previous } }
+        }
+        try {
+            compose.runOnUiThread { decor.viewTreeObserver.addOnPreDrawListener(probe) }
+            awaitDraw()
+            compose.mainClock.autoAdvance = false
+            try {
+                // Manual stop: the same message grows by 200 chars and loses loading in the same frame.
+                updateSlicedTail(source + packet, stop = true)
+                advanceUntilDrawn { atSlicedTail(marker) }
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            // Keep observing through any final footer remeasure, not just the first completed parse.
+            compose.waitForIdle()
+            assertTrue(atSlicedTail(marker))
+            compose.onNodeWithText(marker, substring = true).assertIsDisplayed()
+            awaitDraw()
+        } finally {
+            compose.runOnUiThread { decor.viewTreeObserver.removeOnPreDrawListener(probe) }
+        }
+        val shifts = frames.zipWithNext().flatMap { (before, after) ->
+            before.mapNotNull { (row, y) -> after[row]?.minus(y) }
+        }
+        assertTrue("No common body row moved up: $frames", frames.first().any { (row, y) ->
+            (frames.last()[row] ?: y) < y
+        })
+        assertTrue("No measured upward step: $shifts", shifts.any { it < 0 })
+        assertTrue("Body rebounded down during stop: $shifts", shifts.none { it > 0 })
+    }
+
+    @Test fun disablingAnimationMidBurstAndReenablingAfterDragKeepsReadingPosition() {
+        val source = mountSlicedTail()
+        fun animate(enabled: Boolean) = compose.runOnUiThread {
+            val current = settings.value
+            settings.value = current.copy(
+                displaySetting = current.displaySetting.copy(enableGenerationSizeAnimation = enabled),
+            )
+        }
+        fun position() = state.layoutInfo.visibleItemsInfo.first { it.contentType == "md_slice" }
+            .let { it.key to it.offset }
+        val start = position()
+        val burst = source + "动画中段" + "继续输出。".repeat(40) + "切换前尾部"
+        compose.mainClock.autoAdvance = false
+        try {
+            updateSlicedTail(burst)
+            advanceUntilDrawn { state.canScrollForward && position() != start && visible("动画中段") }
+            assertFalse("Burst already finished before disabling animation", visible("切换前尾部"))
+            animate(false)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitUntil(20_000) { atSlicedTail("切换前尾部") }
+        val bottom = position()
+        compose.onNodeWithTag("chat_list").performTouchInput {
+            swipeDown(startY = height * .25f, endY = height * .8f, durationMillis = 400)
+        }
+        compose.waitForIdle()
+        val reading = position()
+        assertTrue("Drag did not leave the bottom", state.canScrollForward && reading != bottom)
+        animate(true)
+        compose.waitForIdle()
+        assertEquals(reading, position())
+
+        val resumed = burst + "\n\n" + "恢复输出。\n\n".repeat(40)
+        val beforeResume = state.layoutInfo.totalItemsCount
+        updateSlicedTail(resumed)
+        compose.waitUntil(20_000) { state.layoutInfo.totalItemsCount > beforeResume + 2 }
+        compose.waitForIdle()
+        assertEquals(reading, position())
+        val beforeStop = state.layoutInfo.totalItemsCount
+        updateSlicedTail(resumed + "末包内容。\n\n".repeat(40) + "恢复后末尾", stop = true)
+        compose.waitUntil(20_000) { state.layoutInfo.totalItemsCount > beforeStop + 2 }
+        compose.waitForIdle()
+        assertTrue(state.canScrollForward)
+        assertEquals(reading, position())
+        compose.runOnIdle { controller.scrollToBottom() }
+        compose.waitUntil(20_000) { controller.request == null && atSlicedTail("恢复后末尾") }
+        compose.onNodeWithText("恢复后末尾", substring = true).assertIsDisplayed()
     }
 
     @Test fun followingTailDoesNotFlashHeaderWhenRowsAreReplaced() {

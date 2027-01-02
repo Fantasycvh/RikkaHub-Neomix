@@ -11,6 +11,18 @@ import kotlin.math.roundToInt
  */
 internal class StreamingBottomMotion {
     private var velocity = 0.0
+    private var unmeasuredTravel = 0
+
+    /** Null means the tail is too far away to chase. A sliced reply ends in footer + spacer. */
+    fun viewportStep(measured: Int, rowsAfter: Int, height: Int, elapsedNanos: Long): Int? {
+        // Distance already travelled during continuous appends is not distance still to go.
+        // Once the final body row is visible, only its overhang can justify a full-screen jump.
+        if (height <= 0 || measured > height || (rowsAfter > 2 && unmeasuredTravel >= height)) return null
+        val gap = if (rowsAfter == 0) measured else maxOf(measured, height / 4)
+        val delta = step(gap, elapsedNanos).coerceAtMost(maxOf(1, height / 10))
+        unmeasuredTravel = if (rowsAfter <= 2) 0 else unmeasuredTravel + delta
+        return delta
+    }
 
     fun step(gapPx: Int, elapsedNanos: Long): Int {
         if (gapPx <= 0) {
@@ -47,7 +59,6 @@ internal suspend fun LazyListState.followStreamingBottom(
 ) {
     val motion = StreamingBottomMotion()
     var previousFrame = 0L
-    var unmeasuredTravel = 0
     while (allowed() && canScrollForward) {
         val frame = withFrameNanos { it }
         if (!allowed() || !canScrollForward) return
@@ -57,20 +68,12 @@ internal suspend fun LazyListState.followStreamingBottom(
         val elapsed = if (previousFrame == 0L) 8_000_000L else frame - previousFrame
         previousFrame = frame
         val measured = last.offset + last.size + info.afterContentPadding - info.viewportEndOffset
-        val hasTail = last.index == info.totalItemsCount - 1
-        // A large tool result or replacement may be screens away. Do not scroll through the
-        // entire document. For ordinary paragraph bursts the spacer soon comes into view.
-        if (height <= 0 || measured > height || unmeasuredTravel >= height) {
+        val rowsAfter = info.totalItemsCount - last.index - 1
+        val step = motion.viewportStep(measured, rowsAfter, height, elapsed)
+        if (step == null || step == 0) {
             requestScrollToItem(lastIndex())
             return
         }
-        val gap = if (hasTail) measured else maxOf(measured, height / 5)
-        val step = motion.step(gap, elapsed)
-        if (step == 0) {
-            requestScrollToItem(lastIndex())
-            return
-        }
-        unmeasuredTravel = if (hasTail) 0 else unmeasuredTravel + step
         requestScrollToItem(firstVisibleItemIndex, firstVisibleItemScrollOffset + step)
     }
 }

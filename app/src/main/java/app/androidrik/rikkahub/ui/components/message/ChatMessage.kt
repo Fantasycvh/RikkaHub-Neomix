@@ -158,6 +158,7 @@ fun ChatMessage(
     onUpdate: (MessageNode) -> Unit,
     isFavorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
+    loadingIndicator: (@Composable () -> Unit)? = null,
     slice: ChatMessageSlice? = null,
     streamingText: State<String>? = null,
     onTranslate: ((UIMessage, Locale) -> Unit)? = null,
@@ -537,7 +538,7 @@ fun ChatMessage(
             )
 
             ProvideTextStyle(textStyle) {
-                ChatMessageNerdLine(message = message, loading = loading)
+                ChatMessageNerdLine(message = message, loading = loading, loadingIndicator = loadingIndicator)
             }
         },
     )

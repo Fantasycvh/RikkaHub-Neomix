@@ -5,6 +5,7 @@ import app.androidrik.rikkahub.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -56,11 +57,25 @@ fun ChatMessageNerdLine(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f),
     loading: Boolean = false,
+    loadingIndicator: (@Composable () -> Unit)? = null,
 ) {
     val settings = LocalSettings.current.displaySetting
 
     ProvideTextStyle(MaterialTheme.typography.labelSmall.copy(color = color)) {
         CompositionLocalProvider(LocalContentColor provides color) {
+            val live = settings.showTokenUsage && loading && message.finishedAt == null
+            // Share the space of one action row. A late first speed sample must not add a line
+            // that disappears independently of the loader when the reply ends.
+            if (loadingIndicator != null) {
+                Row(
+                    modifier = Modifier.heightIn(min = MessageActionHeight),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    loadingIndicator()
+                    if (live) LiveTpsItem(message, color)
+                }
+            }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
@@ -192,7 +207,7 @@ fun ChatMessageNerdLine(
                 // 生成中实时 tok/s：每 500ms 用「已生成 token / 已用时长」滚动刷新。
                 // 闸门用 loading（正在生成的那条）而不是 finishedAt==null——取消后的消息
                 // 可能没有 finishedAt，纯靠它会在 UI 上空转计时。
-                if (settings.showTokenUsage && loading && message.finishedAt == null) {
+                if (live && loadingIndicator == null) {
                     LiveTpsItem(message = message, color = color)
                 }
                 // 生成来源「路由 · 模型」（#1805）：来自消息落盘的双快照（存名不存 id，

@@ -48,12 +48,33 @@ object HtmlCardSplitter {
     private val entity = Regex("""&(lt|gt|quot|apos|amp|nbsp|#39);""", RegexOption.IGNORE_CASE)
     private val escapedCardStart = Regex("""&lt;(?:!doctype\b|html\b|style\b)""", RegexOption.IGNORE_CASE)
 
+    // Ordinary code samples are not card candidates. Avoid projecting every container and
+    // protected code range just to disprove a card on the final, synchronous preflight.
+    // This is a necessary condition only: the full splitter still decides context and flags.
+    private fun mayContainCard(text: String): Boolean {
+        if ('<' in text || ('&' in text && escapedCardStart.containsMatchIn(text))) return true
+        return hasCardFenceHint(text, "```") || hasCardFenceHint(text, "~~~")
+    }
+
+    private fun hasCardFenceHint(text: String, fence: String): Boolean {
+        var start = text.indexOf(fence)
+        while (start >= 0) {
+            var info = start + fence.length
+            while (info < text.length && text[info] == fence[0]) info++
+            while (info < text.length && text[info].isWhitespace()) info++
+            if (explicitCardFences.any { text.startsWith(it, info, ignoreCase = true) } ||
+                htmlFences.any { text.startsWith(it, info, ignoreCase = true) }
+            ) return true
+            start = text.indexOf(fence, info)
+        }
+        return false
+    }
+
     fun hasHtmlCard(
         text: String,
         autoRenderFencedHtml: Boolean = true,
         autoRenderRawHtml: Boolean = autoRenderFencedHtml,
     ): Boolean {
-        if (text.isBlank() || !marker.containsMatchIn(text)) return false
         return split(text, autoRenderFencedHtml, autoRenderRawHtml).any { it is MessagePiece.HtmlCard }
     }
 
@@ -74,7 +95,7 @@ object HtmlCardSplitter {
         autoRenderRawHtml: Boolean,
         allowDetails: Boolean,
     ): List<MessagePiece> {
-        if (!marker.containsMatchIn(content)) return listOf(MessagePiece.Markdown(content))
+        if (!mayContainCard(content)) return listOf(MessagePiece.Markdown(content))
         val protectedContainers = MarkdownContainers.Default.project(content).ranges
         var containerIndex = 0
         val pieces = mutableListOf<MessagePiece>()

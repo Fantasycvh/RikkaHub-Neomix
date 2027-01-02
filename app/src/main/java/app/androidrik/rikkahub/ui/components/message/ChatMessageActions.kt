@@ -214,6 +214,8 @@ fun ColumnScope.ChatMessageActionButtons(
 
 }
 
+internal val MessageActionHeight = 36.dp
+
 @Composable
 private fun InlineMessageActionIcon(
     imageVector: ImageVector,
@@ -224,7 +226,7 @@ private fun InlineMessageActionIcon(
 ) {
     Box(
         modifier = Modifier
-            .size(width = 38.dp, height = 36.dp)
+            .size(width = 38.dp, height = MessageActionHeight)
             .clip(CircleShape)
             .clickable(
                 enabled = enabled,
