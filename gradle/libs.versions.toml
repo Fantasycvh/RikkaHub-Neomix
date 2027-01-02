@@ -2,7 +2,7 @@
 agp = "9.4.0"
 asm = "9.9"
 dom4j = "2.2.0"
-bettertext = "0.1.6-neomix.1"
+bettertext = "0.1.6-neomix.2"
 kotlin = "2.4.20"
 coreKtx = "1.19.0"
 webkit = "1.17.0"
