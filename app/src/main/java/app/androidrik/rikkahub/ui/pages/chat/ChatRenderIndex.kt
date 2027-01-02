@@ -185,16 +185,22 @@ internal fun prepareLazyRows(
     ) units.filterToBubbleStarts(source) else emptySet()
     val lazy = starts.isNotEmpty() || (long &&
         (units.size >= MIN_LAZY_UNITS || units.any { atomicBlockPreview(document, it) != null }))
-    val packed = if (lazy) packStaticUnits(units, starts) else units
+    val packed = if (lazy) {
+        packStaticUnits(units, starts, reusable?.lazyUnits(part)?.associateBy { it.id }.orEmpty())
+    } else units
     val rows = if (long && source.length > LARGE_ATOMIC_BLOCK_CHARS) {
         splitDenseParagraphs(source, packed, reusable, part)
     } else packed
     if (!lazy && rows === packed) return@mapValues null
-    val notes = buildMap {
+    val previousNotes = reusable?.footnotes(part)
+    val freshNotes = buildMap {
         for (block in document.document.blocks) if (block is MarkdownBlock.Footnotes) {
             for (item in block.items) putIfAbsent(item.id, item)
         }
     }
+    // Stable map identity matters to Compose: a newly constructed equal lookup table still
+    // invalidates an otherwise unchanged Markdown slice's slot.
+    val notes = previousNotes?.takeIf { it == freshNotes } ?: freshNotes
     val previews = if (source.length <= LARGE_ATOMIC_BLOCK_CHARS) emptyMap() else buildMap {
         for (row in rows) atomicBlockPreview(document, row)?.let { put(row.id, it) }
     }
@@ -220,16 +226,18 @@ private fun List<MarkdownRenderUnit>.filterToBubbleStarts(source: String): Set<L
 internal fun packStaticUnits(
     units: List<MarkdownRenderUnit>,
     bubbleStarts: Set<Long> = emptySet(),
+    reusable: Map<Long, MarkdownRenderUnit> = emptyMap(),
 ): List<MarkdownRenderUnit> = buildList {
     val batch = mutableListOf<MarkdownRenderUnit>()
     fun flush() {
         if (batch.isEmpty()) return
         val first = batch.first()
-        add(if (batch.size == 1) first else first.copy(
+        val candidate = if (batch.size == 1) first else first.copy(
             sourceRange = MarkdownRenderRange(first.sourceRange.start, batch.last().sourceRange.end),
             syntaxRange = MarkdownRenderRange(first.syntaxRange.start, batch.last().syntaxRange.end),
             blocks = batch.flatMap { it.blocks },
-        ))
+        )
+        add(candidate.reusePacked(reusable[candidate.id]))
         batch.clear()
     }
     for (unit in units) {
@@ -238,6 +246,17 @@ internal fun packStaticUnits(
         batch += unit
     }
     flush()
+}
+
+// Packing creates a display-only row. Retain its identity while its source range and every
+// contained block are unchanged, so settled Lazy rows keep equal slice parameters.
+private fun MarkdownRenderUnit.reusePacked(old: MarkdownRenderUnit?): MarkdownRenderUnit {
+    if (old == null || old.id != id || old.sourceRange != sourceRange || old.syntaxRange != syntaxRange ||
+        old.firstBlockIndex != firstBlockIndex || old.blocks.size != blocks.size
+    ) return this
+    // A footnote pass may rebuild equal nodes. This runs off the UI thread, so value
+    // comparison is acceptable there and keeps the settled display row's identity stable.
+    return if (old == this) old else this
 }
 
 /** Called off the UI thread. No message copies, persistence changes or per-slice reparsing. */

@@ -47,7 +47,9 @@ class ChatBranchController(
     val onSwitchBranch: (Uuid) -> Unit,
 )
 
-val LocalChatBranchController = androidx.compose.runtime.staticCompositionLocalOf<ChatBranchController?> { null }
+// Streaming replaces the controller frequently. Only readers (anchor and selector) need updates,
+// not every visible Markdown block under the provider.
+val LocalChatBranchController = androidx.compose.runtime.compositionLocalOf<ChatBranchController?> { null }
 
 @Composable
 fun ChatMessageBranchSelector(

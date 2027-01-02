@@ -28,6 +28,7 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.modifier.onClick
 import me.rerere.bettertext.markdown.MarkdownBlock
+import me.rerere.bettertext.markdown.TableCell
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.SlidersHorizontal
 import kotlin.math.max
@@ -247,16 +248,86 @@ internal fun rememberTableColumnAlignments(
 @Composable
 internal fun rememberTableHeaderCells(
     table: MarkdownBlock.Table,
-): List<@Composable () -> Unit> = remember(table) {
-    table.header.mapIndexed { index, cell ->
-        @Composable {
-            TableCellContent(
-                cell = cell,
-                columnAlign = table.alignments.getOrNull(index),
-                fontWeight = FontWeight.SemiBold,
-            )
+): List<@Composable () -> Unit> {
+    val header = table.header
+    val alignments = table.alignments
+    return remember(header, alignments) {
+        header.mapIndexed { index, cell ->
+            @Composable {
+                TableCellContent(
+                    cell = cell,
+                    columnAlign = alignments.getOrNull(index),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
+}
+
+/**
+ * Compose compares table rows by value. Append-only snapshots (including the streaming parser's
+ * retained rows) keep every settled prefix equal, so only new or edited suffix rows need new
+ * cell content lambdas. The view-only overlay supplies separate cache parameters.
+ */
+internal class TableRowCellsCache(
+    private val columnCount: Int,
+    private val stats: TableDataViewStats?,
+    private val showDataView: Boolean,
+) {
+    private var previousRows: List<List<TableCell>> = emptyList()
+    private var previousAlignments: List<TextAlign?>? = null
+    private var cells: List<List<@Composable () -> Unit>> = emptyList()
+
+    fun update(table: MarkdownBlock.Table): List<List<@Composable () -> Unit>> {
+        val rows = table.rows
+        val alignments = table.alignments
+        if (alignments != previousAlignments) {
+            previousRows = emptyList()
+            cells = emptyList()
+            previousAlignments = alignments
+        }
+        if (previousRows === rows) return cells
+        val common = tableRowPrefix(previousRows, rows)
+        if (common == previousRows.size && rows.size == previousRows.size) {
+            return cells
+        }
+        val next = ArrayList<List<@Composable () -> Unit>>(rows.size)
+        for (rowIndex in 0 until common) next.add(cells[rowIndex])
+        for (rowIndex in common until rows.size) {
+            val row = rows[rowIndex]
+            next.add(List(columnCount) { index ->
+                @Composable {
+                    val cell = row.getOrNull(index)
+                    if (cell != null) {
+                        val overlay = if (showDataView) stats?.cellAt(rowIndex, index) else null
+                        val body = @Composable {
+                            TableCellContent(
+                                cell = cell,
+                                columnAlign = alignments.getOrNull(index),
+                                fontWeight = null,
+                            )
+                        }
+                        if (overlay != null) {
+                            TableDataExtremaCell(cell = overlay, content = body)
+                        } else {
+                            body()
+                        }
+                    }
+                }
+            })
+        }
+        previousRows = rows
+        cells = next
+        return next
+    }
+}
+
+/** Length of the equal row prefix, stopping at the first changed or inserted row. */
+internal fun tableRowPrefix(previous: List<List<TableCell>>, current: List<List<TableCell>>): Int {
+    var common = 0
+    val limit = minOf(previous.size, current.size)
+    while (common < limit && previous[common] == current[common]) common++
+    return common
 }
 
 @Composable
@@ -265,27 +336,9 @@ internal fun rememberTableRowCells(
     columnCount: Int,
     stats: TableDataViewStats?,
     showDataView: Boolean,
-): List<List<@Composable () -> Unit>> = remember(table, columnCount, stats, showDataView) {
-    table.rows.mapIndexed { rowIndex, row ->
-        List(columnCount) { index ->
-            @Composable {
-                val cell = row.getOrNull(index)
-                if (cell != null) {
-                    val overlay = if (showDataView) stats?.cellAt(rowIndex, index) else null
-                    val body = @Composable {
-                        TableCellContent(
-                            cell = cell,
-                            columnAlign = table.alignments.getOrNull(index),
-                            fontWeight = null,
-                        )
-                    }
-                    if (overlay != null) {
-                        TableDataExtremaCell(cell = overlay, content = body)
-                    } else {
-                        body()
-                    }
-                }
-            }
-        }
+): List<List<@Composable () -> Unit>> {
+    val cache = remember(columnCount, stats, showDataView) {
+        TableRowCellsCache(columnCount, stats, showDataView)
     }
+    return cache.update(table)
 }

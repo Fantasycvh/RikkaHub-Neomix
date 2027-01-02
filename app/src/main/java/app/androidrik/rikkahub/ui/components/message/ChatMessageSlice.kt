@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.components.message
 
+import androidx.compose.runtime.Immutable
 import app.androidrik.ai.ui.UIMessageAnnotation
 import me.rerere.bettertext.markdown.MarkdownBlock
 import me.rerere.bettertext.markdown.MarkdownRenderDocument
@@ -14,6 +15,8 @@ sealed interface ChatMessageSlice {
     data object Translation : ChatMessageSlice
     data class Part(val bodyIndex: Int, val prepared: Map<Int, MarkdownRenderDocument>) : ChatMessageSlice
     data class Prepared(val documents: Map<Int, MarkdownRenderDocument>) : ChatMessageSlice
+    // A published row and its document-owned lookup map never mutate in place.
+    @Immutable
     data class Markdown(
         val partIndex: Int,
         val unit: MarkdownRenderUnit,

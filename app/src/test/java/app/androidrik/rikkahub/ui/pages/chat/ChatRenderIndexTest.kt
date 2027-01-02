@@ -75,6 +75,45 @@ class ChatRenderIndexTest {
         assertFalse(nextInput.copy(message = message.copy(parts = listOf(UIMessagePart.Text("edited")))).canRetain(input))
     }
 
+    @Test fun `settled slices keep identity and equal value across stream snapshots`() = runBlocking {
+        val message = UIMessage.assistant("").toMessageNode()
+        fun input(text: String) = StaticMessageInput(
+            nodeId = message.id, message = message.currentMessage.copy(parts = listOf(UIMessagePart.Text(text))),
+            assistant = null, folding = false, notice = "", streaming = true,
+        )
+        for (source in listOf(longText, "See note[^a].\n\n[^a]: explanation\n\n" + longText)) {
+            val session = MessageDocumentSession(1)
+            val first = index(listOf(message), session.prepare(input(source)))
+                .rows.mapNotNull { it.slice as? ChatMessageSlice.Markdown }
+            val next = index(listOf(message), session.prepare(input(source + "\n\nappended tail")))
+                .rows.mapNotNull { it.slice as? ChatMessageSlice.Markdown }
+            assertTrue(first.size > 10)
+            val nextById = next.associateBy { it.unit.id }
+            val settled = first.filter { it.unit.id in nextById }.dropLast(2)
+            assertTrue(settled.isNotEmpty())
+            for (old in settled) {
+                val new = nextById.getValue(old.unit.id)
+                assertEquals(old, new)
+                assertSame(old.unit, new.unit)
+                assertSame(old.footnotes, new.footnotes)
+            }
+        }
+    }
+
+    @Test fun `same length changes invalidate packed text and shared footnote definitions`() = runBlocking {
+        val session = MessageDocumentSession(1)
+        val input = StaticMessageInput(Uuid.random(), UIMessage.assistant(""), null, false, "", streaming = true)
+        suspend fun prepare(word: String, note: String): StaticMessageDocument {
+            val text = "$word[^1].\n\n[^1]: $note\n\n" + longText
+            return session.prepare(input.copy(message = input.message.copy(parts = listOf(UIMessagePart.Text(text)))))
+        }
+        val first = prepare("start", "first")
+        val changed = prepare("other", "later")
+        assertNotEquals(first.lazyUnits(0)!!.first(), changed.lazyUnits(0)!!.first())
+        assertNotEquals(first.footnotes(0).getValue("1"), changed.footnotes(0).getValue("1"))
+        assertEquals(prepare("other", "later").footnotes(0), changed.footnotes(0))
+    }
+
     @Test fun `stream session retains prefix markdown documents across appended tool calls and results`() = runBlocking {
         val longPrefix = "early paragraph\n\n".repeat(600)
         val baseMessage = UIMessage.assistant(longPrefix)

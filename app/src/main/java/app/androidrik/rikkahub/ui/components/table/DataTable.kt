@@ -47,6 +47,30 @@ internal fun stickyBackgroundConstraints(width: Int, viewport: Int, height: Int)
     return Constraints.fitPrioritizingHeight(visible, visible, height, height)
 }
 
+// SubcomposeLayout compares the slot content by identity. A fresh padding lambda per measure
+// would recompose every settled cell even when the Markdown row retained its callbacks.
+internal class PaddedTableCells(private val padding: Dp) {
+    private class Cell(val content: (@Composable () -> Unit)?, padding: Dp) {
+        val padded: @Composable () -> Unit = {
+            Box(Modifier.padding(padding)) { content?.invoke() }
+        }
+    }
+
+    private val cells = ArrayList<Cell>()
+
+    fun trim(size: Int) {
+        if (size < cells.size) cells.subList(size, cells.size).clear()
+    }
+
+    fun slot(index: Int, content: (@Composable () -> Unit)?): @Composable () -> Unit {
+        val old = cells.getOrNull(index)
+        if (old != null && old.content === content) return old.padded
+        val cell = Cell(content, padding)
+        if (old == null) cells.add(cell) else cells[index] = cell
+        return cell.padded
+    }
+}
+
 private class TableGridMetrics {
     var colWidths: IntArray = IntArray(0)
     var headerHeight: Int = 0
@@ -137,6 +161,7 @@ fun DataTable(
     val pinHeader = stickyHeader && vScroll != null
     val surfaceContainer = MaterialTheme.colorScheme.surfaceContainer
     val gridMetrics = remember { TableGridMetrics() }
+    val paddedCells = remember(cellPadding) { PaddedTableCells(cellPadding) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -261,6 +286,7 @@ fun DataTable(
             ) { layoutConstraints ->
                 val columnCount = max(headers.size, rows.maxOfOrNull { it.size } ?: 0)
                 val rowCount = rows.size
+                paddedCells.trim((rowCount + 1) * columnCount)
                 if (columnCount == 0) {
                     gridMetrics.colWidths = IntArray(0)
                     gridMetrics.headerHeight = 0
@@ -277,11 +303,7 @@ fun DataTable(
                 val naturalWidths = IntArray(columnCount)
 
                 val headerPlaceables = Array(columnCount) { c ->
-                    val measurables = subcompose("h_$c") {
-                        Box(modifier = Modifier.padding(cellPadding)) {
-                            headers.getOrNull(c)?.invoke()
-                        }
-                    }
+                    val measurables = subcompose("h_$c", paddedCells.slot(c, headers.getOrNull(c)))
                     val cellConstraints = if (maxWidthsPx[c] != Int.MAX_VALUE) {
                         Constraints(0, maxWidthsPx[c], 0, infinity)
                     } else {
@@ -295,11 +317,8 @@ fun DataTable(
                 val bodyPlaceables = Array(rowCount * columnCount) { i ->
                     val r = i / columnCount
                     val c = i % columnCount
-                    val measurables = subcompose("b_${r}_$c") {
-                        Box(modifier = Modifier.padding(cellPadding)) {
-                            rows[r].getOrNull(c)?.invoke()
-                        }
-                    }
+                    val content = paddedCells.slot(columnCount + i, rows[r].getOrNull(c))
+                    val measurables = subcompose("b_${r}_$c", content)
                     val cellConstraints = if (maxWidthsPx[c] != Int.MAX_VALUE) {
                         Constraints(0, maxWidthsPx[c], 0, infinity)
                     } else {

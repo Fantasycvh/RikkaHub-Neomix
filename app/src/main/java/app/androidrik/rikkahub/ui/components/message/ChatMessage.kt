@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -232,6 +233,8 @@ fun ChatMessage(
     )
     var showActionsSheet by remember { mutableStateOf(false) }
     var showSelectCopySheet by remember { mutableStateOf(false) }
+    // Keep the callback identity stable so settled slices can skip their body composition.
+    val openSelectCopySheet: () -> Unit = remember { { showSelectCopySheet = true } }
     // #1929 正在编辑的推理 part。**remember 而非 rememberSaveable**：编辑器内容不进
     // saved state（大文本切后台 TransactionTooLargeException，上游 ed3569c7 同款）。
     var editingReasoning by remember { mutableStateOf<UIMessagePart.Reasoning?>(null) }
@@ -467,7 +470,7 @@ fun ChatMessage(
                         model = model,
                         depth = depth,
                         slice = slice,
-                        onReadFullText = { showSelectCopySheet = true },
+                        onReadFullText = openSelectCopySheet,
                         onToolApproval = onToolApproval,
                         onToolAnswer = onToolAnswer,
                         onToolSkip = onToolSkip,
@@ -761,20 +764,15 @@ private fun MessageTextContent(
                 segment = segment,
             ) {
                 // Do not collapse an already visible streamed block as it crosses the threshold.
-                var expanded by androidx.compose.runtime.saveable.rememberSaveable(markdownSlice?.unit?.id) {
+                val expandedState = androidx.compose.runtime.saveable.rememberSaveable(markdownSlice?.unit?.id) {
                     mutableStateOf(markdownSlice?.preview == null)
                 }
-                if (markdownSlice?.preview != null && !expanded) {
-                    Column {
-                        Text(stringResource(R.string.chat_message_long_collapsed_title), style = MaterialTheme.typography.labelLarge)
-                        Row {
-                            TextButton(onClick = { onReadFullText?.invoke() }) { Text(stringResource(R.string.chat_message_long_view_raw)) }
-                            TextButton(onClick = { expanded = true }) { Text(stringResource(R.string.chat_message_long_expand_formatted)) }
-                        }
-                        me.rerere.bettertext.text.BetterText(markdownSlice.preview, style = LocalTextStyle.current, maxLines = 64)
-                    }
+                val expanded by expandedState
+                val preview = markdownSlice?.preview
+                if (preview != null && !expanded) {
+                    CollapsedMarkdownPreview(preview, expandedState, onReadFullText)
                 } else {
-                    if (markdownSlice?.preview != null) TextButton(onClick = { expanded = false }) { Text(stringResource(R.string.chat_message_long_collapse)) }
+                    if (preview != null) TextButton(onClick = { expandedState.value = false }) { Text(stringResource(R.string.chat_message_long_collapse)) }
                     MarkdownBlock(documentKey = documentKey, content = frame?.text ?: processed ?: content,
                         renderUnit = markdownSlice?.unit, renderDocument = prepared,
                         unitFootnotes = markdownSlice?.footnotes.orEmpty(),
@@ -784,6 +782,26 @@ private fun MessageTextContent(
                 }
             }
         }
+    }
+}
+
+/** Keeps an unchanged collapsed fallback out of the streaming tail's recomposition path. */
+@Composable
+private fun CollapsedMarkdownPreview(
+    preview: String,
+    expandedState: androidx.compose.runtime.MutableState<Boolean>,
+    onReadFullText: (() -> Unit)?,
+) {
+    // Keep the long, unchanged preview display list when the streaming bubble redraws.
+    Column(Modifier.graphicsLayer()) {
+        Text(stringResource(R.string.chat_message_long_collapsed_title), style = MaterialTheme.typography.labelLarge)
+        Row {
+            if (onReadFullText != null) {
+                TextButton(onClick = onReadFullText) { Text(stringResource(R.string.chat_message_long_view_raw)) }
+            }
+            TextButton(onClick = { expandedState.value = true }) { Text(stringResource(R.string.chat_message_long_expand_formatted)) }
+        }
+        me.rerere.bettertext.text.BetterText(preview, style = LocalTextStyle.current, maxLines = 64)
     }
 }
 
