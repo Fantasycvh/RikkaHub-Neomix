@@ -490,7 +490,9 @@ internal fun buildInternalMessagesWithPlan(
     }
     val memoryBinding = memoryToolBinding ?: assistant.memoryContext(memoryDisabled)
     val cleanWindow = windowRaw.mapNotNull {
-        if (it.isEmptyRefusal) null
+        // Keep the source marker in the transcript, but never replay a previous invitation as instructions.
+        val oldInvitation = it.isNaturalInvitation && it.id != messages.lastOrNull()?.id
+        if (it.isEmptyRefusal || oldInvitation) null
         else it.withoutUiNotices().withMemoryToolHistoryFor(memoryBinding, sharedMemory)
     }
     val windowMessages = assistant.groupChatContext?.project(cleanWindow) ?: cleanWindow

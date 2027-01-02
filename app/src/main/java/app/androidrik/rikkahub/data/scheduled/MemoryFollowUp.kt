@@ -20,6 +20,7 @@ data class MemoryFollowUp(
     val startHour: Int = 9,
     val endHour: Int = 21,
     val policy: FollowUpPolicy? = null,
+    val natural: NaturalContact? = null,
 ) {
     init {
         require(assistantId.isNotBlank() && storeId.isNotBlank() && memoryId.isNotBlank())
@@ -57,6 +58,7 @@ data class MemoryFollowUp(
     fun skipReason(memory: AssistantMemory?, now: Long): String? = when {
         now >= expiresAt -> "跟进已过期"
         policy != null && policy.attempts >= policy.maxAttempts -> "跟进次数已用完"
+        natural != null -> null
         memory == null -> "原记忆已删除"
         memory.kind != MemoryKind.TASK -> "原记忆已不再是待办"
         memory.taskStatus != MemoryTaskStatus.OPEN -> "事项已完成或取消"

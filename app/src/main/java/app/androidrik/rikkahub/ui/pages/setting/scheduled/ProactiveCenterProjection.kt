@@ -12,6 +12,7 @@ import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.model.pathNodes
 import app.androidrik.rikkahub.data.scheduled.FollowUpStatus
+import app.androidrik.rikkahub.data.scheduled.canReceiveNaturalContact
 import app.androidrik.rikkahub.data.scheduled.FollowUpTaskEntry
 import app.androidrik.rikkahub.data.scheduled.followUpStatus
 import app.androidrik.rikkahub.data.scheduled.followUpText
@@ -23,6 +24,7 @@ internal data class CenterNotice(
     val run: ScheduledTaskRunEntity,
     val chatId: Uuid,
     val owner: Assistant,
+    val natural: Boolean = false,
 )
 
 internal data class CenterLedger(
@@ -43,16 +45,20 @@ internal fun centerLedger(
     val grants = tasks.filter { it.id.startsWith("memory-follow-up:") }.map(FollowUpTaskEntry::from)
     val visible = grants.filter { entry ->
         val grant = entry.binding ?: return@filter false
-        owners[grant.assistantId]?.memoryId() == grant.storeId
+        val owner = owners[grant.assistantId] ?: return@filter false
+        owner.memoryId() == grant.storeId && (grant.natural == null || owner.canReceiveNaturalContact())
     }.sortedBy { it.task.nextRunAt }
     val byTask = visible.associateBy { it.task.id }
     val notices = runs.mapNotNull { run ->
         if (run.status != TaskRunStatus.OK || run.finishedAt == null || run.id.isBlank()) return@mapNotNull null
-        val grant = byTask[run.taskId]?.binding ?: return@mapNotNull null
+        val entry = byTask[run.taskId] ?: return@mapNotNull null
+        val grant = entry.binding ?: return@mapNotNull null
         // A later authorization of the same memory can target a different chat. Never use that new target.
         val destination = run.conversationId ?: return@mapNotNull null
+        // A natural grant, unlike a task, can never be moved to a different conversation.
+        if (grant.natural != null && destination != entry.task.conversationId) return@mapNotNull null
         val id = Uuid.parseOrNull(destination) ?: return@mapNotNull null
-        CenterNotice(run, id, owners.getValue(grant.assistantId))
+        CenterNotice(run, id, owners.getValue(grant.assistantId), natural = grant.natural != null)
     }.distinctBy { it.run.id }.sortedByDescending { it.run.startedAt }
     return CenterLedger(visible, notices, grants.size != visible.size, runs.map { it.id }.toSet())
 }

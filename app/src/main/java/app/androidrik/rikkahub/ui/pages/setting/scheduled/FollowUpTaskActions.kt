@@ -16,6 +16,7 @@ import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.scheduled.FollowUpTaskEntry
+import app.androidrik.rikkahub.data.scheduled.canReceiveNaturalContact
 import app.androidrik.rikkahub.ui.navigation.navigateToChatPage
 import app.androidrik.rikkahub.ui.context.*
 import kotlinx.coroutines.*
@@ -30,7 +31,7 @@ internal fun FollowUpTaskActions(
     entry: FollowUpTaskEntry,
     conversationById: suspend (String) -> Conversation?,
     change: suspend (ScheduledTaskEntity, FollowUpAction) -> Unit,
-    postpone: (suspend (String) -> Unit)? = null,
+    postpone: (suspend (ScheduledTaskEntity) -> Unit)? = null,
 ) {
     val binding = entry.binding ?: return
     val settings = LocalSettings.current
@@ -52,10 +53,23 @@ internal fun FollowUpTaskActions(
     }
     Text(followUpStatusText(app.androidrik.rikkahub.data.scheduled.followUpStatus(entry.task)),
         style = MaterialTheme.typography.labelMedium)
+    val contact = binding.natural
+    val available = contact == null || (assistant?.canReceiveNaturalContact() == true &&
+        !settings.pureRequestEnabled && sourceAvailable)
+    if (contact != null) {
+        Text("自然消息 · ${contact.style.label()} · 来源：本人授权", style = MaterialTheme.typography.labelMedium)
+        if (!available) Text("助手、记忆库或纯请求设置不允许主动发送。", style = MaterialTheme.typography.bodySmall)
+    }
     FollowUpPolicyControls(entry.task, binding, busy) { action ->
+        if (action == FollowUpAction.RESUME && !available) {
+            toaster.show("当前设置不允许恢复自然消息")
+            return@FollowUpPolicyControls
+        }
         run { change(entry.task, action) }
     }
-    if (!sourceAvailable) Text(stringResource(R.string.follow_up_source_missing), style = MaterialTheme.typography.bodySmall)
+    if (contact == null && !sourceAvailable) {
+        Text(stringResource(R.string.follow_up_source_missing), style = MaterialTheme.typography.bodySmall)
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(enabled = !busy, modifier = Modifier.testTag("follow_up_target_${entry.task.id}"), onClick = { run {
             val target = requireNotNull(conversationById(entry.task.conversationId)) {
@@ -67,20 +81,26 @@ internal fun FollowUpTaskActions(
             }
             navigateToChatPage(nav, chatId = target.id)
         } }) { Text(stringResource(R.string.follow_up_target_open)) }
-        TextButton(enabled = !busy && sourceAvailable, modifier = Modifier.testTag("follow_up_source_${entry.task.id}"),
-            onClick = { nav.navigate(Screen.AssistantMemory(binding.assistantId, binding.memoryId, binding.storeId)) }) { Text(stringResource(R.string.follow_up_source_open)) }
+        if (contact == null) {
+            TextButton(enabled = !busy && sourceAvailable,
+                modifier = Modifier.testTag("follow_up_source_${entry.task.id}"),
+                onClick = {
+                    nav.navigate(Screen.AssistantMemory(binding.assistantId, binding.memoryId, binding.storeId))
+                }) { Text(stringResource(R.string.follow_up_source_open)) }
+        }
         // The detail page has its own full history row. The list also offers quick postponement.
         if (postpone != null) {
             TextButton(onClick = { nav.navigate(Screen.SettingScheduledTaskRuns(entry.task.id)) }) {
                 Text(stringResource(R.string.follow_up_runs))
             }
             val now = System.currentTimeMillis()
-            val mayPostpone = if (binding.policy == null) now < binding.expiresAt && entry.task.lastRunAt == null
-                else maxOf(now, entry.task.nextRunAt) < binding.expiresAt - 3_600_000L
+            val mayPostpone = if (binding.policy == null && contact == null) {
+                now < binding.expiresAt && entry.task.lastRunAt == null
+            } else maxOf(now, entry.task.nextRunAt) < binding.expiresAt - 3_600_000L
             if (entry.task.enabled && mayPostpone) {
                 TextButton(enabled = !busy, modifier = Modifier.testTag("follow_up_postpone_${entry.task.id}"),
                     onClick = { run {
-                        postpone(entry.task.id)
+                        postpone(entry.task)
                         toaster.show(context.getString(R.string.follow_up_postponed))
                     } }) { Text(stringResource(R.string.follow_up_postpone)) }
             }

@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.ai.memoryId
+import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
+import app.androidrik.rikkahub.data.scheduled.FollowUpStatus
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.scheduled.FollowUpInbox
 import app.androidrik.rikkahub.data.scheduled.FollowUpSuggestion
@@ -42,7 +44,8 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 
 private enum class CenterFilter(val label: String) {
-    ALL("全部"), TODAY("今天"), PENDING("待确认"), RECEIVED("主动发来"), ACTIVE("活跃策略"), HISTORY("历史与暂停"),
+    ALL("全部"), TODAY("今天"), PENDING("待确认"), RECEIVED("主动发来"), NATURAL("自然消息"),
+    ACTIVE("活跃策略"), HISTORY("历史与暂停"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -103,6 +106,9 @@ private fun CenterList(vm: ScheduledTasksVM, state: CenterState, suggestions: Li
     val agenda = remember(state.ledger.entries, now) { state.ledger.agenda(now, ZoneId.systemDefault()) }
     val owners = remember(settings.assistants) { settings.assistants.associateBy { it.id.toString() } }
     val all = filter == CenterFilter.ALL
+    var editor by remember { mutableStateOf<NaturalEditorRequest?>(null) }
+    val contacts = if (filter == CenterFilter.NATURAL) agenda.filter { it.entry.binding?.natural != null }
+        else emptyList()
     val pending = if (all || filter == CenterFilter.PENDING) suggestions.filter { suggestion ->
         val owner = owners[suggestion.draft.source.assistantId.toString()]
         owner != null && owner.canSuggestFollowUps() && owner.memoryId() == suggestion.draft.storeId
@@ -119,11 +125,18 @@ private fun CenterList(vm: ScheduledTasksVM, state: CenterState, suggestions: Li
     val history = if (all || filter == CenterFilter.HISTORY) agenda.filter { it.group == CenterGroup.HISTORY }
         .asReversed() else emptyList()
     val empty = pending.isEmpty() && received.isEmpty() && today.isEmpty() && active.isEmpty() &&
-        history.isEmpty() && future.isEmpty()
+        history.isEmpty() && future.isEmpty() && contacts.isEmpty() && filter != CenterFilter.NATURAL
     fun choose(value: CenterFilter) {
         filter = value
         scope.launch { list.scrollToItem(0) }
     }
+    editor?.let { request ->
+        NaturalContactEditor(request, state.ledger.entries, onDismiss = { editor = null }, onSaved = {
+            editor = null
+            choose(CenterFilter.NATURAL)
+        })
+    }
+    val edit: (ScheduledTaskEntity) -> Unit = { editor = NaturalEditorRequest(it) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -137,6 +150,15 @@ private fun CenterList(vm: ScheduledTasksVM, state: CenterState, suggestions: Li
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (all || filter == CenterFilter.NATURAL) item("natural_new") {
+                AppTextButton(modifier = Modifier.testTag("natural_new"), onClick = {
+                    editor = NaturalEditorRequest()
+                }) { Text("授权自然消息") }
+                if (!all && contacts.isEmpty()) {
+                    Text("暂无自然消息授权。你可以指定一位助手，在选定的私聊里问候、鼓励或闲聊。",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
             if (settings.followUpLimits.paused) item("paused") {
                 Text("已统一暂停自动跟进，授权仍按原时间到期。", color = MaterialTheme.colorScheme.primary)
             }
@@ -164,7 +186,8 @@ private fun CenterList(vm: ScheduledTasksVM, state: CenterState, suggestions: Li
                     }
                 }
             }
-            tasks("今天的跟进", today, owners, vm)
+            tasks("自然消息授权", contacts, owners, vm, edit)
+            tasks("今天的跟进", today, owners, vm, edit)
             if (received.isNotEmpty()) {
                 heading("主动发来", received.size)
                 item("summary") {
@@ -178,9 +201,9 @@ private fun CenterList(vm: ScheduledTasksVM, state: CenterState, suggestions: Li
                     }
                 }
             }
-            tasks("活跃策略", active, owners, vm)
-            tasks("其他待跟进", future, owners, vm)
-            tasks("暂停、跳过与历史", history, owners, vm)
+            tasks("活跃策略", active, owners, vm, edit)
+            tasks("其他待跟进", future, owners, vm, edit)
+            tasks("暂停、跳过与历史", history, owners, vm, edit)
             if (!empty) item("total") {
                 Text("${pending.size} 条建议 · ${received.size} 条发来记录 · " +
                     "${today.size + active.size + future.size + history.size} 项跟进",
@@ -201,11 +224,15 @@ internal fun Assistant.centerLabel() = name.ifBlank { "助手 · ${id.toString()
 
 private fun LazyListScope.tasks(
     title: String, rows: List<CenterTask>, owners: Map<String, Assistant>, vm: ScheduledTasksVM,
+    edit: (ScheduledTaskEntity) -> Unit,
 ) {
     if (rows.isEmpty()) return
     heading(title, rows.size)
     items(rows, key = { "task:${it.entry.task.id}" }) { row ->
         val task = row.entry.task
+        val natural = row.entry.binding?.natural
+        val adjustable = natural != null &&
+            app.androidrik.rikkahub.data.scheduled.followUpStatus(task) != FollowUpStatus.RUNNING
         val owner = owners[task.assistantId] ?: return@items
         OutlinedCard(Modifier.fillMaxWidth().testTag("proactive_task_${task.id}")) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -215,6 +242,10 @@ private fun LazyListScope.tasks(
                 val time = formatDateTime(task.nextRunAt)
                 Text(if (row.expired) "已过期 · 原定 $time" else time, style = MaterialTheme.typography.bodySmall)
                 FollowUpTaskActions(row.entry, vm)
+                if (adjustable) {
+                    AppTextButton(modifier = Modifier.testTag("natural_adjust_${task.id}"),
+                        onClick = { edit(task) }) { Text("调整并重新授权") }
+                }
             }
         }
     }

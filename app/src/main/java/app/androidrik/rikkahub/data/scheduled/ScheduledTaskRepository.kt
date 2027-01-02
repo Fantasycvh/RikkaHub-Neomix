@@ -78,6 +78,13 @@ class ScheduledTaskRepository(
         require(followUp == null || (scheduleType == ScheduleType.ONCE && targetMode == TargetMode.EXISTING && mediaAction == null)) {
             "Memory follow-ups must be one-shot conversation tasks"
         }
+        if (followUp?.natural != null) {
+            followUp.validateNaturalTarget(conversationId)
+            require(assistantId == followUp.assistantId && createdBy == ScheduledTaskEntity.CREATED_BY_USER)
+            require(idleOnly && missPolicy == MissPolicy.RUN_LATE && payload.runAt > clock())
+            require(payload.runAt < followUp.expiresAt && (followUp.policy != null ||
+                followUp.expiresAt - payload.runAt <= 48 * 3_600_000L))
+        }
         followUp?.policy?.let { policy ->
             require(assistantId == followUp.assistantId && createdBy == ScheduledTaskEntity.CREATED_BY_USER)
             require(conversationId.isNotBlank() && idleOnly && missPolicy == MissPolicy.RUN_LATE)
@@ -112,8 +119,9 @@ class ScheduledTaskRepository(
             enabled = true,
             createdAt = now,
         )
-        if (checkExisting || followUp?.policy != null) dao.confirmGrant(entity, expectedTask)
-        else dao.upsert(entity)
+        if (checkExisting || followUp?.natural != null || followUp?.policy != null) {
+            dao.confirmGrant(entity, expectedTask)
+        } else dao.upsert(entity)
         return entity
     }
 
@@ -125,9 +133,16 @@ class ScheduledTaskRepository(
                 grant == null && id.startsWith("memory-follow-up:") -> task.copy(enabled = false)
                 grant == null -> task.copy(enabled = enabled)
                 task.enabled == enabled && (enabled || followUpStatus(task) != FollowUpStatus.RUNNING) -> task
-                !enabled -> task.invalidate(if (task.enabled || grant.policy == null) TaskRunStatus.CANCELLED
-                    else TaskRunStatus.FOLLOW_UP_STOPPED)
-                grant.policy == null -> if (task.lastRunAt == null) task.copy(enabled = true, lastStatus = null) else task
+                !enabled -> task.invalidate(
+                    if (task.enabled || (grant.policy == null && grant.natural == null)) TaskRunStatus.CANCELLED
+                    else TaskRunStatus.FOLLOW_UP_STOPPED,
+                )
+                grant.natural != null && followUpStatus(task) != FollowUpStatus.PAUSED -> task
+                grant.natural != null && clock() >= grant.expiresAt -> task
+                // Deferral records a claim, not a delivery. Only a later explicit pause may be resumed.
+                grant.policy == null -> if (task.lastRunAt == null ||
+                    (grant.natural != null && task.createdAt > task.lastRunAt)
+                ) task.copy(enabled = true, lastStatus = null) else task
                 followUpStatus(task) != FollowUpStatus.PAUSED -> task
                 else -> {
                     require(grant.taskId() == id && grant.assistantId == task.assistantId)
@@ -147,9 +162,9 @@ class ScheduledTaskRepository(
         dao.editTask(id) { task ->
             check(expected == null || expected == task) { "安排已变化，请重新查看" }
             val grant = task.memoryFollowUp()
-            if (grant?.policy == null || grant.taskId() != id || followUpStatus(task) !in setOf(
-                    FollowUpStatus.PENDING, FollowUpStatus.PAUSED, FollowUpStatus.RUNNING,
-                )) return@editTask task
+            if (grant == null || (grant.policy == null && grant.natural == null) || grant.taskId() != id ||
+                followUpStatus(task) !in setOf(FollowUpStatus.PENDING, FollowUpStatus.PAUSED, FollowUpStatus.RUNNING)
+            ) return@editTask task
             stopped = true
             task.invalidate(TaskRunStatus.FOLLOW_UP_STOPPED)
         }
@@ -161,7 +176,8 @@ class ScheduledTaskRepository(
         for (task in dao.all()) {
             if (!task.id.startsWith("memory-follow-up:")) continue
             val grant = runCatching { task.memoryFollowUp() }.getOrNull() ?: continue
-            if (grant.policy != null && grant.storeId == storeId && grant.memoryId == memoryId) stopFollowUp(task.id)
+            if (grant.natural == null && grant.policy != null && grant.storeId == storeId &&
+                grant.memoryId == memoryId) stopFollowUp(task.id)
         }
     }
 
@@ -177,19 +193,24 @@ class ScheduledTaskRepository(
     }
 
     /** Explicit user postponement, serialized with claims. A consumed or paused grant cannot be reused. */
-    suspend fun postponeFollowUp(id: String, delayMillis: Long): Boolean = dao.editTask(id) { task ->
+    suspend fun postponeFollowUp(
+        id: String, delayMillis: Long, expected: ScheduledTaskEntity? = null,
+    ): Boolean = dao.editTask(id) { task ->
+        check(expected == null || expected == task) { "安排已变化，请重新查看" }
         require(delayMillis in 60_000L..24 * 60 * 60_000L)
         val payload = SchedulePayload.decode(task.schedulePayload)
         val grant = requireNotNull(payload.memoryFollowUp) { "不是记忆跟进任务" }
         require(grant.taskId() == task.id && grant.assistantId == task.assistantId)
         require(task.scheduleType == ScheduleType.ONCE.name && task.targetMode == TargetMode.EXISTING.name)
         val now = clock()
-        require(task.enabled && (grant.policy != null || task.lastRunAt == null) && now < grant.expiresAt) {
+        val pending = grant.natural != null || grant.policy != null || task.lastRunAt == null
+        require(task.enabled && pending && now < grant.expiresAt) {
             "任务已暂停、触发或过期，请从事项重新安排"
         }
         val next = Math.addExact(maxOf(now, task.nextRunAt), delayMillis)
-        val revised = if (grant.policy == null) grant.copy(expiresAt = Math.addExact(next, 48 * 60 * 60_000L))
-            else grant.also { require(next < it.expiresAt) { "推迟后将超过授权期限" } }
+        val revised = if (grant.policy == null && grant.natural == null) {
+            grant.copy(expiresAt = Math.addExact(next, 48 * 60 * 60_000L))
+        } else grant.also { require(next < it.expiresAt) { "推迟后将超过授权期限" } }
         task.copy(nextRunAt = next, createdAt = maxOf(now, task.createdAt + 1),
             schedulePayload = payload.copy(runAt = next, memoryFollowUp = revised).encode())
     }
@@ -230,6 +251,7 @@ class ScheduledTaskRepository(
         modelId: String? = null,
     ): Boolean = dao.editTask(id) { existing ->
         val followUp = SchedulePayload.decode(existing.schedulePayload).memoryFollowUp
+        require(followUp?.natural == null && payload.memoryFollowUp?.natural == null) { "自然消息须从中心重新授权" }
         require(followUp?.policy == null && payload.memoryFollowUp?.policy == null) { "持续跟进须从待办重新授权" }
         require(followUp == null || (scheduleType == ScheduleType.ONCE && mediaAction == null)) {
             "Memory follow-ups must remain one-shot conversation tasks"

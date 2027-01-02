@@ -4,6 +4,10 @@ import app.androidrik.rikkahub.data.scheduled.mediaGrant
 import app.androidrik.rikkahub.data.scheduled.isMediaTemplate
 import app.androidrik.rikkahub.data.scheduled.memoryFollowUp
 import app.androidrik.rikkahub.data.scheduled.memoryFollowUpPrompt
+import app.androidrik.rikkahub.data.scheduled.canReceiveNaturalContact
+import app.androidrik.rikkahub.data.scheduled.allowsNaturalModel
+import app.androidrik.rikkahub.data.scheduled.naturalDelay
+import app.androidrik.rikkahub.data.scheduled.validateNaturalTarget
 import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.model.MemoryMode
@@ -365,7 +369,10 @@ class ScheduledTaskRunner(
         val memoryAvailable = taskAssistant?.enableMemory == true && !taskConversation.memoryDisabled &&
             taskModel?.abilities?.contains(app.androidrik.ai.provider.ModelAbility.TOOL) == true
         val followUp = task.memoryFollowUp()
-        val followUpMemory = followUp?.let { memoryRepository.getMemoryInStore(it.storeId, it.memoryId) }
+        val natural = followUp?.natural
+        val followUpMemory = followUp?.takeIf { natural == null }?.let {
+            memoryRepository.getMemoryInStore(it.storeId, it.memoryId)
+        }
         if (followUp != null) {
             val currentGrant = taskRepository.byId(task.id)
             val skip = when {
@@ -376,8 +383,14 @@ class ScheduledTaskRunner(
                 currentGrant.enabled || currentGrant.lastRunAt == null -> "跟进已推迟或撤销"
                 !settingsLoaded || taskAssistant?.enabled != true -> "助手不可用或已停用"
                 taskAssistant.id.toString() != followUp.assistantId -> "接收会话的助手已变更"
-                !memoryAvailable || taskAssistant?.memoryMode != MemoryMode.ENTRIES -> "该会话的条目记忆或工具不可用"
-                taskAssistant?.memoryId() != followUp.storeId -> "助手已切换记忆库"
+                natural != null && (!taskSettings.allowsNaturalModel(taskModel) ||
+                    !taskAssistant.canReceiveNaturalContact() || taskConversation.memoryDisabled) ->
+                    "原私聊已不允许自然消息"
+                natural != null && runCatching { followUp.validateNaturalTarget(task.conversationId) }.isFailure ->
+                    "自然消息授权不匹配"
+                natural == null && (!memoryAvailable || taskAssistant.memoryMode != MemoryMode.ENTRIES) ->
+                    "该会话的条目记忆或工具不可用"
+                taskAssistant.memoryId() != followUp.storeId -> "助手已切换记忆库"
                 else -> followUp.skipReason(followUpMemory, System.currentTimeMillis())
             }
             if (skip != null) {
@@ -389,14 +402,16 @@ class ScheduledTaskRunner(
             val now = System.currentTimeMillis()
             val dayStart = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault())
                 .toLocalDate().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-            val globalDelay = followUpBlockedUntil(now, followUp.expiresAt, runId)
+            val quietUntil = followUp.naturalDelay(taskConversation, now)
+            val globalDelay = quietUntil ?: followUpBlockedUntil(now, followUp.expiresAt, runId)
             if (now < followUp.expiresAt && (globalDelay != null || !followUp.allowsTime(now) ||
                     taskRepository.successfulFollowUpsToday(followUp.assistantId, dayStart) > 3)
             ) {
                 taskRepository.finishRun(runId, TaskRunStatus.FOLLOW_UP_DEFERRED)
                 taskRepository.recordFollowUpStatus(task.id, runId, TaskRunStatus.FOLLOW_UP_DEFERRED)
                 // Recheck before expiry even if a pause was toggled between claim and injection.
-                taskRepository.deferFollowUp(task.id, runId, minOf(now + 15 * 60_000L, followUp.expiresAt))
+                val next = quietUntil ?: minOf(now + 15 * 60_000L, followUp.expiresAt)
+                taskRepository.deferFollowUp(task.id, runId, next)
                 return TaskRunStatus.FOLLOW_UP_DEFERRED
             }
         }
@@ -408,10 +423,11 @@ class ScheduledTaskRunner(
         val turnOwner = scheduledRunTurnOwner(runId)
         val resolvedPrompt = resolvePromptSkills(if (followUp != null) "" else task.prompt)
         if (followUp != null) {
+            val title = natural?.topic ?: requireNotNull(followUpMemory).run { description.ifBlank { content } }
             val sent = chatService.trySendMemoryFollowUp(conversationId,
-                memoryFollowUpPrompt(requireNotNull(followUpMemory)),
+                natural?.prompt() ?: memoryFollowUpPrompt(requireNotNull(followUpMemory)),
                 app.androidrik.ai.ui.UIMessageAnnotation.ScheduledTrigger(runId, proactive = true,
-                    followUpTitle = followUpMemory.description.ifBlank { followUpMemory.content }.take(100)), turnOwner)
+                    followUpTitle = title.take(100), naturalContact = natural != null), turnOwner)
             if (!sent) {
                 taskRepository.finishRun(runId, TaskRunStatus.FOLLOW_UP_DEFERRED)
                 taskRepository.recordFollowUpStatus(task.id, runId, TaskRunStatus.FOLLOW_UP_DEFERRED)
@@ -499,7 +515,8 @@ class ScheduledTaskRunner(
                 "producedReply=$producedReply)",
         )
         val evidence = app.androidrik.rikkahub.data.scheduled.captureRunEvidence(
-            runId, chatService.getConversationFlow(conversationId).value.currentMessages, memoryAvailable, task.deliverables,
+            runId, chatService.getConversationFlow(conversationId).value.currentMessages,
+            memoryAvailable && natural == null, task.deliverables,
         )
         if (followUp?.policy != null) {
             taskRepository.finishPolicyRun(task, runId, status, evidence,
@@ -531,16 +548,22 @@ class ScheduledTaskRunner(
         Log.i(TAG, "runClaimed: task=${task.title} -> ${TaskRunStatus.CANCELLED} (stopped by user)")
         val grant = runCatching { task.memoryFollowUp() }.getOrNull()
         if (grant == null) taskRepository.recordStatus(task.id, TaskRunStatus.CANCELLED)
-        else if (grant.policy == null) taskRepository.recordFollowUpStatus(task.id, runId, TaskRunStatus.CANCELLED)
+        else if (grant.policy == null && grant.natural == null) {
+            taskRepository.recordFollowUpStatus(task.id, runId, TaskRunStatus.CANCELLED)
+        }
         val row = taskRepository.runById(runId)
         val conversation = row?.conversationId?.let { id -> runCatching { Uuid.parse(id) }.getOrNull() }
             ?.let { conversationRepository.getConversationById(it) }
-        val available = conversation?.let { settingsStore.settingsFlow.value.getAssistantById(it.assistantId)?.enableMemory == true && !it.memoryDisabled } == true
+        val available = grant?.natural == null && conversation?.let {
+            val owner = settingsStore.settingsFlow.value.getAssistantById(it.assistantId)
+            !it.memoryDisabled && owner?.enableMemory == true
+        } == true
         val evidence = app.androidrik.rikkahub.data.scheduled.captureRunEvidence(
             runId, conversation?.currentMessages.orEmpty(), available, task.deliverables,
         )
-        if (grant?.policy != null) taskRepository.finishPolicyRun(task, runId, TaskRunStatus.CANCELLED, evidence, false)
-        else taskRepository.finishWithEvidence(runId, TaskRunStatus.CANCELLED, evidence)
+        if (grant?.policy != null || grant?.natural != null) {
+            taskRepository.finishPolicyRun(task, runId, TaskRunStatus.CANCELLED, evidence, false)
+        } else taskRepository.finishWithEvidence(runId, TaskRunStatus.CANCELLED, evidence)
         return TaskRunStatus.CANCELLED
     }
 

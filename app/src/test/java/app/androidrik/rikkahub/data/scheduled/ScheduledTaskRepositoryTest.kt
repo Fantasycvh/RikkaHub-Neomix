@@ -29,6 +29,46 @@ import org.junit.Test
  * + 真机验证兜底。若日后引入 Robolectric，应把本文件的 FAKE 换成 in-memory Room。
  */
 class ScheduledTaskRepositoryTest {
+    @Test fun `natural grants require private target user consent and a fresh snapshot`() = runTest {
+        val repo = ScheduledTaskRepository(FakeScheduledTaskDAO()) { 1000L }
+        val id = kotlin.uuid.Uuid.random().toString()
+        val chat = kotlin.uuid.Uuid.random()
+        val grant = MemoryFollowUp(id, id, naturalKey(chat), 100_000L, 0, 24,
+            natural = NaturalContact("旅行", NaturalStyle.CONVERSATION))
+        val payload = SchedulePayload(runAt = 10_000L, memoryFollowUp = grant)
+        suspend fun create(target: String = chat.toString(), by: String = ScheduledTaskEntity.CREATED_BY_USER) =
+            repo.create(target, "主题", "授权说明", ScheduleType.ONCE, payload, idleOnly = true,
+                assistantId = id, createdBy = by)
+        assertTrue(runCatching { create(target = id) }.isFailure)
+        assertTrue(runCatching { create(by = "ai") }.isFailure)
+        assertTrue(repo.allTasks().isEmpty())
+        val initial = create()
+        assertEquals(grant, initial.memoryFollowUp())
+        assertTrue(FollowUpTaskEntry.from(initial.copy(conversationId = id)).invalid)
+        assertTrue(runCatching { create() }.isFailure)
+        assertTrue(runCatching {
+            repo.update(initial.id, "edit", "prompt", ScheduleType.ONCE, payload, MissPolicy.RUN_LATE, true)
+        }.isFailure)
+        assertTrue(repo.claim(initial, 10_000L))
+        val run = repo.startRun(initial.id, "test", chat.toString(), startedAt = 10_000L)
+        assertEquals(1, repo.deferFollowUp(initial.id, run, 15_000L))
+        val deferred = repo.byId(initial.id)!!
+        assertTrue(runCatching { repo.postponeFollowUp(initial.id, 60_000L, initial) }.isFailure)
+        assertTrue(repo.postponeFollowUp(initial.id, 60_000L, deferred))
+        val later = repo.byId(initial.id)!!
+        assertEquals(75_000L, later.nextRunAt)
+        assertEquals(grant, later.memoryFollowUp())
+        assertTrue(runCatching { repo.postponeFollowUp(initial.id, 60_000L, later) }.isFailure)
+        assertTrue(runCatching { repo.stopFollowUp(initial.id, initial) }.isFailure)
+        repo.setEnabled(initial.id, false, later)
+        assertEquals(FollowUpStatus.PAUSED, followUpStatus(repo.byId(initial.id)!!))
+        repo.setEnabled(initial.id, true)
+        assertTrue(repo.byId(initial.id)!!.enabled)
+        assertTrue(repo.stopFollowUp(initial.id))
+        repo.setEnabled(initial.id, true)
+        assertEquals(FollowUpStatus.STOPPED, followUpStatus(repo.byId(initial.id)!!))
+    }
+
     @Test fun `global cooldown spans assistants and excludes non follow ups and declined runs`() = runTest {
         val now = 1_800_000_000_000L
         val repo = ScheduledTaskRepository(FakeScheduledTaskDAO()) { now }

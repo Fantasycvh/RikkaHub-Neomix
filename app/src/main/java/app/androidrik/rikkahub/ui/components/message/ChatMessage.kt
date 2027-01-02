@@ -180,9 +180,12 @@ fun ChatMessage(
         Surface(modifier = modifier.fillMaxWidth(), shape = appSkinRoundedShape(12f),
             color = MaterialTheme.colorScheme.tertiaryContainer) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.chat_message_proactive_followup), style = MaterialTheme.typography.labelLarge)
+                Text(if (followUp.naturalContact) "主动消息" else stringResource(R.string.chat_message_proactive_followup),
+                    style = MaterialTheme.typography.labelLarge)
                 Text(followUp.followUpTitle.orEmpty(), style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(R.string.chat_message_proactive_source), style = MaterialTheme.typography.labelSmall)
+                Text(if (followUp.naturalContact) "来源：你在主动消息中心授权的主题"
+                    else stringResource(R.string.chat_message_proactive_source),
+                    style = MaterialTheme.typography.labelSmall)
             }
         }
         return

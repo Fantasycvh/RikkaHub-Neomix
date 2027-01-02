@@ -7,6 +7,9 @@ import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ModelAbility
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessageAnnotation
+import app.androidrik.rikkahub.data.ai.isNaturalInvitation
+import app.androidrik.rikkahub.data.scheduled.canReceiveNaturalContact
+import app.androidrik.rikkahub.data.scheduled.allowsNaturalModel
 import app.androidrik.ai.ui.canResumeToolExecution
 import app.androidrik.rikkahub.data.ai.tools.attachedDocuments
 import app.androidrik.ai.ui.semanticRole
@@ -79,6 +82,7 @@ internal data class PreparedGenerationBase(
     val senderName: String,
     val useExternalWebSearch: Boolean,
     val permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
+    val naturalContact: Boolean = false,
 )
 
 internal data class ToolAssemblyRequest(
@@ -196,8 +200,16 @@ internal class ChatGenerationRequestFactory(
     ): PreparedGenerationBase? {
         // 冷启动安全的设置读取：起手值是 Settings.dummy()，直接 first() 会拿到空 providers /
         // 随机 chatModelId ⇒ 下面的模型解析必然失败（2026-10-30 定时任务真机事故）
-        val settings = awaitSettings()
+        val configured = awaitSettings()
         val initialConversation = sessions.currentConversation(conversationId)
+        val natural = initialConversation.currentMessages.lastOrNull()?.isNaturalInvitation == true
+        // Use a turn-local restricted request, never persist this as an assistant or global setting.
+        val settings = if (!natural) configured else {
+            check(!configured.pureRequestEnabled && initialConversation.groupChat == null &&
+                !initialConversation.hidden && !initialConversation.memoryDisabled &&
+                configured.getAssistantById(initialConversation.assistantId)?.canReceiveNaturalContact() == true)
+            configured.copy(pureRequestEnabled = true, pureRequestKeepTools = false, fallbackChatModelId = null)
+        }
         val group = initialConversation.groupChat
         val pendingGroupSpeaker = initialConversation.currentMessages.lastOrNull()?.takeIf { message ->
             message.role == MessageRole.ASSISTANT && message.getTools().any { !it.isExecuted }
@@ -259,7 +271,9 @@ internal class ChatGenerationRequestFactory(
         val effectiveAssistant = effectiveSessionConfig?.effectiveAssistant ?: configuredAssistant
         val permissionMode = effectiveSessionConfig?.permissionMode ?: SessionPermissionMode.GUARDED
         val scheduled = ExecutionScope.parse(activeSession.backgroundTaskOwner).scheduledRunId() != null
-        val assistant = resolvedGroup?.assistant ?: if (options.messageRange == null) {
+        val assistant = if (natural) {
+            effectiveAssistant.copy(fallbackChatModelId = null).forChatRequest(settings, scheduled = false)
+        } else resolvedGroup?.assistant ?: if (options.messageRange == null) {
             effectiveAssistant.forMemoryResume(
                 initialConversation.currentMessages.lastOrNull(),
                 initialConversation.memoryDisabled,
@@ -281,7 +295,8 @@ internal class ChatGenerationRequestFactory(
             return null
         }
         val configuredModel = initialConversation.upstreamConfig?.applyToModel(baseModel) ?: baseModel
-        val model = if (scheduled) {
+        if (natural) check(configured.allowsNaturalModel(configuredModel)) { "已配置的聊天模型不可用" }
+        val model = if (scheduled && !natural) {
             configuredModel.copy(tools = configuredModel.tools - BuiltInTools.ImageGeneration)
         } else {
             configuredModel.forChatRequest(assistant, settings)
@@ -304,6 +319,7 @@ internal class ChatGenerationRequestFactory(
             assistant = assistant,
             model = model,
             scheduled = scheduled,
+            naturalContact = natural,
             senderName = senderName,
             useExternalWebSearch = useExternalWebSearch,
             permissionMode = permissionMode,
@@ -384,7 +400,7 @@ internal class ChatGenerationRequestFactory(
         )
         val loadedMemoriesAt = elapsedRealtimeMs()
         val requestWindow = if (options.messageRange == null) conversation.requestWindowMessages() else promptMessages
-        val assembledTools = tools.assembleTools(
+        val assembledTools = if (base.naturalContact) emptyList() else tools.assembleTools(
             ToolAssemblyRequest(
                 sharedMemory = sharedMemory,
                 imageMessages = requestWindow,
@@ -508,7 +524,7 @@ internal class ChatGenerationRequestFactory(
             minReplyTokens = settings.toolContextBudget.effectiveReplyReserve,
             warningRatio = settings.toolContextBudget.policy.highRatio,
         )
-        val maxSteps = if (groupContext != null) {
+        val maxSteps = if (base.naturalContact) 1 else if (groupContext != null) {
             val baseSteps = if (assembledTools.isEmpty()) 1 else 8 + if (options.resumeGroupTools) 1 else 0
             minOf(baseSteps, options.groupMaxStepsOverride ?: baseSteps).coerceAtLeast(1)
         } else {
@@ -537,7 +553,7 @@ internal class ChatGenerationRequestFactory(
             compressionWindow = compressionWindow,
             contextGuard = contextGuard,
             maxSteps = maxSteps,
-            mayNeedScheduledMemorySync = mayNeedScheduledMemorySync,
+            mayNeedScheduledMemorySync = !base.naturalContact && mayNeedScheduledMemorySync,
             scheduledMemorySyncAvailable = scheduledMemorySyncAvailable,
             permissionMode = base.permissionMode,
         )

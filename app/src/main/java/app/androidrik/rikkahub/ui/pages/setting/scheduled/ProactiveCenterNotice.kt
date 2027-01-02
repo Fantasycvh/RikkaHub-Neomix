@@ -93,7 +93,8 @@ internal fun CenterNoticeRow(notice: CenterNotice, unread: Boolean, onRead: () -
             horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(notice.owner.centerLabel(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                val label = notice.owner.centerLabel() + if (notice.natural) " · 自然消息" else ""
+                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelMedium, color = colors.primary)
                 Text(preview, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium,

@@ -24,6 +24,7 @@ data class FollowUpTaskEntry(val task: ScheduledTaskEntity, val binding: MemoryF
     companion object {
         fun from(task: ScheduledTaskEntity): FollowUpTaskEntry = try {
             val binding = task.memoryFollowUp()
+            if (binding?.natural != null) binding.validateNaturalTarget(task.conversationId)
             require(binding == null || (binding.taskId() == task.id && binding.assistantId == task.assistantId &&
                 task.scheduleType == "ONCE" && task.targetMode == "EXISTING"))
             FollowUpTaskEntry(task, binding, false)

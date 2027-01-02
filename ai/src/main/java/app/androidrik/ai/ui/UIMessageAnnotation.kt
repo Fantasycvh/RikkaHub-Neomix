@@ -15,6 +15,7 @@ sealed class UIMessageAnnotation {
         val runId: String,
         val proactive: Boolean = false,
         val followUpTitle: String? = null,
+        val naturalContact: Boolean = false,
     ) : UIMessageAnnotation()
 
     @Serializable

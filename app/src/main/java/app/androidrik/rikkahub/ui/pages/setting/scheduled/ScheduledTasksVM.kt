@@ -195,10 +195,11 @@ class ScheduledTasksVM(
             sweeperKeeper.rearm(taskRepository)
         }
 
-    suspend fun postponeFollowUp(id: String) = kotlinx.coroutines.withContext(appScope.coroutineContext) {
-        check(taskRepository.postponeFollowUp(id, 60 * 60_000L)) { "task deleted" }
-        sweeperKeeper.rearm(taskRepository)
-    }
+    internal suspend fun postponeFollowUp(task: ScheduledTaskEntity) =
+        kotlinx.coroutines.withContext(appScope.coroutineContext) {
+            check(taskRepository.postponeFollowUp(task.id, 60 * 60_000L, task)) { "安排已删除" }
+            sweeperKeeper.rearm(taskRepository)
+        }
 
     fun delete(id: String) {
         viewModelScope.launch {

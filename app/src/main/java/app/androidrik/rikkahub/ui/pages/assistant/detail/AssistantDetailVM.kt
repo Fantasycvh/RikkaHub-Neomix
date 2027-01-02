@@ -176,7 +176,9 @@ class AssistantDetailVM(
     }
 
     val memoryFollowUps = scheduledTasks.flowAll().map { tasks ->
-        tasks.filter { runCatching { it.memoryFollowUp()?.assistantId == id }.getOrDefault(false) }
+        tasks.filter { task ->
+            runCatching { task.memoryFollowUp() }.getOrNull()?.run { assistantId == id && natural == null } == true
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val followUpConversations = conversationRepository.getConversationsOfAssistant(assistantId)

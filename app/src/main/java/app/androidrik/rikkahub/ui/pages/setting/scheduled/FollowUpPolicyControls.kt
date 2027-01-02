@@ -21,18 +21,24 @@ internal fun FollowUpPolicyControls(
     busy: Boolean,
     onAction: (FollowUpAction) -> Unit,
 ) {
-    val policy = binding.policy ?: return
+    val policy = binding.policy
+    if (policy == null && binding.natural == null) return
     val status = followUpStatus(task)
     val canManage = status == FollowUpStatus.PENDING || status == FollowUpStatus.PAUSED
     val expired = System.currentTimeMillis() >= binding.expiresAt
     var stopping by remember(task) { mutableStateOf(false) }
     Text(
-        "持续跟进 · 已询问 ${policy.attempts}/${policy.maxAttempts} 次 · 基础间隔 ${policy.intervalHours} 小时",
+        when {
+            policy == null -> "自然消息 · 仅发送一次"
+            binding.natural != null -> "自然消息 · 已发送 ${policy.attempts}/${policy.maxAttempts} 次 · " +
+                "基础间隔 ${policy.intervalHours} 小时"
+            else -> "持续跟进 · 已询问 ${policy.attempts}/${policy.maxAttempts} 次 · 基础间隔 ${policy.intervalHours} 小时"
+        },
         modifier = Modifier.testTag("follow_up_progress_${task.id}"),
         style = MaterialTheme.typography.bodySmall,
     )
     Text(buildString {
-        if (policy.unanswered > 0) append("连续未回复 ${policy.unanswered} 次 · ")
+        if (policy != null && policy.unanswered > 0) append("连续未回复 ${policy.unanswered} 次 · ")
         append(if (expired) "已过期" else "有效至 ${formatDateTime(binding.expiresAt)}")
     }, style = MaterialTheme.typography.bodySmall)
     if (!canManage) return

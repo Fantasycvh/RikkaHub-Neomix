@@ -4,6 +4,7 @@ import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.core.Tool
 import app.androidrik.ai.provider.BuiltInTools
 import app.androidrik.ai.provider.Model
+import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.isExternalNotice
@@ -63,6 +64,11 @@ private val pureInputs = setOf(
 internal fun TransformerChains.forChatRequest(assistant: Assistant): TransformerChains =
     if (!assistant.pureRequest) this else TransformerChains(inputs.filter { it.id in pureInputs }, outputs)
 
+internal val UIMessage.isNaturalInvitation: Boolean
+    get() = isSynthetic && role == MessageRole.SYSTEM && annotations.any {
+        it is UIMessageAnnotation.ScheduledTrigger && it.proactive && it.naturalContact
+    }
+
 /**
  * Respect existing compression boundaries even if a user scrolls up and loads older nodes.
  * Omit the summary, then filter tool-only turns before applying the message limit.
@@ -78,7 +84,10 @@ internal fun List<UIMessage>.pureHistory(
     val allowed = tools.mapTo(hashSetOf()) { it.name }
     val boundary = window?.boundaryIndex?.takeIf { it in indices } ?: indexOfLast { it.isContextCheckpoint }
     return subList(boundary + 1, size).mapNotNull { message ->
-        if (message.isContextCheckpoint || message.isExternalNotice || message.role == MessageRole.TOOL) {
+        // The invitation is the actual request for this turn. Other notices and older invitations stay out.
+        val invitation = message === lastOrNull() && message.isNaturalInvitation
+        if (message.isContextCheckpoint || (message.isExternalNotice && !invitation) ||
+            message.role == MessageRole.TOOL) {
             return@mapNotNull null
         }
         val parts = message.parts.filterNot { part ->

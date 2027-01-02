@@ -81,6 +81,44 @@ class ChatGenerationRequestFactoryTest {
         assertTrue("loadWorldBookTimingState" in harness.events)
     }
 
+    @Test fun naturalTurnIsRestrictedWithoutChangingTheNextUserTurn() = runBlocking {
+        val annotation = UIMessageAnnotation.ScheduledTrigger("run-42", proactive = true, naturalContact = true)
+        val trigger = UIMessage.user("topic").copy(role = MessageRole.SYSTEM, isSynthetic = true,
+            annotations = listOf(annotation))
+        val conv = Conversation(assistantId = assistantId, messageNodes = listOf(trigger.toMessageNode()))
+        val settings = Settings(chatModelId = baseModel.id, fallbackChatModelId = baseModel.id,
+            providers = listOf(ProviderSetting.OpenAI(models = listOf(baseModel), apiKey = "k")),
+            assistants = listOf(Assistant(id = assistantId, enableMemory = true, enableWebSearch = true)))
+        val harness = Harness(conv, settings)
+        val session = newSession(conv).apply { beginNewTurn("sched:run-42") }
+        val options = ChatGenerationOptions()
+        val base = harness.factory.prepareBase(conv.id, session, options)!!
+        val prepared = harness.factory.prepareContext(conv.id, session, base, options, 0L, 0L)
+        assertTrue(base.scheduled && base.naturalContact && base.assistant.pureRequest)
+        assertNull(base.settings.fallbackChatModelId)
+        assertFalse(base.useExternalWebSearch || prepared.scheduledMemorySyncAvailable)
+        assertTrue(base.model.tools.isEmpty() && prepared.assembledTools.isEmpty())
+        assertEquals(1, prepared.maxSteps)
+        assertNull(prepared.sharedMemory)
+        assertNull(prepared.frozenAnchorIds)
+        assertTrue(prepared.loadedMemories.isEmpty())
+        assertTrue(harness.events.none {
+            it in listOf("assembleTools", "loadMemories", "openSharedMemory") || it.startsWith("ensureFrozen")
+        })
+        val user = UIMessage.user("reply").toMessageNode().copy(parentId = conv.messageNodes.single().id)
+        val reply = conv.copy(messageNodes = conv.messageNodes + user, activeLeafNodeId = user.id)
+        val next = Harness(reply, settings).factory.prepareBase(reply.id, newSession(reply), options)!!
+        assertFalse(next.naturalContact || next.assistant.pureRequest)
+        assertTrue(next.assistant.enableMemory)
+        fun assemble(messages: List<UIMessage>) = app.androidrik.rikkahub.data.ai.buildInternalMessages(
+            base.assistant, base.settings, base.model, messages, emptyList(), emptyList(), null, null,
+        )
+        assertTrue(assemble(listOf(trigger)).any { it.id == trigger.id })
+        val history = listOf(trigger, UIMessage.assistant("hello"), UIMessage.user("reply"))
+        assertFalse(assemble(history).any { it.id == trigger.id })
+        assertEquals(baseModel.id, next.settings.fallbackChatModelId)
+    }
+
     private class Harness(
         initialConversation: Conversation,
         var settings: Settings,
