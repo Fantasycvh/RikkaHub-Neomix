@@ -70,7 +70,14 @@ internal data class ChatGenerationOptions(
     val groupDecisionAnnotation: UIMessageAnnotation.GroupTurnDecision? = null,
     val groupTurnGuidance: String? = null,
     val groupMaxStepsOverride: Int? = null,
-)
+) {
+    // THIS_ONLY retains downstream nodes. Decide the request policy from the same prefix sent to the model.
+    fun promptMessages(conversation: Conversation): List<UIMessage> {
+        val messages = conversation.currentMessages
+        val range = messageRange ?: return messages
+        return messages.subList(range.start, range.endInclusive + 1)
+    }
+}
 
 internal data class PreparedGenerationBase(
     val settings: Settings,
@@ -202,7 +209,7 @@ internal class ChatGenerationRequestFactory(
         // 随机 chatModelId ⇒ 下面的模型解析必然失败（2026-10-30 定时任务真机事故）
         val configured = awaitSettings()
         val initialConversation = sessions.currentConversation(conversationId)
-        val natural = initialConversation.currentMessages.lastOrNull()?.isNaturalInvitation == true
+        val natural = options.promptMessages(initialConversation).lastOrNull()?.isNaturalInvitation == true
         // Use a turn-local restricted request, never persist this as an assistant or global setting.
         val settings = if (!natural) configured else {
             check(!configured.pureRequestEnabled && initialConversation.groupChat == null &&
@@ -383,10 +390,9 @@ internal class ChatGenerationRequestFactory(
         }
         // 回写基线保留全量消息，防止检查点合成消息落盘或覆盖历史节点。
         // 重生成历史时只取指定范围，定时任务判断也不能读到目标轮次之后的新用户消息。
-        val promptMessages = if (options.messageRange == null) {
-            conversation.currentMessages
-        } else {
-            conversation.currentMessages.subList(options.messageRange.start, options.messageRange.endInclusive + 1)
+        val promptMessages = options.promptMessages(conversation)
+        check(base.naturalContact == (promptMessages.lastOrNull()?.isNaturalInvitation == true)) {
+            "消息已变化，请重新生成"
         }
         val sharedMemory = if (assistant.pureRequest) null else memories.openSharedMemory(
             assistant = assistant,

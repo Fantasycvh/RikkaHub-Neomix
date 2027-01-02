@@ -119,6 +119,39 @@ class ChatGenerationRequestFactoryTest {
         assertEquals(baseModel.id, next.settings.fallbackChatModelId)
     }
 
+    @Test fun historicalRegenerationUsesInvitationAtEndOfRequestRangeOnly() = runBlocking {
+        val trigger = UIMessage.system("topic").copy(isSynthetic = true, annotations = listOf(
+            UIMessageAnnotation.ScheduledTrigger("scheduled", proactive = true, naturalContact = true),
+        ))
+        val settings = Settings(chatModelId = baseModel.id, fallbackChatModelId = baseModel.id,
+            providers = listOf(ProviderSetting.OpenAI(models = listOf(baseModel), apiKey = "k")),
+            assistants = listOf(Assistant(id = assistantId, enableMemory = true, enableWebSearch = true)))
+        for (restricted in listOf(true, false)) {
+            val user = UIMessage.user("ordinary")
+            val root = (if (restricted) trigger else user).toMessageNode()
+            val answer = UIMessage.assistant("hello").toMessageNode().copy(parentId = root.id)
+            val tail = (if (restricted) user else trigger).toMessageNode().copy(parentId = answer.id)
+            val conv = Conversation(assistantId = assistantId, messageNodes = listOf(root, answer, tail),
+                activeLeafNodeId = tail.id)
+            val harness = Harness(conv, settings)
+            val session = newSession(conv)
+            val options = ChatGenerationOptions(messageRange = 0..0)
+            val base = harness.factory.prepareBase(conv.id, session, options)!!
+            assertEquals(restricted, base.naturalContact)
+            assertEquals(restricted, base.assistant.pureRequest)
+            val prepared = harness.factory.prepareContext(conv.id, session, base, options, 0L, 0L)
+            if (restricted) {
+                assertEquals(1, prepared.maxSteps)
+                assertTrue(prepared.assembledTools.isEmpty() && prepared.loadedMemories.isEmpty())
+                assertNull(prepared.sharedMemory)
+                assertNull(base.settings.fallbackChatModelId)
+            } else {
+                assertTrue(base.assistant.enableMemory)
+                assertEquals(baseModel.id, base.settings.fallbackChatModelId)
+            }
+        }
+    }
+
     private class Harness(
         initialConversation: Conversation,
         var settings: Settings,
