@@ -663,13 +663,18 @@ class ChatLazyRenderingInstrumentedTest {
     }
 
     @Test fun firstSplitWaitsUntilReaderLeavesWholeMessageInterior() {
-        val short = text.take(6500)
+        // Keep the initial loading snapshot below STREAM_PREPARE_CHARS so this test starts
+        // from one whole row; expectSplit=false only skips the wait and is not a layout guard.
+        val short = text.take(STREAM_PREPARE_CHARS - 20)
         val node = UIMessage.assistant(short).toMessageNode()
         mountList(listOf(node), initiallyLoading = true, expectSplit = false)
         compose.runOnIdle { controller.scrollToMessage(node.id) }
         compose.waitUntil(10_000) { controller.request == null && state.firstVisibleItemIndex == 0 }
         compose.waitForIdle()
         scroll(0, 180)
+        assertTrue(state.canScrollForward)
+        assertEquals(180, state.firstVisibleItemScrollOffset)
+        assertTrue(state.layoutInfo.totalItemsCount < 10)
         val appended = text + "\n\npromotion_marker"
         compose.runOnIdle { conversation.value = conversation.value.copy(messageNodes = listOf(
             node.copy(messages = listOf(node.currentMessage.copy(parts = listOf(UIMessagePart.Text(appended))))))) }
