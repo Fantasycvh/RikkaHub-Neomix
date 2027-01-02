@@ -505,6 +505,7 @@ private fun TableCard(table: MarkdownBlock.Table, streaming: Boolean) {
 
     val headers = rememberTableHeaderCells(table)
     val rows = rememberTableRowCells(table, columnCount, dataViewStats, showDataView)
+    val widthIndex = rememberTableNaturalWidthIndex(table, columnCount, dataViewStats, showDataView)
 
     val clipboardManager = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -662,6 +663,7 @@ private fun TableCard(table: MarkdownBlock.Table, streaming: Boolean) {
             headers = headers,
             rows = rows,
             batchBody = true,
+            widthIndex = widthIndex,
             columnMinWidths = List(columnCount) { 80.dp },
             columnMaxWidths = List(columnCount) { 200.dp },
             columnAlignments = columnAlignments,

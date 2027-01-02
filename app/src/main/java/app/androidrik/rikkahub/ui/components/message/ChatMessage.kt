@@ -46,7 +46,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -782,26 +781,6 @@ private fun MessageTextContent(
                 }
             }
         }
-    }
-}
-
-/** Keeps an unchanged collapsed fallback out of the streaming tail's recomposition path. */
-@Composable
-private fun CollapsedMarkdownPreview(
-    preview: String,
-    expandedState: androidx.compose.runtime.MutableState<Boolean>,
-    onReadFullText: (() -> Unit)?,
-) {
-    // Keep the long, unchanged preview display list when the streaming bubble redraws.
-    Column(Modifier.graphicsLayer()) {
-        Text(stringResource(R.string.chat_message_long_collapsed_title), style = MaterialTheme.typography.labelLarge)
-        Row {
-            if (onReadFullText != null) {
-                TextButton(onClick = onReadFullText) { Text(stringResource(R.string.chat_message_long_view_raw)) }
-            }
-            TextButton(onClick = { expandedState.value = true }) { Text(stringResource(R.string.chat_message_long_expand_formatted)) }
-        }
-        me.rerere.bettertext.text.BetterText(preview, style = LocalTextStyle.current, maxLines = 64)
     }
 }
 

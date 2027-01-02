@@ -514,4 +514,38 @@ class ChatRenderIndexTest {
         val slices = index(listOf(node), doc).rows.mapNotNull { it.slice as? ChatMessageSlice.Markdown }
         assertTrue(slices.all { it.preview == null })
     }
+
+    @Test fun `buildChatRenderIndex reuses unchanged rows and lookup maps when previous is supplied`() = runBlocking {
+        val base = UIMessage.assistant(longText).toMessageNode()
+        val session = MessageDocumentSession(1)
+        val doc1 = session.prepare(StaticMessageInput(base.id, base.currentMessage, null, false, "", streaming = true))
+        val docs1 = StaticDocuments(listOf(doc1.input), mapOf(base.id to doc1), emptySet())
+        val first = buildChatRenderIndex(listOf(base), docs1, appearance, false, listOf("ScrollBottomKey"))
+
+        // A raw unpaced node update while the prepared document stays identical must keep the exact rows list.
+        val updatedNode = base.copy(
+            messages = listOf(base.currentMessage.copy(parts = listOf(UIMessagePart.Text(longText + "raw")))),
+        )
+        val sameDoc = buildChatRenderIndex(
+            listOf(updatedNode), docs1, appearance, false, listOf("ScrollBottomKey"), previous = first,
+        )
+        assertSame(first.rows, sameDoc.rows)
+        assertSame(first.keyToIndex, sameDoc.keyToIndex)
+        assertSame(first.nodeRanges, sameDoc.nodeRanges)
+
+        // When a new tail slice arrives, settled earlier rows retain their exact instances.
+        val doc2 = session.prepare(
+            StaticMessageInput(
+                base.id,
+                base.currentMessage.copy(parts = listOf(UIMessagePart.Text(longText + "\n\nappended paragraph"))),
+                null, false, "", streaming = true,
+            ),
+        )
+        val docs2 = StaticDocuments(listOf(doc2.input), mapOf(base.id to doc2), emptySet())
+        val grown = buildChatRenderIndex(
+            listOf(updatedNode), docs2, appearance, false, listOf("ScrollBottomKey"), previous = sameDoc,
+        )
+        assertSame(first.rows[0], grown.rows[0])
+        assertSame(first.rows[1], grown.rows[1])
+    }
 }

@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.res.stringResource
 import app.androidrik.plugin.api.RikkaPlugin
@@ -89,11 +90,12 @@ fun rememberAppSkin(display: DisplaySetting): ResolvedAppSkin {
     val skins by AppSkinRegistry.shared.skins.collectAsState()
     val chats by ChatAppearanceRegistry.shared.presets.collectAsState()
     val trial by SkinTrialController.shared.trial.collectAsState()
-    val resolved = resolveAppSkin(display, skins, chats)
     // 试穿预览整份重解析：绑定态下聊天域方案随 target 皮肤联动预览（SkinSelection 只含皮肤字段，
     // 不触碰聊天域持久化字段，确认/撤销的 CAS 语义不受影响）
-    val preview = trial?.let { resolveAppSkin(it.target.applyTo(display), skins, chats) }
-    return preview ?: resolved
+    return remember(display, skins, chats, trial) {
+        trial?.let { resolveAppSkin(it.target.applyTo(display), skins, chats) }
+            ?: resolveAppSkin(display, skins, chats)
+    }
 }
 
 val builtInAppSkins = listOf(

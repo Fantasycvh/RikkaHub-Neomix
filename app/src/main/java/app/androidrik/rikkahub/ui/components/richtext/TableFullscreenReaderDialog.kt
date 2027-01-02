@@ -143,6 +143,7 @@ internal fun TableFullscreenReaderDialog(
                     },
             ) {
                 ProvideTextStyle(scaledStyle) {
+                    val widthIndex = rememberTableNaturalWidthIndex(table, columnCount, dataViewStats, showDataView)
                     DataTable(
                         headers = headers,
                         rows = rows,
@@ -155,6 +156,7 @@ internal fun TableFullscreenReaderDialog(
                         shape = RectangleShape,
                         stretchToFillWidth = true,
                         batchBody = true,
+                        widthIndex = widthIndex,
                         enableVerticalScroll = true,
                         stickyHeader = true,
                         drawCellBackground = rememberTableDataBarPainter(dataViewStats, showDataView),

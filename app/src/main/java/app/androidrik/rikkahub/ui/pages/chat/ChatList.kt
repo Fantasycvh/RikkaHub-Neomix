@@ -52,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,6 +60,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -85,6 +87,7 @@ import app.androidrik.rikkahub.ui.components.haze.hazeSourceCompat
 import app.androidrik.rikkahub.ui.components.haze.liquidGlassChromeEffect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
@@ -103,6 +106,11 @@ import app.androidrik.rikkahub.service.ChatError
 import app.androidrik.rikkahub.ui.components.cards.HtmlCardHost
 import app.androidrik.rikkahub.ui.components.cards.resolveCardRenderConfig
 import app.androidrik.rikkahub.ui.components.message.ChatMessage
+import app.androidrik.rikkahub.ui.components.message.ChatMessageCollapsedPreviewSlice
+import app.androidrik.rikkahub.ui.components.message.ChatMessageCopySheet
+import app.androidrik.rikkahub.ui.components.message.ChatMessageMarkdownSlice
+import app.androidrik.rikkahub.ui.components.message.ChatMessageSlice
+import app.androidrik.rikkahub.ui.pages.chat.isDenseContinuation
 import app.androidrik.rikkahub.ui.components.message.MessageTextDocumentId
 import app.androidrik.rikkahub.ui.components.message.rememberStreamingText
 import app.androidrik.rikkahub.ui.components.message.ChatBranchController
@@ -124,8 +132,13 @@ import app.androidrik.rikkahub.ui.components.ui.Tooltip
 import app.androidrik.rikkahub.ui.hooks.ImeLazyListAutoScroller
 import app.androidrik.rikkahub.ui.theme.rememberChatAppearance
 import app.androidrik.rikkahub.ui.theme.ChatFontProvider
+import app.androidrik.rikkahub.utils.JsonInstant
 import app.androidrik.rikkahub.utils.collectConversationImageUrls
 import app.androidrik.rikkahub.utils.normalizeLocalFileUrl
+import app.androidrik.rikkahub.utils.openUrl
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
 
@@ -204,6 +217,7 @@ fun ChatList(
     settings: Settings,
     hazeState: HazeState,
     glassHazeState: HazeState,
+    enableListHazeSource: Boolean = settings.displaySetting.enableBlurEffect || settings.displaySetting.enableTopBarBlur,
     errors: List<ChatError> = emptyList(),
     onDismissError: (Uuid) -> Unit = {},
     onClearAllErrors: () -> Unit = {},
@@ -304,6 +318,7 @@ fun ChatList(
                     settings = settings,
                     hazeState = hazeState,
                     glassHazeState = glassHazeState,
+                    enableListHazeSource = enableListHazeSource,
                     errors = errors,
                     onDismissError = onDismissError,
                     onClearAllErrors = onClearAllErrors,
@@ -360,6 +375,7 @@ private fun ChatListNormal(
     settings: Settings,
     hazeState: HazeState,
     glassHazeState: HazeState,
+    enableListHazeSource: Boolean = settings.displaySetting.enableBlurEffect || settings.displaySetting.enableTopBarBlur,
     errors: List<ChatError>,
     onDismissError: (Uuid) -> Unit,
     onClearAllErrors: () -> Unit,
@@ -475,7 +491,7 @@ private fun ChatListNormal(
     var showCompressedHistory by remember(conversation.id) { mutableStateOf(false) }
     // #2294 R3：折叠行「现 N 条（总 M 条）」——现 = 边界后未压缩的普通消息（AI 当前看到的原文），
     // 总 = 累计已压缩 + 现。稀疏会话按已载入部分计（与「加载更早」口径一致，展开后如实补齐）。
-    val liveMessageCount = run {
+    val liveMessageCount = remember(conversation, activeCheckpoint) {
         val live = conversation.compressionWindow()
             ?.let { conversation.pathNodes().drop(it.boundaryIndex + 1) }
             ?: conversation.pathNodes()
@@ -493,10 +509,12 @@ private fun ChatListNormal(
         (boundaryIdx >= 0 && (boundaryIdx + 1) < activeCheckpoint.messageCount) ||
             (boundaryIdx == 0 && conversation.pathNodes().firstOrNull()?.currentMessage?.isContextCheckpoint == true)
     }
-    val visibleNodes = if (activeCheckpoint != null && !showCompressedHistory) {
-        conversation.windowNodes()
-    } else {
-        conversation.pathNodes()
+    val visibleNodes = remember(conversation, activeCheckpoint, showCompressedHistory) {
+        if (activeCheckpoint != null && !showCompressedHistory) {
+            conversation.windowNodes()
+        } else {
+            conversation.pathNodes()
+        }
     }
     val nodeDepths = remember(visibleNodes) {
         computeRegexDepths(visibleNodes.map { it.currentMessage })
@@ -526,16 +544,18 @@ private fun ChatListNormal(
             finishing = finishing,
         )
     }
+    val cardConfig = remember(settings.displaySetting, assistant) {
+        resolveCardRenderConfig(settings.displaySetting, assistant)
+    }
     val staticDocuments = rememberStaticDocuments(conversation.id, visibleNodes, assistant, appearance,
         settings.displaySetting.enableLongMessageLazyRendering, loading || streamingText != null,
         settings.displaySetting.wholeTurnFolding, truncatedNotice,
         nodeDepths = nodeDepths, userNickname = settings.displaySetting.userNickname, promptPresets = settings.promptPresets,
         assistants = settings.assistants, streamingText = streamingText,
         displaySetting = settings.displaySetting,
-        cardConfig = resolveCardRenderConfig(settings.displaySetting, assistant))
-    val tailKeys = buildList {
-        if (loading) add(LoadingIndicatorKey)
-        add(ScrollBottomKey)
+        cardConfig = cardConfig)
+    val tailKeys = remember(loading) {
+        if (loading) listOf(LoadingIndicatorKey, ScrollBottomKey) else listOf(ScrollBottomKey)
     }
     val alreadySplit = remember(conversation.id) { mutableSetOf<Uuid>() }
     val lastNode by rememberUpdatedState(visibleNodes.lastOrNull()?.id)
@@ -545,20 +565,34 @@ private fun ChatListNormal(
         lastNode?.takeIf { state.firstVisibleItemScrollOffset > 0 && state.canScrollForward &&
             state.layoutInfo.visibleItemsInfo.firstOrNull()?.key == it.toString() }
     } }
-    val deferredNodes = setOfNotNull(readingWholeTail).filterNot { it in alreadySplit }.toSet()
+    val deferredNodes = remember(readingWholeTail) {
+        val candidate = readingWholeTail
+        if (candidate != null && candidate !in alreadySplit) setOf(candidate) else emptySet()
+    }
     val hasLoadEarlier = conversation.isSparse && conversation.omittedNodeCount > 0
+    val previousIndex = remember(conversation.id) { arrayOfNulls<ChatRenderIndex>(1) }
     val renderIndex = remember(
-        visibleNodes, staticDocuments, appearance.layout, appearance.userBubble, appearance.assistantBubble,
+        visibleNodes, staticDocuments.ready, staticDocuments.pending, staticDocuments.retainHostNodes,
+        appearance.layout, appearance.userBubble, appearance.assistantBubble,
         activeCheckpoint != null, tailKeys, deferredNodes, hasLoadEarlier,
     ) {
         android.os.Trace.beginSection("Chat.buildRenderIndex")
         try {
-            buildChatRenderIndex(visibleNodes, staticDocuments, appearance, activeCheckpoint != null, tailKeys, deferredNodes, hasLoadEarlier)
+            buildChatRenderIndex(
+                nodes = visibleNodes,
+                documents = staticDocuments,
+                appearance = appearance,
+                hasCheckpoint = activeCheckpoint != null,
+                tailKeys = tailKeys,
+                deferredNodes = deferredNodes,
+                hasLoadEarlier = hasLoadEarlier,
+                previous = previousIndex[0],
+            )
         } finally {
             android.os.Trace.endSection()
         }
     }
-    SideEffect { renderIndex.rows.filter { it.slice is app.androidrik.rikkahub.ui.components.message.ChatMessageSlice.Markdown }
+    SideEffect { renderIndex.rows.filter { it.slice is ChatMessageSlice.Markdown }
         .forEach { alreadySplit += it.nodeId } }
     val renderIndexUpdated by rememberUpdatedState(renderIndex)
     val initialAnchor = remember(conversation.id) { scrollController?.readAnchor }
@@ -576,10 +610,13 @@ private fun ChatListNormal(
             scrollController?.readAtBottom = position.second
         } }
     }
-    val previousIndex = remember(conversation.id) { arrayOfNulls<ChatRenderIndex>(1) }
+    // Snapshot.withoutReadObservation prevents ChatListNormal from subscribing to per-pixel
+    // scroll offsets/layoutInfo whenever renderIndex updates during a concurrent swipe.
     val restoreAnchor = if (previousIndex[0] !== renderIndex) {
-        val first = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == state.firstVisibleItemIndex }
-        previousIndex[0]?.anchor(first?.key, state.firstVisibleItemScrollOffset)
+        Snapshot.withoutReadObservation {
+            val first = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == state.firstVisibleItemIndex }
+            previousIndex[0]?.anchor(first?.key, state.firstVisibleItemScrollOffset)
+        }
     } else null
     SideEffect {
         previousIndex[0] = renderIndex
@@ -784,15 +821,17 @@ private fun ChatListNormal(
             bottomKey = ScrollBottomKey,
         )
 
-        // 判断最近是否滚动
-        LaunchedEffect(state.isScrollInProgress) {
-            if (state.isScrollInProgress) {
-                isRecentScroll = true
-                delay(1500)
-                isRecentScroll = false
-            } else {
-                delay(1500)
-                isRecentScroll = false
+        // 判断最近是否滚动（通过 snapshotFlow 观察，避免 state.isScrollInProgress 触发整页重组）
+        LaunchedEffect(state) {
+            snapshotFlow { state.isScrollInProgress }.collectLatest { scrolling ->
+                if (scrolling) {
+                    isRecentScroll = true
+                    delay(1500)
+                    isRecentScroll = false
+                } else {
+                    delay(1500)
+                    isRecentScroll = false
+                }
             }
         }
 
@@ -840,11 +879,75 @@ private fun ChatListNormal(
             val listContentPadding = remember(innerPadding, appearance.layout.listPaddingDp) {
                 ChatListContentPadding(innerPadding, appearance.layout.listPaddingDp.dp)
             }
-            val cardKeyToMessageId = remember(renderIndex) {
+            val cardKeyToMessageId = remember(renderIndex.rows) {
                 renderIndex.rows.associate { it.key to it.messageId }
             }
             val cardOrderedMessageIds = remember(visibleNodes) {
                 visibleNodes.map { it.currentMessage.id }
+            }
+            val context = LocalContext.current
+            var copySheetNodeId by remember(conversation.id) { mutableStateOf<Uuid?>(null) }
+            val expandedPreviewUnits = remember(conversation.id) { mutableStateMapOf<Long, Boolean>() }
+            val onExpandPreview: (Long) -> Unit = remember(conversation.id) { { expandedPreviewUnits[it] = true } }
+            val onCollapsePreview: (Long) -> Unit = remember(conversation.id) { { expandedPreviewUnits.remove(it) } }
+            val latestVisibleNodes by rememberUpdatedState(visibleNodes)
+            val latestMessageById by rememberUpdatedState(messageById)
+            val latestOnEdit by rememberUpdatedState(onEdit)
+            val latestOnUpdateMessage by rememberUpdatedState(onUpdateMessage)
+            val onSliceCitationClick: (Uuid, String) -> Unit = remember(context) {
+                handler@{ msgId, citationId ->
+                    val parts = latestMessageById[msgId]?.parts ?: return@handler
+                    parts.forEach { part ->
+                        if (part is UIMessagePart.Tool && part.toolName == "search_web" && part.isExecuted) {
+                            val outputText = part.output.filterIsInstance<UIMessagePart.Text>().joinToString("\n") { it.text }
+                            val items = runCatching { JsonInstant.parseToJsonElement(outputText).jsonObject["items"]?.jsonArray }.getOrNull()
+                                ?: return@forEach
+                            items.forEach { item ->
+                                val id = item.jsonObject["id"]?.jsonPrimitive?.content ?: return@forEach
+                                val url = item.jsonObject["url"]?.jsonPrimitive?.content ?: return@forEach
+                                if (citationId == id) { context.openUrl(url); return@handler }
+                            }
+                        }
+                    }
+                }
+            }
+            val onSliceEditUser: (Uuid) -> Unit = remember {
+                { targetNodeId ->
+                    latestVisibleNodes.firstOrNull { it.id == targetNodeId }?.currentMessage?.let { latestOnEdit(it) }
+                }
+            }
+            val onSliceOpenCopySheet: (Uuid) -> Unit = remember { { targetNodeId -> copySheetNodeId = targetNodeId } }
+            val onSliceSolidifyTikz: suspend (Uuid, Uuid, String) -> Boolean = remember(context) {
+                solidify@{ targetNodeId, targetMessageId, code ->
+                    if (loadingState) return@solidify false
+                    val snapshot = latestVisibleNodes.firstOrNull { it.id == targetNodeId } ?: return@solidify false
+                    val targetIdx = snapshot.messages.indexOfFirst { it.id == targetMessageId }
+                    if (targetIdx < 0) return@solidify false
+                    val targetMsg = snapshot.messages[targetIdx]
+                    var changedCount = 0
+                    val computedParts: List<UIMessagePart> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        targetMsg.parts.map { part ->
+                            if (part is UIMessagePart.Text) {
+                                val (after, count) = app.androidrik.rikkahub.tikz.TikzCardConversion.solidifyText(part.text) { blockCode ->
+                                    if (blockCode.trim() == code.trim()) {
+                                        app.androidrik.rikkahub.tikz.TikzSvgCache.get(context, blockCode)
+                                            ?.takeIf { svg -> app.androidrik.rikkahub.tikz.parseValidTikzSvg(svg) != null }
+                                    } else null
+                                }
+                                if (count > 0) {
+                                    changedCount += count
+                                    part.copy(text = after)
+                                } else part
+                            } else part
+                        }
+                    }
+                    if (changedCount == 0) return@solidify false
+                    val currentSnapshot = latestVisibleNodes.firstOrNull { it.id == targetNodeId } ?: return@solidify false
+                    if (currentSnapshot.messages.getOrNull(targetIdx) != targetMsg) return@solidify false
+                    val newMessages = currentSnapshot.messages.toMutableList().apply { set(targetIdx, targetMsg.copy(parts = computedParts)) }
+                    latestOnUpdateMessage(currentSnapshot.copy(messages = newMessages))
+                    true
+                }
             }
             HtmlCardHost(
                 conversationId = conversation.id.toString(),
@@ -854,7 +957,7 @@ private fun ChatListNormal(
                 contentPadding = listContentPadding,
                 keyToMessageId = cardKeyToMessageId,
                 orderedMessageIds = cardOrderedMessageIds,
-                useWebCharts = resolveCardRenderConfig(settings.displaySetting, assistant).useWebCharts,
+                useWebCharts = cardConfig.useWebCharts,
             ) {
             LazyColumn(
                 state = state,
@@ -866,7 +969,7 @@ private fun ChatListNormal(
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("chat_list")
-                    .hazeSourceCompat(state = hazeState),
+                    .then(if (enableListHazeSource) Modifier.hazeSourceCompat(state = hazeState) else Modifier),
             ) {
             // 稀疏加载入口（阶段 4）：显式按钮而非滚到顶自动加载——长会话打开就是尾巴，
             // 自动加载会让「打开」逐渐退化回全量。点击后按摘要路径补一页，锚点由 LazyColumn
@@ -914,6 +1017,7 @@ private fun ChatListNormal(
             items(
                 items = renderIndex.rows,
                 key = { it.key },
+                contentType = { it.contentType },
             ) { row ->
                 val index = row.nodeIndex
                 val node = visibleNodes[index]
@@ -940,8 +1044,9 @@ private fun ChatListNormal(
                         enabled = selecting,
                         showCheckbox = row.firstInMessage,
                     ) {
-                        if (node.currentMessage.isContextCheckpoint) {
-                            var showCheckpointBody by remember(node.currentMessage.id) { mutableStateOf(false) }
+                        val currentMessage = node.currentMessage
+                        if (currentMessage.isContextCheckpoint) {
+                            var showCheckpointBody by remember(currentMessage.id) { mutableStateOf(false) }
                             Column {
                                 CompactionCheckpointRow(
                                     // 根检查点（「压缩后在新会话继续」）前面没有节点，
@@ -952,17 +1057,48 @@ private fun ChatListNormal(
                                         conversation.pathNodes().takeWhile { it.id != node.id }
                                             .count { !it.currentMessage.isContextCheckpoint }
                                     },
-                                    summaryPreview = node.currentMessage.toText().lineSequence().firstOrNull().orEmpty(),
+                                    summaryPreview = currentMessage.toText().lineSequence().firstOrNull().orEmpty(),
                                     expanded = showCheckpointBody,
                                     onToggle = { showCheckpointBody = !showCheckpointBody },
                                 )
                                 if (showCheckpointBody) {
                                     Text(
-                                        text = node.currentMessage.toText(),
+                                        text = currentMessage.toText(),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
+                            }
+                        } else if (row.slice is ChatMessageSlice.Markdown) {
+                            val previewText = row.slice.preview
+                            if (previewText != null && expandedPreviewUnits[row.slice.unit.id] != true) {
+                                ChatMessageCollapsedPreviewSlice(
+                                    unitId = row.slice.unit.id,
+                                    first = row.slice.first,
+                                    last = row.slice.last,
+                                    continuation = row.slice.unit.isDenseContinuation,
+                                    group = row.slice.group,
+                                    preview = previewText,
+                                    nodeId = row.nodeId,
+                                    role = currentMessage.role,
+                                    onExpand = onExpandPreview,
+                                    onOpenCopySheet = onSliceOpenCopySheet,
+                                    onEditUserMessage = onSliceEditUser,
+                                )
+                            } else {
+                                ChatMessageMarkdownSlice(
+                                    slice = row.slice,
+                                    nodeId = row.nodeId,
+                                    messageId = row.messageId,
+                                    role = currentMessage.role,
+                                    groupSpeakerId = currentMessage.groupSpeakerId,
+                                    groupSpeakerName = currentMessage.groupSpeakerName,
+                                    assistant = assistant,
+                                    onClickCitation = onSliceCitationClick,
+                                    onEditUserMessage = onSliceEditUser,
+                                    onCollapsePreview = onCollapsePreview,
+                                    onSolidifyTikz = onSliceSolidifyTikz,
+                                )
                             }
                         } else ChatMessage(
                             slice = row.slice,
@@ -1061,6 +1197,24 @@ private fun ChatListNormal(
                 )
             }
             }
+            }
+            copySheetNodeId?.let { targetNodeId ->
+                val targetIndex = visibleNodes.indexOfFirst { it.id == targetNodeId }
+                val targetMessage = visibleNodes.getOrNull(targetIndex)?.currentMessage
+                if (targetMessage != null) {
+                    val isStreamingTarget = loading && targetIndex == lastMessageIndex
+                    ChatMessageCopySheet(
+                        message = targetMessage,
+                        onQuoteText = if (!isStreamingTarget && onQuoteSelection != null) {
+                            { selected -> onQuoteSelection(targetMessage, selected) }
+                        } else {
+                            null
+                        },
+                        onDismissRequest = { copySheetNodeId = null },
+                    )
+                } else {
+                    copySheetNodeId = null
+                }
             }
             }
             }
@@ -1218,7 +1372,11 @@ private fun ChatListNormal(
 
             // 消息快速跳转（共享组件；拼装预览页复用同一份）
             ScrollJumperBar(
-                show = isRecentScroll && !state.isScrollInProgress && settings.displaySetting.showMessageJumper && !captureProgress,
+                show = if (isRecentScroll && settings.displaySetting.showMessageJumper && !captureProgress) {
+                    !state.isScrollInProgress
+                } else {
+                    false
+                },
                 onLeft = settings.displaySetting.messageJumperOnLeft,
                 scope = scope,
                 state = state,

@@ -163,6 +163,7 @@ internal data class StaticMessageDocument(
     val display: MessageDisplayDocument,
     val markdown: Map<Int, MarkdownRenderDocument>,
     private val lazyRows: Map<Int, LazyTextRows?> = prepareLazyRows(input, markdown),
+    private val selectionGroups: Map<Int, StaticTextGroup> = buildSelectionGroups(input, epoch, markdown, null),
 ) {
     val citations = displayableCitations(input.message.annotations)
     fun lazyUnits(part: Int) = lazyRows[part]?.units
@@ -170,6 +171,30 @@ internal data class StaticMessageDocument(
     fun previewEntry(part: Int, id: Long) = lazyRows[part]?.previews?.get(id)
     fun preview(part: Int, unit: MarkdownRenderUnit) = previewEntry(part, unit.id)?.display
     fun startsBubble(part: Int, unit: MarkdownRenderUnit) = lazyRows[part]?.bubbleStarts?.contains(unit.id) == true
+    fun selectionGroup(part: Int): StaticTextGroup =
+        selectionGroups[part] ?: StaticTextGroup(input.message.id, part, epoch, input.nodeId)
+}
+
+private fun buildSelectionGroups(
+    input: StaticMessageInput,
+    epoch: Long,
+    markdown: Map<Int, MarkdownRenderDocument>,
+    reusable: StaticMessageDocument?,
+): Map<Int, StaticTextGroup> {
+    if (markdown.isEmpty()) return emptyMap()
+    val canReuse = reusable != null &&
+        reusable.epoch == epoch &&
+        reusable.input.nodeId == input.nodeId &&
+        reusable.input.message.id == input.message.id
+    return buildMap(markdown.size) {
+        for (part in markdown.keys) {
+            put(
+                part,
+                if (canReuse) reusable.selectionGroup(part)
+                else StaticTextGroup(input.message.id, part, epoch, input.nodeId),
+            )
+        }
+    }
 }
 
 internal data class LazyTextRows(
@@ -329,6 +354,7 @@ internal suspend fun prepareStaticMessage(
     return StaticMessageDocument(input, epoch,
         messageDisplayDocument(input.message.id, input.message.parts, input.message.role, input.folding), markdown,
         prepareLazyRows(input, markdown, reusable),
+        buildSelectionGroups(input, epoch, markdown, reusable),
     )
 }
 
@@ -365,9 +391,13 @@ internal class MessageDocumentSession(private val epoch: Long) {
     }
 }
 
-internal data class StaticDocuments(val inputs: List<StaticMessageInput>, val ready: Map<Uuid, StaticMessageDocument>, val failed: Set<Uuid>) {
-    val pending get() = inputs.map { it.nodeId }.toSet() - ready.keys - failed
-
+internal data class StaticDocuments(
+    val inputs: List<StaticMessageInput>,
+    val ready: Map<Uuid, StaticMessageDocument>,
+    val failed: Set<Uuid>,
+    val pending: Set<Uuid> = computePendingNodes(inputs, ready, failed),
+    val retainHostNodes: Set<Uuid> = computeRetainHostNodes(inputs),
+) {
     fun originalText(group: Any?, messages: Map<Uuid, UIMessage>): String? {
         if (group !is StaticTextGroup) return null
         val doc = ready[group.nodeId] ?: return null
@@ -508,11 +538,67 @@ internal fun rememberStaticDocuments(
             }
         }
     }
+    val previousValid = remember(conversationId) { arrayOfNulls<Map<Uuid, StaticMessageDocument>>(1) }
     val valid = remember(inputs, result) {
-        inputs.mapNotNull { input -> result.first[input.nodeId]?.takeIf { input.canRetain(it.input) }
+        val next = inputs.mapNotNull { input -> result.first[input.nodeId]?.takeIf { input.canRetain(it.input) }
             ?.let { input.nodeId to it } }.toMap()
+        val old = previousValid[0]
+        if (old != null && old.size == next.size && next.entries.all { (k, v) -> old[k] === v }) {
+            old
+        } else {
+            previousValid[0] = next
+            next
+        }
     }
-    return StaticDocuments(inputs, valid, result.second.intersect(inputs.map { it.nodeId }.toSet()))
+    val failed = remember(inputs, result.second) {
+        if (result.second.isEmpty() || inputs.isEmpty()) emptySet()
+        else result.second.intersect(inputs.mapTo(mutableSetOf()) { it.nodeId })
+    }
+    val pending = remember(inputs, valid, failed) {
+        computePendingNodes(inputs, valid, failed)
+    }
+    val retainHostNodes = remember(inputs) {
+        computeRetainHostNodes(inputs)
+    }
+    return StaticDocuments(inputs, valid, failed, pending, retainHostNodes)
+}
+
+private fun computePendingNodes(
+    inputs: List<StaticMessageInput>,
+    ready: Map<Uuid, StaticMessageDocument>,
+    failed: Set<Uuid>,
+): Set<Uuid> {
+    if (inputs.isEmpty()) return emptySet()
+    var result: MutableSet<Uuid>? = null
+    for (input in inputs) {
+        val id = input.nodeId
+        if (id !in ready && id !in failed) {
+            if (result == null) result = LinkedHashSet()
+            result.add(id)
+        }
+    }
+    return result ?: emptySet()
+}
+
+private fun computeRetainHostNodes(inputs: List<StaticMessageInput>): Set<Uuid> {
+    if (inputs.isEmpty()) return emptySet()
+    var result: MutableSet<Uuid>? = null
+    for (input in inputs) {
+        if (input.retainHostWhilePreparing) {
+            if (result == null) result = LinkedHashSet()
+            result.add(input.nodeId)
+        }
+    }
+    return result ?: emptySet()
+}
+
+internal fun defaultRowContentType(slice: ChatMessageSlice?, isCheckpoint: Boolean): String = when {
+    isCheckpoint -> "checkpoint"
+    slice is ChatMessageSlice.Markdown && slice.preview != null -> "md_preview"
+    slice is ChatMessageSlice.Markdown -> "md_slice"
+    slice == ChatMessageSlice.Header -> "header"
+    slice == ChatMessageSlice.Footer -> "footer"
+    else -> "message"
 }
 
 internal data class ChatRenderRow(
@@ -523,6 +609,7 @@ internal data class ChatRenderRow(
     val slice: ChatMessageSlice?,
     val topGapDp: Float,
     val firstInMessage: Boolean,
+    val contentType: String = defaultRowContentType(slice, isCheckpoint = false),
 )
 
 internal data class ChatReadAnchor(val key: String, val nodeId: Uuid?, val messageId: Uuid?, val partIndex: Int?, val sourceOffset: Int?, val pixelOffset: Int)
@@ -535,17 +622,19 @@ internal class ChatRenderIndex(
     val tailKeys: List<String>,
     /** 稀疏加载的「加载更早」行（列表最顶部的显式入口） */
     val hasLoadEarlier: Boolean = false,
+    reusedKeyToIndex: Map<String, Int>? = null,
+    reusedNodeRanges: Map<Uuid, IntRange>? = null,
 ) {
     val leadingCount = (if (hasLoadEarlier) 1 else 0) + (if (hasCheckpoint) 1 else 0)
     val totalCount = leadingCount + rows.size + tailKeys.size
     val lastIndex = (totalCount - 1).coerceAtLeast(0)
-    val keyToIndex = buildMap {
+    val keyToIndex = reusedKeyToIndex ?: buildMap {
         if (hasLoadEarlier) put(LOAD_EARLIER_KEY, 0)
         if (hasCheckpoint) put("CompactionCheckpoint", if (hasLoadEarlier) 1 else 0)
         rows.forEachIndexed { index, row -> put(row.key, leadingCount + index) }
         tailKeys.forEachIndexed { index, key -> put(key, leadingCount + rows.size + index) }
     }
-    val nodeRanges: Map<Uuid, IntRange> = rows.withIndex().groupBy { it.value.nodeId }.mapValues { (_, entries) ->
+    val nodeRanges: Map<Uuid, IntRange> = reusedNodeRanges ?: rows.withIndex().groupBy { it.value.nodeId }.mapValues { (_, entries) ->
         leadingCount + entries.first().index..leadingCount + entries.last().index
     }
     fun target(id: Uuid): Int = nodes.firstOrNull { it.id == id || it.messages.any { message -> message.id == id } }
@@ -591,6 +680,7 @@ internal fun buildChatRenderIndex(
     tailKeys: List<String>,
     deferredNodes: Set<Uuid> = emptySet(),
     hasLoadEarlier: Boolean = false,
+    previous: ChatRenderIndex? = null,
 ): ChatRenderIndex {
     val rows = mutableListOf<ChatRenderRow>()
     val pending = documents.pending
@@ -601,10 +691,24 @@ internal fun buildChatRenderIndex(
             document?.display?.body?.any { it.textDocumentId?.partIndex?.let(document::lazyUnits) != null } == true
         val boundaryGap = if (nodeIndex > 0 || hasCheckpoint || hasLoadEarlier) appearance.layout.listSpacingDp else 0f
         fun add(suffix: String, slice: ChatMessageSlice?, gap: Float, first: Boolean = false) {
-            rows += ChatRenderRow(if (first) node.id.toString() else "${node.id}:${message.id}:$suffix", nodeIndex, node.id, message.id, slice, gap, first)
+            val key = if (first) node.id.toString() else "${node.id}:${message.id}:$suffix"
+            val candidate = ChatRenderRow(
+                key = key,
+                nodeIndex = nodeIndex,
+                nodeId = node.id,
+                messageId = message.id,
+                slice = slice,
+                topGapDp = gap,
+                firstInMessage = first,
+                contentType = defaultRowContentType(slice, isCheckpoint = message.isContextCheckpoint),
+            )
+            val reused = previous?.keyToIndex?.get(key)?.let { oldIndex ->
+                previous.rows.getOrNull(oldIndex - previous.leadingCount)
+            }?.takeIf { it == candidate }
+            rows += reused ?: candidate
         }
         if (!lazy && (node.id !in pending || node.id in deferredNodes ||
-                documents.inputs.any { it.nodeId == node.id && it.retainHostWhilePreparing } || !canSliceMessage(message, appearance))) {
+                node.id in documents.retainHostNodes || !canSliceMessage(message, appearance))) {
             val prepared = document?.takeUnless { node.id in deferredNodes && it.input.splitParagraphs }
             add("full", prepared?.let { ChatMessageSlice.Prepared(it.markdown) }, boundaryGap, true)
             return@forEachIndexed
@@ -622,15 +726,17 @@ internal fun buildChatRenderIndex(
             val partIndex = section.textDocumentId?.partIndex
             val units = partIndex?.let(document::lazyUnits)
             val gap = if (bodyIndex == 0) firstBodyGap else appearance.layout.messageGapDp
-            if (partIndex != null && units != null) units.forEachIndexed { index, unit ->
-                val group = StaticTextGroup(message.id, partIndex, document.epoch, node.id)
-                val newBubble = document.startsBubble(partIndex, unit)
-                val last = index == units.lastIndex || document.startsBubble(partIndex, units[index + 1])
-                val rowGap = if (index == 0) gap else if (newBubble) 4f else 0f
-                add("text:$partIndex:${document.epoch}:${unit.id}", ChatMessageSlice.Markdown(partIndex, unit,
-                    first = index == 0 || newBubble, last = last, group = group,
-                    preview = document.preview(partIndex, unit), footnotes = document.footnotes(partIndex),
-                ), rowGap)
+            if (partIndex != null && units != null) {
+                val group = document.selectionGroup(partIndex)
+                units.forEachIndexed { index, unit ->
+                    val newBubble = document.startsBubble(partIndex, unit)
+                    val last = index == units.lastIndex || document.startsBubble(partIndex, units[index + 1])
+                    val rowGap = if (index == 0) gap else if (newBubble) 4f else 0f
+                    add("text:$partIndex:${document.epoch}:${unit.id}", ChatMessageSlice.Markdown(partIndex, unit,
+                        first = index == 0 || newBubble, last = last, group = group,
+                        preview = document.preview(partIndex, unit), footnotes = document.footnotes(partIndex),
+                    ), rowGap)
+                }
             } else add("part:${section.key}", ChatMessageSlice.Part(bodyIndex, document.markdown), gap)
         }
         if (document != null && document.citations.isNotEmpty()) {
@@ -638,6 +744,31 @@ internal fun buildChatRenderIndex(
         }
         if (message.translation != null && document != null) add("translation", ChatMessageSlice.Translation, appearance.layout.messageGapDp)
         add("footer", ChatMessageSlice.Footer, appearance.layout.messageGapDp)
+    }
+    if (previous != null &&
+        previous.hasCheckpoint == hasCheckpoint &&
+        previous.hasLoadEarlier == hasLoadEarlier &&
+        previous.tailKeys == tailKeys &&
+        previous.rows.size == rows.size &&
+        rows.indices.all { rows[it] === previous.rows[it] }
+    ) {
+        val sameNodeIds = previous.nodes.size == nodes.size && nodes.indices.all { idx ->
+            val oldNode = previous.nodes[idx]
+            val newNode = nodes[idx]
+            oldNode.id == newNode.id &&
+                oldNode.messages.size == newNode.messages.size &&
+                oldNode.messages.indices.all { m -> oldNode.messages[m].id == newNode.messages[m].id }
+        }
+        if (sameNodeIds) return previous
+        return ChatRenderIndex(
+            nodes = nodes,
+            rows = previous.rows,
+            hasCheckpoint = hasCheckpoint,
+            tailKeys = previous.tailKeys,
+            hasLoadEarlier = hasLoadEarlier,
+            reusedKeyToIndex = previous.keyToIndex,
+            reusedNodeRanges = previous.nodeRanges,
+        )
     }
     return ChatRenderIndex(nodes, rows, hasCheckpoint, tailKeys, hasLoadEarlier)
 }

@@ -1933,6 +1933,8 @@ private fun ChatPageContent(
                 settings = messageSettings,
                 hazeState = hazeState,
                 glassHazeState = glassHazeState,
+                enableListHazeSource = chatStageSettings.displaySetting.enableBlurEffect ||
+                    chatStageSettings.displaySetting.enableTopBarBlur,
                 errors = errors,
                 onDismissError = onDismissError,
                 onLoadEarlierNodes = { vm.loadEarlierMessages() },
