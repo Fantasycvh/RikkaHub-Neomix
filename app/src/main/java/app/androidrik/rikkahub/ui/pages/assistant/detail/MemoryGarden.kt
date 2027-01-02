@@ -146,11 +146,16 @@ internal fun MemoryGarden(assistant: Assistant, memories: List<AssistantMemory>,
             FilterChip(view == "timeline", { view = "timeline" }, label = { Text(stringResource(R.string.memory_garden_view_timeline)) })
             FilterChip(view == "stars", { view = "stars" }, label = { Text(stringResource(R.string.memory_garden_view_stars)) })
             FilterChip(view == "relations", { view = "relations" }, label = { Text("关系网") })
+            FilterChip(view == "trail", { view = "trail" }, label = { Text("时间轨迹") },
+                modifier = Modifier.testTag("garden_trail"))
+            FilterChip(view == "board", { view = "board"; filter = "all" }, label = { Text("事务看板") },
+                modifier = Modifier.testTag("garden_board"))
             AppTextButton(onClick = { navController.navigate(Screen.SettingScheduledTasks) }) { Text(stringResource(R.string.memory_garden_manage_followups)) }
         }
         AppTextField(state = search, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             lineLimits = TextFieldLineLimits.SingleLine, placeholder = { Text(stringResource(R.string.memory_garden_search_placeholder)) })
-        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (view != "board") FlowRow(Modifier.padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(filter == "all", { filter = "all" }, label = { Text(stringResource(R.string.memory_garden_filter_all, memories.size)) })
             MemoryKind.entries.forEach { kind ->
                 FilterChip(filter == kind.storage, { filter = kind.storage }, label = {
@@ -175,6 +180,20 @@ internal fun MemoryGarden(assistant: Assistant, memories: List<AssistantMemory>,
                         onDone = { change { vm.setMemoryTaskDone(storeId, memory, true) } },
                         onRuns = { followUps[memory.id]?.let { navController.navigate(Screen.SettingScheduledTaskRuns(it.id)) } })
                 }
+            }
+        } else if (view == "board" || view == "trail") {
+            key(view, assistant.id, storeId) {
+                MemoryBoardView(vm, assistant.id.toString(), storeId, view == "trail", visible, timeline, followUps,
+                    filter != "all" || query.isNotBlank(), BoardActions(
+                        edit = { editing = it }, evidence = { evidence = it }, follow = { following = it },
+                        runs = { navController.navigate(Screen.SettingScheduledTaskRuns(it)) },
+                        status = { memory, status -> change {
+                            // Check the owner again at the action boundary, then use the displayed revision.
+                            vm.memoryLink(storeId, memory.id)
+                            vm.setMemoryTaskStatus(storeId, memory, status)
+                        } },
+                        clear = { filter = "all"; search.edit { replace(0, length, "") } },
+                    ), modifier = Modifier.weight(1f))
             }
         } else if (view == "relations") {
             MemoryRelationView(storeId, memories, visible, vm, Modifier.weight(1f)) { editing = it }
