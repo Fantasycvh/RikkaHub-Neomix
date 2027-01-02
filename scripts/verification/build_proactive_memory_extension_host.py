@@ -10,6 +10,7 @@ if __name__ == "__main__":
         "service/ChatApprovalDeviceTest.kt",
         "service/NaturalDeliveryDeviceTest.kt",
         "ui/pages/chat/NaturalContactDeviceTest.kt",
+        "ui/pages/chat/RelationProposalDeviceTest.kt",
         "ui/pages/chat/MemoryBoardDeviceTest.kt",
         "service/WorkerStartupDeviceTest.kt",
         "ui/pages/setting/memory/SharedMemoryUiTest.kt",

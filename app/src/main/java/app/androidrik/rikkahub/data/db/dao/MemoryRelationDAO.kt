@@ -67,6 +67,20 @@ abstract class MemoryRelationDAO {
         return true
     }
 
+    /** Proposals never edit existing relations, even if the other direction or type was just added. */
+    @Transaction
+    open suspend fun acceptProposal(
+        storeId: String, edge: MemoryRelation, snapshot: List<RelationEndpoint>, stillAllowed: () -> Boolean,
+    ): Boolean {
+        if (snapshot.size !in 2..6) return false
+        val rows = resolve(storeId, snapshot.associate { it.publicId to it.revision })
+        if (rows.size != snapshot.size || snapshot.any { rows[it.publicId] != it.id }) return false
+        val next = edge.bind(storeId, rows) ?: return false
+        val pair = setOf(next.fromRow, next.toRow)
+        if (list(storeId).any { it.fromRow in pair && it.toRow in pair }) return false
+        return stillAllowed() && insert(next) != -1L
+    }
+
     /** Recheck both endpoint revisions inside the same transaction as the insert. Never overwrite local edges. */
     @Transaction
     open suspend fun merge(

@@ -55,11 +55,13 @@ import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Trash2
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import app.androidrik.rikkahub.data.ai.RelationProposalClient
+import app.androidrik.rikkahub.data.ai.proposalTarget
 import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.model.MemoryRelation
 import app.androidrik.rikkahub.data.model.MemoryRelationType
 
-private val MemoryRelationType.label: String
+internal val MemoryRelationType.label: String
     get() = when (this) {
         MemoryRelationType.RELATED -> "相关"
         MemoryRelationType.BELONGS_TO -> "属于"
@@ -78,8 +80,12 @@ internal fun MemoryRelationView(
     visible: List<AssistantMemory>,
     vm: AssistantDetailVM,
     modifier: Modifier = Modifier,
+    proposalClient: RelationProposalClient? = null,
     onOpen: (AssistantMemory) -> Unit,
 ) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val target = settings.proposalTarget(storeId)
+    var suggesting by remember(storeId, target) { mutableStateOf(false) }
     val relations by remember(vm, storeId) { vm.relations.observe(storeId) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val byId = remember(memories) { memories.associateBy { it.id } }
@@ -127,6 +133,11 @@ internal fun MemoryRelationView(
                     Icon(Lucide.Plus, null)
                     Text("添加关系")
                 }
+                AppTextButton(
+                    onClick = { suggesting = true },
+                    enabled = target != null && visible.count { !it.sharedReadOnly } >= 2,
+                    modifier = Modifier.testTag("memory_proposal_open"),
+                ) { Text("模型建议") }
                 if (page.isNotEmpty()) AppTextButton(onClick = { expanded = true }) {
                     Icon(Lucide.Maximize2, null)
                     Text("放大查看")
@@ -141,6 +152,10 @@ internal fun MemoryRelationView(
                 },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        if (target == null) item(key = "proposal_scope") {
+            Text("模型建议仅支持启用条目记忆的私有库，需要可用的聊天模型。",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (page.isNotEmpty()) item(key = "graph") {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -184,6 +199,9 @@ internal fun MemoryRelationView(
         ) {
             MemoryRelationGraph(byId, page, expanded = true, modifier = Modifier.padding(16.dp)) { expanded = false }
         }
+    }
+    if (suggesting && target != null) {
+        RelationProposalSheet(storeId, target, visible, vm.relations, proposalClient) { suggesting = false }
     }
     draft?.let { edit ->
         RelationEditor(
