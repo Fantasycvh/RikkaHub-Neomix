@@ -49,7 +49,9 @@ internal class PaddedTableCells(private val padding: Dp) {
         }
     }
 
-    private val cells = ArrayList<Cell>()
+    // The first requested slot may be an offscreen width representative near the end.
+    // Leave gaps empty instead of allocating a composable wrapper for each skipped cell.
+    private val cells = ArrayList<Cell?>()
 
     // Keep each group independent of the entire rows list. An append only replaces the tail slot.
     private class Batch(
@@ -69,7 +71,7 @@ internal class PaddedTableCells(private val padding: Dp) {
         }
     }
 
-    private val batches = ArrayList<Batch>()
+    private val batches = ArrayList<Batch?>()
 
     fun trimBatches(count: Int) {
         if (count < batches.size) batches.subList(count, batches.size).clear()
@@ -83,10 +85,11 @@ internal class PaddedTableCells(private val padding: Dp) {
     ): @Composable () -> Unit {
         val old = batches.getOrNull(index)
         if (old != null && old.pin === pin && old.contents.size == count &&
-            old.contents.indices.all { old.contents[it] === cells[first + it].padded }
+            old.contents.indices.all { old.contents[it] === cells[first + it]?.padded }
         ) return old.render
-        val next = Batch(List(count) { cells[first + it].padded }, pin)
-        if (old == null) batches.add(next) else batches[index] = next
+        val next = Batch(List(count) { checkNotNull(cells[first + it]).padded }, pin)
+        while (batches.size <= index) batches.add(null)
+        batches[index] = next
         return next.render
     }
 
@@ -94,16 +97,12 @@ internal class PaddedTableCells(private val padding: Dp) {
         if (size < cells.size) cells.subList(size, cells.size).clear()
     }
 
-    fun ensureSize(size: Int) {
-        while (cells.size < size) cells.add(Cell(null, padding))
-    }
-
     fun slot(index: Int, content: (@Composable () -> Unit)?): @Composable () -> Unit {
-        if (index >= cells.size) ensureSize(index)
-        val old = cells.getOrNull(index)
+        while (cells.size <= index) cells.add(null)
+        val old = cells[index]
         if (old != null && old.content === content) return old.padded
         val cell = Cell(content, padding)
-        if (old == null) cells.add(cell) else cells[index] = cell
+        cells[index] = cell
         return cell.padded
     }
 }

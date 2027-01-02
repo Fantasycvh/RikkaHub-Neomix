@@ -252,6 +252,9 @@ internal class TableLayoutCache : TableMeasuredHeightOracle {
         if (column !in 0 until columnCount || row < 0) return
         ensureCapacity(row + 1, columnCount)
         val idx = row * columnCount + column
+        if (cellMeasured[idx] && cellWidths[idx] == columnMaxMeasuredWidth[column] && width < cellWidths[idx]) {
+            columnMaxDirty[column] = true
+        }
         cellMeasured[idx] = true
         cellWidths[idx] = width
         cellHeights[idx] = height

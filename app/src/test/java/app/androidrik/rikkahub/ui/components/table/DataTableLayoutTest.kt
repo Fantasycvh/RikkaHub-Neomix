@@ -11,6 +11,21 @@ import org.junit.Test
 
 class DataTableLayoutTest {
     @Test
+    fun sparseViewportBatchesKeepTheirActualIndexAcrossJumpsAndTrimming() {
+        val cells = PaddedTableCells(4.dp)
+        val cell: @Composable () -> Unit = {}
+        cells.slot(1200, cell)
+        cells.slot(1201, null)
+        val distant = cells.batch(100, 1200, 2)
+        cells.slot(0, cell)
+        val first = cells.batch(0, 0, 1)
+        assertSame(distant, cells.batch(100, 1200, 2))
+        cells.trimBatches(100)
+        assertSame(first, cells.batch(0, 0, 1))
+        assertNotSame(distant, cells.batch(100, 1200, 2))
+    }
+
+    @Test
     fun visibleGridIncludesPartialRowsAndCoincidentGridLines() {
         val edges = intArrayOf(40, 90, 90, 150, 220, 230)
         for (top in -10..250 step 5) {
@@ -156,6 +171,8 @@ class DataTableLayoutTest {
         cache.syncRows(rows2.size, rows2)
         assertEquals(true, cache.isRowMeasured(0))
         assertEquals(120, cache.maxMeasuredWidthForColumn(0))
+        cache.recordCellMeasurement(0, 0, 95, 40)
+        assertEquals(95, cache.maxMeasuredWidthForColumn(0))
         assertEquals(false, cache.isRowMeasured(2))
         cache.recordMeasuredRowHeight(2, 60, singleLineRow = false)
         assertArrayEquals(intArrayOf(30, 70, 120, 180), cache.ensureOffsets(3, headerHeight = 30))
