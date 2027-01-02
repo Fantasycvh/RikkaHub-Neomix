@@ -16,6 +16,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +59,29 @@ internal class PaddedTableCells(private val padding: Dp) {
 
     private val cells = ArrayList<Cell>()
 
+    // Keep each group independent of the entire rows list. An append only replaces the tail slot.
+    private class Batch(val contents: List<@Composable () -> Unit>) {
+        val render: @Composable () -> Unit = {
+            for (cell in contents) cell()
+        }
+    }
+
+    private val batches = ArrayList<Batch>()
+
+    fun trimBatches(count: Int) {
+        if (count < batches.size) batches.subList(count, batches.size).clear()
+    }
+
+    fun batch(index: Int, first: Int, count: Int): @Composable () -> Unit {
+        val old = batches.getOrNull(index)
+        if (old != null && old.contents.size == count &&
+            old.contents.indices.all { old.contents[it] === cells[first + it].padded }
+        ) return old.render
+        val next = Batch(List(count) { cells[first + it].padded })
+        if (old == null) batches.add(next) else batches[index] = next
+        return next.render
+    }
+
     fun trim(size: Int) {
         if (size < cells.size) cells.subList(size, cells.size).clear()
     }
@@ -71,7 +95,32 @@ internal class PaddedTableCells(private val padding: Dp) {
     }
 }
 
+// Bound the number of RenderNodes on very large tables. Grouped subcomposition is useful
+// even beyond that limit; layers are only for medium and long Markdown tables.
+private const val TABLE_BATCH_ROWS = 12
+private const val LONG_TABLE_ROWS = 32
+private const val MAX_CELL_LAYERS = 1024
+
+// Record a strip at a time rather than invalidating the grid display list on every scroll pixel.
+private const val GRID_STRIP_PX = 512
+
+internal fun tableGridRows(offsets: IntArray, top: Int, bottom: Int): IntRange {
+    // offsets includes the end of the final row. Include both boundary strokes, including
+    // coincident boundaries of zero-height rows.
+    fun bound(value: Int, upper: Boolean): Int {
+        var lo = 0
+        var hi = offsets.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (offsets[mid] < value || (upper && offsets[mid] == value)) lo = mid + 1 else hi = mid
+        }
+        return lo
+    }
+    return (bound(top, false) - 1).coerceAtLeast(0) until minOf(offsets.lastIndex, bound(bottom, true))
+}
+
 private class TableGridMetrics {
+    var rowOffsets = IntArray(0)
     var colWidths: IntArray = IntArray(0)
     var headerHeight: Int = 0
     var rowHeights: IntArray = IntArray(0)
@@ -134,6 +183,7 @@ internal fun computeStickyHeaderOffset(
  * DataTable（单次测量布局 + 横向滚动 + 行内等高，可选纵向滚动与表头吸顶）
  * - 单阶段 SubcomposeLayout 测量，网格背景与边框在 drawBehind 一次绘制，避免双倍组合节点与重复测量
  * - 默认高度自适应内容（不提供纵向滚动）；开启 [enableVerticalScroll] 后支持纵横双向独立滚动
+ * - [batchBody] 供行回调稳定的 Markdown 表使用；按固定批次子组合，不改变自然列宽或选择顺序。
  * - 开启 [stickyHeader] 且启用纵向滚动时，在 placement 阶段将表头背景与表头单元格钉在视口顶部
  */
 @Composable
@@ -154,10 +204,12 @@ fun DataTable(
     stretchToFillWidth: Boolean = true,
     enableVerticalScroll: Boolean = false,
     stickyHeader: Boolean = false,
+    batchBody: Boolean = false,
     drawCellBackground: (DrawScope.(row: Int, column: Int, topLeft: Offset, size: Size) -> Unit)? = null,
 ) {
     val hScroll = rememberScrollState()
     val vScroll = if (enableVerticalScroll) rememberScrollState() else null
+    val scrollStrip = remember(vScroll) { derivedStateOf { (vScroll?.value ?: 0) / GRID_STRIP_PX } }
     val pinHeader = stickyHeader && vScroll != null
     val surfaceContainer = MaterialTheme.colorScheme.surfaceContainer
     val gridMetrics = remember { TableGridMetrics() }
@@ -188,6 +240,14 @@ fun DataTable(
                     val tableHeight = gridMetrics.tableHeight
                     if (colWidths.isEmpty() || tableWidth <= 0 || tableHeight <= 0) return@drawBehind
 
+                    val offsets = gridMetrics.rowOffsets
+                    val visible = if (vScroll != null && offsets.isNotEmpty() && vScroll.viewportSize > 0) {
+                        val top = scrollStrip.value * GRID_STRIP_PX
+                        val bleed = (cellBorder?.width?.roundToPx() ?: 0).coerceAtLeast(1)
+                        tableGridRows(offsets, top - bleed, top + GRID_STRIP_PX + vScroll.viewportSize + bleed)
+                    } else rowHeights.indices
+                    val firstY = if (visible.isEmpty() || offsets.isEmpty()) headerHeight else offsets[visible.first]
+
                     if (headerHeight > 0 && headerBackground != Color.Transparent) {
                         drawRect(
                             color = headerBackground,
@@ -197,8 +257,8 @@ fun DataTable(
                     }
 
                     if (zebraStriping && surfaceContainer != Color.Transparent) {
-                        var y = headerHeight.toFloat()
-                        for (r in rowHeights.indices) {
+                        var y = firstY.toFloat()
+                        for (r in visible) {
                             val rh = rowHeights[r].toFloat()
                             if (r % 2 == 1 && rh > 0f) {
                                 drawRect(
@@ -212,8 +272,8 @@ fun DataTable(
                     }
 
                     if (drawCellBackground != null) {
-                        var y = headerHeight.toFloat()
-                        for (r in rowHeights.indices) {
+                        var y = firstY.toFloat()
+                        for (r in visible) {
                             val rh = rowHeights[r].toFloat()
                             if (rh > 0f) {
                                 var x = 0f
@@ -271,7 +331,8 @@ fun DataTable(
                                 strokeWidth = stroke,
                             )
                         }
-                        for (r in rowHeights.indices) {
+                        y = firstY.toFloat()
+                        for (r in visible) {
                             y += rowHeights[r]
                             val clampedY = if (r == rowHeights.lastIndex) (maxH - half).coerceAtLeast(half) else y
                             drawLine(
@@ -288,6 +349,7 @@ fun DataTable(
                 val rowCount = rows.size
                 paddedCells.trim((rowCount + 1) * columnCount)
                 if (columnCount == 0) {
+                    paddedCells.trimBatches(0)
                     gridMetrics.colWidths = IntArray(0)
                     gridMetrics.headerHeight = 0
                     gridMetrics.rowHeights = IntArray(0)
@@ -296,36 +358,45 @@ fun DataTable(
                     return@SubcomposeLayout layout(0, 0) {}
                 }
 
-                val infinity = Constraints.Infinity
-                val unbounded = Constraints(0, infinity, 0, infinity)
-                val minWidthsPx = IntArray(columnCount) { i -> columnMinWidths.getOrNull(i)?.roundToPx() ?: 0 }
-                val maxWidthsPx = IntArray(columnCount) { i -> columnMaxWidths.getOrNull(i)?.roundToPx() ?: Int.MAX_VALUE }
+                val minWidthsPx = IntArray(columnCount) { columnMinWidths.getOrNull(it)?.roundToPx() ?: 0 }
+                val maxWidthsPx = IntArray(columnCount) { columnMaxWidths.getOrNull(it)?.roundToPx() ?: Int.MAX_VALUE }
+                val cellConstraints = Array(columnCount) { c ->
+                    Constraints(maxWidth = maxWidthsPx[c])
+                }
                 val naturalWidths = IntArray(columnCount)
-
                 val headerPlaceables = Array(columnCount) { c ->
                     val measurables = subcompose("h_$c", paddedCells.slot(c, headers.getOrNull(c)))
-                    val cellConstraints = if (maxWidthsPx[c] != Int.MAX_VALUE) {
-                        Constraints(0, maxWidthsPx[c], 0, infinity)
-                    } else {
-                        unbounded
-                    }
-                    measurables.first().measure(cellConstraints).also { p ->
-                        naturalWidths[c] = max(naturalWidths[c], p.width)
-                    }
+                    measurables.first().measure(cellConstraints[c]).also { naturalWidths[c] = it.width }
                 }
 
-                val bodyPlaceables = Array(rowCount * columnCount) { i ->
-                    val r = i / columnCount
-                    val c = i % columnCount
-                    val content = paddedCells.slot(columnCount + i, rows[r].getOrNull(c))
-                    val measurables = subcompose("b_${r}_$c", content)
-                    val cellConstraints = if (maxWidthsPx[c] != Int.MAX_VALUE) {
-                        Constraints(0, maxWidthsPx[c], 0, infinity)
-                    } else {
-                        unbounded
+                // A slot may return multiple roots. Measure all of them under the original column
+                // constraints: an offscreen long value must still determine the width and scroll range.
+                val batchRows = if (batchBody) TABLE_BATCH_ROWS else 1
+                val batchCount = if (batchBody) (rowCount + batchRows - 1) / batchRows else 0
+                paddedCells.trimBatches(batchCount)
+                val bodyPlaceables = ArrayList<Placeable>(rowCount * columnCount)
+                for (r in 0 until rowCount step batchRows) {
+                    val end = minOf(r + batchRows, rowCount)
+                    val first = (r + 1) * columnCount
+                    for (row in r until end) {
+                        for (c in 0 until columnCount) {
+                            val cell = paddedCells.slot((row + 1) * columnCount + c, rows[row].getOrNull(c))
+                            if (!batchBody) {
+                                val p = subcompose("b_${row}_$c", cell).single().measure(cellConstraints[c])
+                                naturalWidths[c] = max(naturalWidths[c], p.width)
+                                bodyPlaceables.add(p)
+                            }
+                        }
                     }
-                    measurables.first().measure(cellConstraints).also { p ->
-                        naturalWidths[c] = max(naturalWidths[c], p.width)
+                    if (batchBody) {
+                        val batch = r / batchRows
+                        val content = paddedCells.batch(batch, first, (end - r) * columnCount)
+                        subcompose(batch, content).forEachIndexed { i, measurable ->
+                            val c = i % columnCount
+                            val p = measurable.measure(cellConstraints[c])
+                            naturalWidths[c] = max(naturalWidths[c], p.width)
+                            bodyPlaceables.add(p)
+                        }
                     }
                 }
 
@@ -350,9 +421,18 @@ fun DataTable(
                 gridMetrics.colWidths = colWidths
                 gridMetrics.headerHeight = headerHeight
                 gridMetrics.rowHeights = rowHeights
+                if (vScroll != null && rowCount >= LONG_TABLE_ROWS) {
+                    val offsets = IntArray(rowCount + 1)
+                    offsets[0] = headerHeight
+                    for (row in rowHeights.indices) offsets[row + 1] = offsets[row] + rowHeights[row]
+                    gridMetrics.rowOffsets = offsets
+                } else if (gridMetrics.rowOffsets.isNotEmpty()) {
+                    gridMetrics.rowOffsets = IntArray(0)
+                }
                 gridMetrics.tableWidth = tableWidth
                 gridMetrics.tableHeight = tableHeight
 
+                val layerCells = batchBody && rowCount >= LONG_TABLE_ROWS && bodyPlaceables.size <= MAX_CELL_LAYERS
                 val finalWidth = tableWidth.coerceIn(layoutConstraints.minWidth, layoutConstraints.maxWidth)
                 val finalHeight = tableHeight.coerceIn(layoutConstraints.minHeight, layoutConstraints.maxHeight)
                 val stickyHeaderBgPlaceable = if (pinHeader && headerHeight > 0) {
@@ -428,7 +508,11 @@ fun DataTable(
                                 space = IntSize(colWidths[c], rowH),
                                 layoutDirection = layoutDirection,
                             )
-                            p.placeRelative(x + offset.x, y + offset.y)
+                            if (layerCells) {
+                                p.placeRelativeWithLayer(x + offset.x, y + offset.y)
+                            } else {
+                                p.placeRelative(x + offset.x, y + offset.y)
+                            }
                             x += colWidths[c]
                         }
                         y += rowH

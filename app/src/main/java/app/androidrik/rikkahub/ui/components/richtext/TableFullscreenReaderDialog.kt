@@ -154,6 +154,7 @@ internal fun TableFullscreenReaderDialog(
                         outerBorder = null,
                         shape = RectangleShape,
                         stretchToFillWidth = true,
+                        batchBody = true,
                         enableVerticalScroll = true,
                         stickyHeader = true,
                         drawCellBackground = rememberTableDataBarPainter(dataViewStats, showDataView),

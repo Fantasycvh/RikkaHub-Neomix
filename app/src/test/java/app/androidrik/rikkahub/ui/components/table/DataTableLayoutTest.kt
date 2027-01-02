@@ -1,11 +1,45 @@
 package app.androidrik.rikkahub.ui.components.table
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DataTableLayoutTest {
+    @Test
+    fun visibleGridIncludesPartialRowsAndCoincidentGridLines() {
+        val edges = intArrayOf(40, 90, 90, 150, 220, 230)
+        for (top in -10..250 step 5) {
+            for (height in listOf(1, 25, 70, 500)) {
+                val expected = (0 until edges.lastIndex).filter { edges[it] <= top + height && edges[it + 1] >= top }
+                assertEquals(expected, tableGridRows(edges, top, top + height).toList())
+            }
+        }
+        assertEquals(emptyList<Int>(), tableGridRows(intArrayOf(40), 0, 500).toList())
+    }
+
+    @Test
+    fun batchesRetainSettledSlotsAndReleaseReplacedCells() {
+        val cells = PaddedTableCells(4.dp)
+        val row: @Composable () -> Unit = {}
+        val other: @Composable () -> Unit = {}
+        repeat(6) { cells.slot(it, row) }
+        val first = cells.batch(0, 0, 4)
+        val tail = cells.batch(1, 4, 2)
+        cells.slot(6, other)
+        assertSame(first, cells.batch(0, 0, 4))
+        assertNotSame(tail, cells.batch(1, 4, 3))
+        cells.slot(2, other)
+        assertNotSame(first, cells.batch(0, 0, 4))
+        val extended = cells.batch(1, 4, 3)
+        cells.trimBatches(1)
+        assertNotSame(extended, cells.batch(1, 4, 3))
+    }
+
     @Test
     fun stickyBackgroundUsesOnlyViewportForWideTables() {
         for (width in listOf(262031, 262612, 262248, 1000000)) {

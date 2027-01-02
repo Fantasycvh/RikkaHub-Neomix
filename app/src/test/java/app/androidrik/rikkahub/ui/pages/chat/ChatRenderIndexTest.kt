@@ -18,6 +18,26 @@ import org.junit.Test
 import kotlin.uuid.Uuid
 
 class ChatRenderIndexTest {
+    @Test fun `preview projection reuses only an unchanged prefix and handles surrogate boundaries`() = runBlocking {
+        val message = UIMessage.assistant("")
+        val session = MessageDocumentSession(17)
+        val nodeId = Uuid.random()
+        suspend fun preview(text: String): AtomicPreview {
+            val input = StaticMessageInput(nodeId, message.copy(parts = listOf(UIMessagePart.Text(text))),
+                null, false, "", streaming = true)
+            val doc = session.prepare(input)
+            return requireNotNull(doc.previewEntry(0, doc.lazyUnits(0)!!.first().id))
+        }
+        val prefix = "```text\n".padEnd(2999, 'a')
+        val source = prefix + "🌱" + "b".repeat(25_000)
+        val original = preview(source)
+        assertEquals(prefix, original.display)
+        assertSame(original, preview(source + "tail"))
+        val changed = preview(source.replaceFirst("aaa", "xyz"))
+        assertNotSame(original, changed)
+        assertTrue(changed.display.contains("xyz"))
+    }
+
     @Test fun largeContainerPreviewKeepsReadableMarkerAndOriginalDocument() {
         val calloutSource = "::: warning\n" + "text ".repeat(6000) + "\n:::"
         val calloutDoc = me.rerere.bettertext.markdown.MarkdownStreamParser().parseRenderDocument(calloutSource)

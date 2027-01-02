@@ -661,6 +661,7 @@ private fun TableCard(table: MarkdownBlock.Table, streaming: Boolean) {
         DataTable(
             headers = headers,
             rows = rows,
+            batchBody = true,
             columnMinWidths = List(columnCount) { 80.dp },
             columnMaxWidths = List(columnCount) { 200.dp },
             columnAlignments = columnAlignments,

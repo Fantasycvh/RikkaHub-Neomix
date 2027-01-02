@@ -59,30 +59,39 @@ private val LARGE_ATOMIC_CARD_EXEMPT_LANGUAGES = setOf(
     "html", "htm", "html-card", "rikka-card", "rikka-status", "svg", "svg-card", "mermaid",
 )
 
-/** Literal display preview only; never parse a truncated Markdown fragment or edit these offsets. */
-internal fun atomicBlockPreview(document: MarkdownRenderDocument, unit: MarkdownRenderUnit): String? {
-    // Measurements show plain StaticLayout paragraphs are already cheap to scroll. Keep their
-    // complete reading flow; the costly code/list/table (and rich inline) atoms use the fallback.
-    val paragraph = unit.blocks.singleOrNull() as? me.rerere.bettertext.markdown.MarkdownBlock.Paragraph
-    if (paragraph != null && paragraph.content.all { it is me.rerere.bettertext.markdown.MarkdownInline.Text }) return null
-    val codeBlock = unit.blocks.singleOrNull() as? me.rerere.bettertext.markdown.MarkdownBlock.CodeBlock
-    if (codeBlock != null && codeBlock.language?.lowercase() in LARGE_ATOMIC_CARD_EXEMPT_LANGUAGES) return null
-    if (unit.sourceRange.end - unit.sourceRange.start <= LARGE_ATOMIC_BLOCK_CHARS) return null
-    var end = (unit.sourceRange.start + 3000).coerceAtMost(unit.sourceRange.end)
-    if (end < document.renderSource.length && document.renderSource[end].isLowSurrogate() && document.renderSource[end - 1].isHighSurrogate()) end--
-    val preview = document.renderSource.substring(unit.sourceRange.start, end)
-    // The quote projection escapes the bang to bypass GFM's own titleless-alert renderer.
-    val readable = me.rerere.bettertext.markdown.MarkdownFootnotes.readablePreview(preview)
-    val block = unit.blocks.singleOrNull()
-    return if (block is me.rerere.bettertext.markdown.MarkdownBlock.Callout ||
-        block is me.rerere.bettertext.markdown.MarkdownBlock.CustomContainer ||
-        block is me.rerere.bettertext.markdown.MarkdownBlock.Details
-    ) {
-        me.rerere.bettertext.markdown.MarkdownContainers.readablePreview(readable)
-    } else {
-        readable
+internal data class AtomicPreview(val prefix: String, val container: Boolean, val display: String)
+
+private fun MarkdownRenderUnit.needsPreview(): Boolean {
+    if (sourceRange.end - sourceRange.start <= LARGE_ATOMIC_BLOCK_CHARS) return false
+    val block = blocks.singleOrNull()
+    if (block is MarkdownBlock.Paragraph && block.content.all { it is me.rerere.bettertext.markdown.MarkdownInline.Text }) {
+        return false
     }
+    return block !is MarkdownBlock.CodeBlock || block.language?.lowercase() !in LARGE_ATOMIC_CARD_EXEMPT_LANGUAGES
 }
+
+/** Literal preview only. Keep a bounded prefix, never the previous document or a parsed fragment. */
+private fun MarkdownRenderUnit.projectPreview(source: String, previous: AtomicPreview?): AtomicPreview? {
+    if (!needsPreview()) return null
+    val start = sourceRange.start
+    var end = start + 3000
+    if (source[end].isLowSurrogate() && source[end - 1].isHighSurrogate()) end--
+    val block = blocks.singleOrNull()
+    val container = block is MarkdownBlock.Callout || block is MarkdownBlock.CustomContainer ||
+        block is MarkdownBlock.Details
+    if (previous != null && previous.container == container && previous.prefix.length == end - start &&
+        source.regionMatches(start, previous.prefix, 0, end - start)
+    ) return previous
+    val prefix = source.substring(start, end)
+    val readable = MarkdownFootnotes.readablePreview(prefix)
+    val display = if (container) {
+        me.rerere.bettertext.markdown.MarkdownContainers.readablePreview(readable)
+    } else readable
+    return AtomicPreview(prefix, container, display)
+}
+
+internal fun atomicBlockPreview(document: MarkdownRenderDocument, unit: MarkdownRenderUnit): String? =
+    unit.projectPreview(document.renderSource, null)?.display
 
 // Keep just the most recently composed window. No content hashes or retained document chains.
 internal class CardPreflight(
@@ -158,7 +167,8 @@ internal data class StaticMessageDocument(
     val citations = displayableCitations(input.message.annotations)
     fun lazyUnits(part: Int) = lazyRows[part]?.units
     fun footnotes(part: Int) = lazyRows[part]?.footnotes.orEmpty()
-    fun preview(part: Int, unit: MarkdownRenderUnit) = lazyRows[part]?.previews?.get(unit.id)
+    fun previewEntry(part: Int, id: Long) = lazyRows[part]?.previews?.get(id)
+    fun preview(part: Int, unit: MarkdownRenderUnit) = previewEntry(part, unit.id)?.display
     fun startsBubble(part: Int, unit: MarkdownRenderUnit) = lazyRows[part]?.bubbleStarts?.contains(unit.id) == true
 }
 
@@ -166,7 +176,7 @@ internal data class LazyTextRows(
     val units: List<MarkdownRenderUnit>,
     val bubbleStarts: Set<Long>,
     val footnotes: Map<String, MarkdownBlock.FootnoteItem>,
-    val previews: Map<Long, String>,
+    val previews: Map<Long, AtomicPreview>,
 )
 
 // Prepare off-thread with the document. Pack small parser units first, so a short continuation
@@ -184,7 +194,7 @@ internal fun prepareLazyRows(
         !MarkdownFootnotes.hasDefinitions(document.document.source)
     ) units.filterToBubbleStarts(source) else emptySet()
     val lazy = starts.isNotEmpty() || (long &&
-        (units.size >= MIN_LAZY_UNITS || units.any { atomicBlockPreview(document, it) != null }))
+        (units.size >= MIN_LAZY_UNITS || units.any { it.needsPreview() }))
     val packed = if (lazy) {
         packStaticUnits(units, starts, reusable?.lazyUnits(part)?.associateBy { it.id }.orEmpty())
     } else units
@@ -202,7 +212,9 @@ internal fun prepareLazyRows(
     // invalidates an otherwise unchanged Markdown slice's slot.
     val notes = previousNotes?.takeIf { it == freshNotes } ?: freshNotes
     val previews = if (source.length <= LARGE_ATOMIC_BLOCK_CHARS) emptyMap() else buildMap {
-        for (row in rows) atomicBlockPreview(document, row)?.let { put(row.id, it) }
+        for (row in rows) {
+            row.projectPreview(source, reusable?.previewEntry(part, row.id))?.let { put(row.id, it) }
+        }
     }
     LazyTextRows(rows, starts, notes, previews)
 }
