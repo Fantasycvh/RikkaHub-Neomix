@@ -420,7 +420,7 @@ internal fun statusLabel(status: String): String = when (status) {
     TaskRunStatus.ASSISTANT_GONE -> stringResource(R.string.scheduled_task_status_assistant_gone)
     // P0.5 取消态：复用子代理 run 已有的「已取消」文案（同一语义，不再新造 key）
     TaskRunStatus.CANCELLED -> stringResource(R.string.agent_run_status_cancelled)
-    TaskRunStatus.FOLLOW_UP_STOPPED -> "已终止"
+    TaskRunStatus.FOLLOW_UP_STOPPED -> stringResource(R.string.follow_up_status_stopped)
     else -> status
 }
 

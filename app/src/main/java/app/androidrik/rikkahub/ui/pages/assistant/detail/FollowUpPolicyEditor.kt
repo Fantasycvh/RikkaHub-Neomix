@@ -9,7 +9,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.scheduled.MemoryFollowUp
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton
@@ -37,23 +39,60 @@ internal class FollowUpPolicyEditor(private val task: ScheduledTaskEntity?, bind
 
 @Composable
 internal fun FollowUpPolicyFields(editor: FollowUpPolicyEditor, at: Long, enabled: Boolean) {
-    Text("跟进方式", style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.follow_up_policy_mode_title), style = MaterialTheme.typography.titleSmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(!editor.recurring, { editor.recurring = false }, label = { Text("一次性（默认）") },
-            modifier = Modifier.testTag("follow_up_once"), enabled = enabled)
-        FilterChip(editor.recurring, { editor.recurring = true }, label = { Text("持续跟进") },
-            modifier = Modifier.testTag("follow_up_recurring"), enabled = enabled)
+        FilterChip(
+            !editor.recurring,
+            { editor.recurring = false },
+            label = { Text(stringResource(R.string.follow_up_policy_mode_once)) },
+            modifier = Modifier.testTag("follow_up_once"),
+            enabled = enabled,
+        )
+        FilterChip(
+            editor.recurring,
+            { editor.recurring = true },
+            label = { Text(stringResource(R.string.follow_up_policy_mode_recurring)) },
+            modifier = Modifier.testTag("follow_up_recurring"),
+            enabled = enabled,
+        )
     }
     if (!editor.recurring) return
-    PolicyNumberField(editor.count, "最多询问", "次", "follow_up_count", "包含首次询问，按住可连续调整。", enabled)
-    PolicyNumberField(editor.hours, "基础间隔", "小时", "follow_up_interval", "未回复时后续间隔翻倍，最多 4 倍；回复后重置。", enabled)
-    PolicyNumberField(editor.days, "有效期", "天", "follow_up_days", "从首次预定时间起算，暂停不会延长有效期。", enabled)
+    PolicyNumberField(
+        editor.count,
+        stringResource(R.string.follow_up_policy_count_title),
+        stringResource(R.string.follow_up_policy_count_unit),
+        "follow_up_count",
+        stringResource(R.string.follow_up_policy_count_hint),
+        enabled,
+    )
+    PolicyNumberField(
+        editor.hours,
+        stringResource(R.string.follow_up_policy_interval_title),
+        stringResource(R.string.follow_up_policy_interval_unit),
+        "follow_up_interval",
+        stringResource(R.string.follow_up_policy_interval_hint),
+        enabled,
+    )
+    PolicyNumberField(
+        editor.days,
+        stringResource(R.string.follow_up_policy_days_title),
+        stringResource(R.string.follow_up_policy_days_unit),
+        "follow_up_days",
+        stringResource(R.string.follow_up_policy_days_hint),
+        enabled,
+    )
     val deadline = editor.plan(at)?.expiresAt
     if (deadline != null) {
-        Text("有效至 ${formatDateTime(deadline)}。达到次数上限或到期即停止。时窗、忙碌和每日额度可能减少实际次数。",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            stringResource(R.string.follow_up_policy_valid_until_hint, formatDateTime(deadline)),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     } else if (editor.days.parsed != null && editor.hours.parsed != null && editor.count.parsed != null) {
-        Text("有效期必须长于基础间隔，才能安排第二次询问。", color = MaterialTheme.colorScheme.error)
+        Text(
+            stringResource(R.string.follow_up_policy_validity_too_short),
+            color = MaterialTheme.colorScheme.error,
+        )
     }
 }
 
@@ -66,17 +105,33 @@ internal fun ReplaceFollowUpDialog(
     onConfirm: () -> Unit,
 ) {
     val description = plan.policy?.let {
-        "最多 ${it.maxAttempts} 次，基础间隔 ${it.intervalHours} 小时，有效至 ${formatDateTime(requireNotNull(plan.expiresAt))}。"
-    } ?: "仅询问一次。"
+        stringResource(
+            R.string.follow_up_policy_replace_desc_recurring,
+            it.maxAttempts,
+            it.intervalHours,
+            formatDateTime(requireNotNull(plan.expiresAt)),
+        )
+    } ?: stringResource(R.string.follow_up_policy_replace_desc_once)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("替换原跟进安排？") },
-        text = { Text("原授权将失效，次数重新计算。\n新安排：${formatDateTime(at)} · $conversation\n$description") },
+        title = { Text(stringResource(R.string.follow_up_policy_replace_title)) },
+        text = {
+            Text(
+                stringResource(
+                    R.string.follow_up_policy_replace_message,
+                    formatDateTime(at),
+                    conversation,
+                    description,
+                )
+            )
+        },
         confirmButton = {
             AppTextButton(modifier = Modifier.testTag("follow_up_replace_confirm"), onClick = onConfirm) {
-                Text("确认替换")
+                Text(stringResource(R.string.follow_up_policy_replace_confirm))
             }
         },
-        dismissButton = { AppTextButton(onClick = onDismiss) { Text("返回修改") } },
+        dismissButton = {
+            AppTextButton(onClick = onDismiss) { Text(stringResource(R.string.follow_up_policy_back_to_edit)) }
+        },
     )
 }

@@ -90,11 +90,11 @@ internal fun rememberMemoryTransferController(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                val detail = (failure as? MemoryRelationException)?.let { resources.getString(it.messageRes) }
+                    ?: failure.message
+                    ?: failure.javaClass.simpleName
                 toaster.show(
-                    resources.getString(
-                        R.string.memory_transfer_export_failed,
-                        failure.message ?: failure.javaClass.simpleName,
-                    ),
+                    resources.getString(R.string.memory_transfer_export_failed, detail),
                     type = ToastType.Error,
                 )
             } finally {
@@ -119,11 +119,11 @@ internal fun rememberMemoryTransferController(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                val detail = (failure as? MemoryRelationException)?.let { resources.getString(it.messageRes) }
+                    ?: failure.message
+                    ?: failure.javaClass.simpleName
                 toaster.show(
-                    resources.getString(
-                        R.string.memory_transfer_import_failed,
-                        failure.message ?: failure.javaClass.simpleName,
-                    ),
+                    resources.getString(R.string.memory_transfer_import_failed, detail),
                     type = ToastType.Error,
                 )
             } finally {
@@ -145,11 +145,11 @@ internal fun rememberMemoryTransferController(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
+                        val detail = (failure as? MemoryRelationException)?.let { resources.getString(it.messageRes) }
+                            ?: failure.message
+                            ?: failure.javaClass.simpleName
                         toaster.show(
-                            resources.getString(
-                                R.string.memory_transfer_import_failed,
-                                failure.message ?: failure.javaClass.simpleName,
-                            ),
+                            resources.getString(R.string.memory_transfer_import_failed, detail),
                             type = ToastType.Error,
                         )
                     } finally {
@@ -171,17 +171,22 @@ internal fun rememberMemoryTransferController(
                                 applied.updated,
                                 applied.unchanged,
                                 applied.skipped,
-                            ) + if (plan.relations.isNotEmpty()) " · 新增关系 ${applied.relationsAdded} 条" else "",
+                            ) + if (plan.relations.isNotEmpty()) {
+                                " · " + resources.getString(
+                                    R.string.memory_transfer_import_done_relations,
+                                    applied.relationsAdded,
+                                )
+                            } else "",
                             type = ToastType.Success,
                         )
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
+                        val detail = (failure as? MemoryRelationException)?.let { resources.getString(it.messageRes) }
+                            ?: failure.message
+                            ?: failure.javaClass.simpleName
                         toaster.show(
-                            resources.getString(
-                                R.string.memory_transfer_import_failed,
-                                failure.message ?: failure.javaClass.simpleName,
-                            ),
+                            resources.getString(R.string.memory_transfer_import_failed, detail),
                             type = ToastType.Error,
                         )
                     } finally {
@@ -254,7 +259,7 @@ internal fun MemoryImportPreviewDialog(
 
                 if (plan.bundle.relations.isNotEmpty()) {
                     Text(
-                        "将合并 ${plan.relations.size} 条候选关系，重复或失效的关系会跳过",
+                        stringResource(R.string.memory_transfer_relations_preview, plan.relations.size),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }

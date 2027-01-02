@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.ui.pages.setting.scheduled
 
+import androidx.annotation.StringRes
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.scheduled.FollowUpPolicy
 import app.androidrik.rikkahub.data.scheduled.FollowUpStatus
@@ -35,11 +37,26 @@ internal data class FollowUpPolicyPlan(
 
 internal enum class FollowUpAction { PAUSE, RESUME, STOP }
 
+internal class FollowUpOperationException(
+    @StringRes val messageRes: Int,
+    fallback: String,
+) : IllegalStateException(fallback)
+
 internal suspend fun ScheduledTaskRepository.applyFollowUpAction(task: ScheduledTaskEntity, action: FollowUpAction) {
     val status = followUpStatus(task)
-    check(status == FollowUpStatus.PENDING || status == FollowUpStatus.PAUSED) { "当前状态不允许操作" }
+    if (status != FollowUpStatus.PENDING && status != FollowUpStatus.PAUSED) {
+        throw FollowUpOperationException(
+            R.string.follow_up_op_invalid_status,
+            "Action is not allowed in the current state",
+        )
+    }
     when (action) {
-        FollowUpAction.STOP -> check(stopFollowUp(task.id, task)) { "无法终止，请重新查看安排" }
+        FollowUpAction.STOP -> if (!stopFollowUp(task.id, task)) {
+            throw FollowUpOperationException(
+                R.string.follow_up_op_stop_failed,
+                "Could not stop; please review the schedule again",
+            )
+        }
         FollowUpAction.PAUSE -> setEnabled(task.id, false, task)
         FollowUpAction.RESUME -> setEnabled(task.id, true, task)
     }

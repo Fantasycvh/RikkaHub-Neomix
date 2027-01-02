@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.pages.assistant.detail
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -37,12 +38,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.ui.AppButton
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton
 import app.androidrik.rikkahub.ui.components.ui.AppTextField
@@ -61,15 +65,19 @@ import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.model.MemoryRelation
 import app.androidrik.rikkahub.data.model.MemoryRelationType
 
-internal val MemoryRelationType.label: String
+@get:StringRes
+internal val MemoryRelationType.labelRes: Int
     get() = when (this) {
-        MemoryRelationType.RELATED -> "相关"
-        MemoryRelationType.BELONGS_TO -> "属于"
-        MemoryRelationType.DEPENDS_ON -> "依赖"
-        MemoryRelationType.FOLLOW_UP -> "是其后续事项"
-        MemoryRelationType.REPLACES -> "替代或更新"
-        MemoryRelationType.CONTRADICTS -> "相互矛盾"
+        MemoryRelationType.RELATED -> R.string.memory_relation_type_related
+        MemoryRelationType.BELONGS_TO -> R.string.memory_relation_type_belongs_to
+        MemoryRelationType.DEPENDS_ON -> R.string.memory_relation_type_depends_on
+        MemoryRelationType.FOLLOW_UP -> R.string.memory_relation_type_follow_up
+        MemoryRelationType.REPLACES -> R.string.memory_relation_type_replaces
+        MemoryRelationType.CONTRADICTS -> R.string.memory_relation_type_contradicts
     }
+
+@Composable
+internal fun MemoryRelationType.label(): String = stringResource(labelRes)
 
 private data class RelationDraft(val original: MemoryRelation?)
 
@@ -99,6 +107,7 @@ internal fun MemoryRelationView(
     var draft by remember { mutableStateOf<RelationDraft?>(null) }
     var deleting by remember { mutableStateOf<MemoryRelation?>(null) }
     var saving by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
     fun change(before: MemoryRelation?, after: MemoryRelation?) {
@@ -109,12 +118,17 @@ internal fun MemoryRelationView(
                 if (vm.relations.change(storeId, before, after)) {
                     draft = null
                     deleting = null
-                    toaster.show(if (after == null) "已删除关系" else "已保存关系")
-                } else toaster.show("关系重复或条目已变化，请重新选择")
+                    toaster.show(
+                        context.getString(
+                            if (after == null) R.string.memory_relation_deleted_toast
+                            else R.string.memory_relation_saved_toast,
+                        )
+                    )
+                } else toaster.show(context.getString(R.string.memory_relation_duplicate_or_changed))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                toaster.show("无法保存关系，请稍后再试")
+                toaster.show(context.getString(R.string.memory_relation_save_failed))
             } finally {
                 saving = false
             }
@@ -131,31 +145,34 @@ internal fun MemoryRelationView(
                     modifier = Modifier.testTag("memory_relation_add"),
                 ) {
                     Icon(Lucide.Plus, null)
-                    Text("添加关系")
+                    Text(stringResource(R.string.memory_relation_add))
                 }
                 AppTextButton(
                     onClick = { suggesting = true },
                     enabled = target != null && visible.count { !it.sharedReadOnly } >= 2,
                     modifier = Modifier.testTag("memory_proposal_open"),
-                ) { Text("模型建议") }
+                ) { Text(stringResource(R.string.memory_relation_model_suggest)) }
                 if (page.isNotEmpty()) AppTextButton(onClick = { expanded = true }) {
                     Icon(Lucide.Maximize2, null)
-                    Text("放大查看")
+                    Text(stringResource(R.string.memory_relation_expand))
                 }
             }
             Text(
                 when {
-                    memories.size < 2 -> "先添加两条记忆，再建立关系。"
-                    relations.isEmpty() -> "暂无关系。"
-                    page.isEmpty() -> "当前筛选没有匹配的关系。"
-                    else -> "${pages.sumOf { it.size }} 条关联"
+                    memories.size < 2 -> stringResource(R.string.memory_relation_need_two_memories)
+                    relations.isEmpty() -> stringResource(R.string.memory_relation_empty)
+                    page.isEmpty() -> stringResource(R.string.memory_relation_no_match)
+                    else -> stringResource(R.string.memory_relation_links_count, pages.sumOf { it.size })
                 },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (target == null) item(key = "proposal_scope") {
-            Text("模型建议仅支持启用条目记忆的私有库，需要可用的聊天模型。",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                stringResource(R.string.memory_relation_proposal_scope_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         if (page.isNotEmpty()) item(key = "graph") {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -165,10 +182,12 @@ internal fun MemoryRelationView(
                 Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AppTextButton(onClick = { index = current - 1 }, enabled = current > 0) { Text("上一组") }
+                AppTextButton(onClick = { index = current - 1 }, enabled = current > 0) {
+                    Text(stringResource(R.string.memory_relation_prev_group))
+                }
                 Text("${current + 1} / ${pages.size}")
                 AppTextButton(onClick = { index = current + 1 }, enabled = current < pages.lastIndex) {
-                    Text("下一组")
+                    Text(stringResource(R.string.memory_relation_next_group))
                 }
             }
         }
@@ -180,14 +199,18 @@ internal fun MemoryRelationView(
                     Column(Modifier.weight(1f)) {
                         Endpoint(start) { onOpen(start) }
                         Text(
-                            (if (edge.type.symmetric) "↕ " else "↓ ") + edge.type.label,
+                            (if (edge.type.symmetric) "↕ " else "↓ ") + edge.type.label(),
                             Modifier.padding(horizontal = 8.dp),
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
                         )
                         Endpoint(end) { onOpen(end) }
                     }
-                    IconButton(onClick = { draft = RelationDraft(edge) }) { Icon(Lucide.Pencil, "编辑关系") }
-                    IconButton(onClick = { deleting = edge }) { Icon(Lucide.Trash2, "删除关系") }
+                    IconButton(onClick = { draft = RelationDraft(edge) }) {
+                        Icon(Lucide.Pencil, stringResource(R.string.memory_relation_edit))
+                    }
+                    IconButton(onClick = { deleting = edge }) {
+                        Icon(Lucide.Trash2, stringResource(R.string.memory_relation_delete))
+                    }
                 }
             }
         }
@@ -212,12 +235,18 @@ internal fun MemoryRelationView(
     deleting?.let { edge ->
         AlertDialog(
             onDismissRequest = { if (!saving) deleting = null },
-            title = { Text("删除这条关系？") },
-            text = { Text("只会移除两条记忆间的联系，不会删除记忆。") },
+            title = { Text(stringResource(R.string.memory_relation_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.memory_relation_delete_confirm_desc)) },
             confirmButton = {
-                AppTextButton(onClick = { change(edge, null) }, enabled = !saving) { Text("删除关系") }
+                AppTextButton(onClick = { change(edge, null) }, enabled = !saving) {
+                    Text(stringResource(R.string.memory_relation_delete))
+                }
             },
-            dismissButton = { AppTextButton(onClick = { deleting = null }, enabled = !saving) { Text("取消") } },
+            dismissButton = {
+                AppTextButton(onClick = { deleting = null }, enabled = !saving) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
         )
     }
 }
@@ -226,7 +255,10 @@ internal fun MemoryRelationView(
 private fun Endpoint(memory: AssistantMemory, onOpen: () -> Unit) {
     Text(
         memory.relationTitle,
-        Modifier.fillMaxWidth().clickable(onClickLabel = "查看记忆", onClick = onOpen)
+        Modifier.fillMaxWidth().clickable(
+            onClickLabel = stringResource(R.string.memory_relation_view_memory),
+            onClick = onOpen,
+        )
             .heightIn(min = 48.dp).padding(8.dp),
         maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
     )
@@ -259,13 +291,18 @@ private fun RelationEditor(
                 it.id != exclude && (it.content.contains(query, true) || it.description.contains(query, true))
             }
             Column(Modifier.fillMaxWidth().imePadding().padding(16.dp)) {
-                AppTextButton(onClick = { picking = 0 }) { Text("返回编辑") }
+                AppTextButton(onClick = { picking = 0 }) {
+                    Text(stringResource(R.string.memory_relation_back_to_edit))
+                }
                 AppTextField(
                     state = search, modifier = Modifier.fillMaxWidth(),
-                    lineLimits = TextFieldLineLimits.SingleLine, placeholder = { Text("搜索记忆") },
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    placeholder = { Text(stringResource(R.string.memory_relation_search_memories)) },
                 )
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    if (matches.isEmpty()) item { Text("没有匹配的记忆") }
+                    if (matches.isEmpty()) item {
+                        Text(stringResource(R.string.memory_relation_no_matching_memories))
+                    }
                     items(matches, key = { it.id }) { entry ->
                         Endpoint(entry) {
                             if (picking == 1) from = entry.id else to = entry.id
@@ -278,20 +315,38 @@ private fun RelationEditor(
             Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(if (original == null) "添加关系" else "编辑关系", style = MaterialTheme.typography.titleLarge)
+            val selectMemoryLabel = stringResource(R.string.memory_relation_select_memory)
+            Text(
+                stringResource(if (original == null) R.string.memory_relation_add else R.string.memory_relation_edit),
+                style = MaterialTheme.typography.titleLarge,
+            )
             AppTextButton(onClick = { picking = 1 }, enabled = !saving) {
-                Text("起点：${byId[from]?.relationTitle ?: "选择记忆"}", maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    stringResource(
+                        R.string.memory_relation_from_label,
+                        byId[from]?.relationTitle ?: selectMemoryLabel,
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MemoryRelationType.entries.forEach { candidate ->
                     FilterChip(
                         selected = type == candidate, onClick = { type = candidate }, enabled = !saving,
-                        label = { Text(candidate.label) },
+                        label = { Text(candidate.label()) },
                     )
                 }
             }
             AppTextButton(onClick = { picking = 2 }, enabled = !saving) {
-                Text("终点：${byId[to]?.relationTitle ?: "选择记忆"}", maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    stringResource(
+                        R.string.memory_relation_to_label,
+                        byId[to]?.relationTitle ?: selectMemoryLabel,
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             val a = byId[from]
             val b = byId[to]
@@ -301,12 +356,12 @@ private fun RelationEditor(
                     val previous = from
                     from = to
                     to = previous
-                }, enabled = !saving) { Text("交换方向") }
-                AppTextButton(onClick = onDismiss, enabled = !saving) { Text("取消") }
+                }, enabled = !saving) { Text(stringResource(R.string.memory_relation_swap_direction)) }
+                AppTextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.cancel)) }
                 AppButton(
                     onClick = { result?.let(onSave) }, modifier = Modifier.testTag("memory_relation_save"),
                     enabled = !saving && result != null && result.canonical() != original?.canonical(),
-                ) { Text("保存关系") }
+                ) { Text(stringResource(R.string.memory_relation_save)) }
             }
         }
     }

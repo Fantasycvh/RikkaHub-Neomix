@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.ui.pages.setting.scheduled
 
+import android.content.Context
+import androidx.annotation.StringRes
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -20,6 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
@@ -43,9 +47,14 @@ import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 
-private enum class CenterFilter(val label: String) {
-    ALL("全部"), TODAY("今天"), PENDING("待确认"), RECEIVED("主动发来"), NATURAL("自然消息"),
-    ACTIVE("活跃策略"), HISTORY("历史与暂停"),
+private enum class CenterFilter(@StringRes val labelRes: Int) {
+    ALL(R.string.proactive_center_filter_all),
+    TODAY(R.string.proactive_center_filter_today),
+    PENDING(R.string.proactive_center_filter_pending),
+    RECEIVED(R.string.proactive_center_filter_received),
+    NATURAL(R.string.proactive_center_filter_natural),
+    ACTIVE(R.string.proactive_center_filter_active),
+    HISTORY(R.string.proactive_center_filter_history),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,15 +72,21 @@ internal fun ProactiveCenterPage(vm: ScheduledTasksVM = koinViewModel()) {
         topBar = {
             TopAppBar(
                 navigationIcon = { BackButton() },
-                title = { Text("主动消息中心", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    Text(
+                        stringResource(R.string.proactive_center_title),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 actions = {
                     AppTextButton(
                         enabled = !state?.unread.isNullOrEmpty(),
                         modifier = Modifier.testTag("proactive_read_all"),
                         onClick = { state?.mark() },
-                    ) { Text("全部已读") }
+                    ) { Text(stringResource(R.string.proactive_center_read_all)) }
                     IconButton(onClick = { nav.navigate(Screen.SettingScheduledTasks) }) {
-                        Icon(Lucide.CalendarClock, "管理定时任务与免打扰")
+                        Icon(Lucide.CalendarClock, stringResource(R.string.proactive_center_manage_scheduled))
                     }
                 },
             )
@@ -79,7 +94,9 @@ internal fun ProactiveCenterPage(vm: ScheduledTasksVM = koinViewModel()) {
     ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.Center) {
             when {
-                result?.isFailure == true -> AppTextButton(onClick = { retry++ }) { Text("记录加载失败，重试") }
+                result?.isFailure == true -> AppTextButton(onClick = { retry++ }) {
+                    Text(stringResource(R.string.proactive_center_load_failed_retry))
+                }
                 state == null || pending == null -> CircularProgressIndicator()
                 else -> CenterList(vm, state, pending.orEmpty())
             }
@@ -141,7 +158,7 @@ private fun CenterList(vm: ScheduledTasksVM, state: CenterState, suggestions: Li
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CenterFilter.entries.forEach { option ->
-                FilterChip(filter == option, { choose(option) }, label = { Text(option.label) },
+                FilterChip(filter == option, { choose(option) }, label = { Text(stringResource(option.labelRes)) },
                     modifier = Modifier.testTag("proactive_filter_${option.name}"))
             }
         }
@@ -153,31 +170,41 @@ private fun CenterList(vm: ScheduledTasksVM, state: CenterState, suggestions: Li
             if (all || filter == CenterFilter.NATURAL) item("natural_new") {
                 AppTextButton(modifier = Modifier.testTag("natural_new"), onClick = {
                     editor = NaturalEditorRequest()
-                }) { Text("授权自然消息") }
+                }) { Text(stringResource(R.string.natural_contact_title_new)) }
                 if (!all && contacts.isEmpty()) {
-                    Text("暂无自然消息授权。你可以指定一位助手，在选定的私聊里问候、鼓励或闲聊。",
-                        style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        stringResource(R.string.proactive_center_natural_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
             if (settings.followUpLimits.paused) item("paused") {
-                Text("已统一暂停自动跟进，授权仍按原时间到期。", color = MaterialTheme.colorScheme.primary)
+                Text(
+                    stringResource(R.string.proactive_center_paused_banner),
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
             if (state.ledger.restricted) item("restricted") {
-                Text("部分授权无效或所属记忆库不可用，已隐藏相关内容。", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    stringResource(R.string.proactive_center_restricted_banner),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
             if (empty) item("empty") {
                 if (all && state.ledger.restricted) {
-                    AppTextButton(onClick = { nav.navigate(Screen.SettingScheduledTasks) }) { Text("检查授权") }
+                    AppTextButton(onClick = { nav.navigate(Screen.SettingScheduledTasks) }) {
+                        Text(stringResource(R.string.proactive_center_check_grants))
+                    }
                 } else {
                     Box(Modifier.fillParentMaxHeight(.72f), contentAlignment = Alignment.Center) {
-                        CenterEmpty(filter.label.takeUnless { all }) {
+                        CenterEmpty(if (all) null else stringResource(filter.labelRes)) {
                             if (all) nav.popBackStack() else choose(CenterFilter.ALL)
                         }
                     }
                 }
             }
             if (pending.isNotEmpty()) {
-                heading("待确认建议", pending.size)
+                heading(R.string.proactive_center_section_pending, pending.size)
                 items(pending, key = { "suggestion:${it.draft.source.conversationId}:${it.replyId}" }) { suggestion ->
                     Column {
                         val owner = owners[suggestion.draft.source.assistantId.toString()] ?: return@Column
@@ -186,14 +213,17 @@ private fun CenterList(vm: ScheduledTasksVM, state: CenterState, suggestions: Li
                     }
                 }
             }
-            tasks("自然消息授权", contacts, owners, vm, edit)
-            tasks("今天的跟进", today, owners, vm, edit)
+            tasks(R.string.proactive_center_section_natural, contacts, owners, vm, edit)
+            tasks(R.string.proactive_center_section_today, today, owners, vm, edit)
             if (received.isNotEmpty()) {
-                heading("主动发来", received.size)
+                heading(R.string.proactive_center_filter_received, received.size)
                 item("summary") {
-                    Text("最近 100 条成功记录 · 本机中心未读 ${state.unread.size} · 点按记录标为已读",
+                    Text(
+                        stringResource(R.string.proactive_center_received_summary, state.unread.size),
                         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 items(received, key = { "run:${it.run.id}" }) { notice ->
                     CenterNoticeRow(notice, notice.run.id !in state.read) {
@@ -201,33 +231,49 @@ private fun CenterList(vm: ScheduledTasksVM, state: CenterState, suggestions: Li
                     }
                 }
             }
-            tasks("活跃策略", active, owners, vm, edit)
-            tasks("其他待跟进", future, owners, vm, edit)
-            tasks("暂停、跳过与历史", history, owners, vm, edit)
+            tasks(R.string.proactive_center_filter_active, active, owners, vm, edit)
+            tasks(R.string.proactive_center_section_future, future, owners, vm, edit)
+            tasks(R.string.proactive_center_section_history, history, owners, vm, edit)
             if (!empty) item("total") {
-                Text("${pending.size} 条建议 · ${received.size} 条发来记录 · " +
-                    "${today.size + active.size + future.size + history.size} 项跟进",
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(
+                        R.string.proactive_center_total_summary,
+                        pending.size,
+                        received.size,
+                        today.size + active.size + future.size + history.size,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
 }
 
-private fun LazyListScope.heading(title: String, count: Int) {
-    item("header:$title") {
-        Text("$title · $count", Modifier.padding(top = 8.dp).semantics { heading() },
-            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+private fun LazyListScope.heading(@StringRes titleRes: Int, count: Int) {
+    item("header:$titleRes") {
+        Text(
+            "${stringResource(titleRes)} · $count",
+            Modifier.padding(top = 8.dp).semantics { heading() },
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 
-internal fun Assistant.centerLabel() = name.ifBlank { "助手 · ${id.toString().take(8)}" }
+internal fun Assistant.centerLabel(context: Context): String =
+    name.ifBlank { context.getString(R.string.proactive_center_assistant_fallback, id.toString().take(8)) }
+
+@Composable
+internal fun Assistant.centerLabel(): String =
+    name.ifBlank { stringResource(R.string.proactive_center_assistant_fallback, id.toString().take(8)) }
 
 private fun LazyListScope.tasks(
-    title: String, rows: List<CenterTask>, owners: Map<String, Assistant>, vm: ScheduledTasksVM,
+    @StringRes titleRes: Int, rows: List<CenterTask>, owners: Map<String, Assistant>, vm: ScheduledTasksVM,
     edit: (ScheduledTaskEntity) -> Unit,
 ) {
     if (rows.isEmpty()) return
-    heading(title, rows.size)
+    heading(titleRes, rows.size)
     items(rows, key = { "task:${it.entry.task.id}" }) { row ->
         val task = row.entry.task
         val natural = row.entry.binding?.natural
@@ -240,11 +286,16 @@ private fun LazyListScope.tasks(
                 Text(task.title, style = MaterialTheme.typography.titleMedium, maxLines = 2,
                     overflow = TextOverflow.Ellipsis)
                 val time = formatDateTime(task.nextRunAt)
-                Text(if (row.expired) "已过期 · 原定 $time" else time, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (row.expired) stringResource(R.string.proactive_center_expired_scheduled, time) else time,
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 FollowUpTaskActions(row.entry, vm)
                 if (adjustable) {
                     AppTextButton(modifier = Modifier.testTag("natural_adjust_${task.id}"),
-                        onClick = { edit(task) }) { Text("调整并重新授权") }
+                        onClick = { edit(task) }) {
+                        Text(stringResource(R.string.follow_up_adjust_reauthorize))
+                    }
                 }
             }
         }

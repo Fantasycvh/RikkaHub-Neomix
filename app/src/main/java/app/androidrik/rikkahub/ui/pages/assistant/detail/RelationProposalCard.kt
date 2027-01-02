@@ -22,11 +22,14 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.ui.AppButton
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton
 import com.composables.icons.lucide.Lucide
@@ -37,18 +40,24 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun RelationProposalReview(review: ProposalReview, access: MemoryRelationAccess) {
+    val context = LocalContext.current
     var index by remember(review) { mutableIntStateOf(0) }
     val suggestion = review.candidates.getOrNull(index)
     if (suggestion == null) {
-        Text(if (index == 0) "没有新的可核验关系。" else "本轮建议已处理。")
+        Text(
+            stringResource(
+                if (index == 0) R.string.memory_proposal_none_verifiable
+                else R.string.memory_proposal_round_done,
+            )
+        )
         return
     }
     val edge = suggestion.edge
     val first = review.input.single { it.id == edge.fromId }
     val other = review.input.single { it.id == edge.toId }
-    Text("建议 ${index + 1} / ${review.candidates.size} · 10 分钟内可采纳。仅采纳后建立关系，不修改记忆。")
+    Text(stringResource(R.string.memory_proposal_progress_hint, index + 1, review.candidates.size))
     Text(first.text)
-    Text((if (edge.type.symmetric) "↕ " else "↓ ") + edge.type.label, color = MaterialTheme.colorScheme.primary)
+    Text((if (edge.type.symmetric) "↕ " else "↓ ") + edge.type.label(), color = MaterialTheme.colorScheme.primary)
     Text(other.text)
     key(index) {
         var accepted by remember { mutableStateOf(false) }
@@ -73,9 +82,10 @@ internal fun RelationProposalReview(review: ProposalReview, access: MemoryRelati
         val slide by animateDpAsState(if (ignored) 44.dp else 0.dp, tween(340, easing = ease))
         val shape = RoundedCornerShape(11.dp)
         val shadow = Shadow(radius = 20.dp, offset = DpOffset(0.dp, 8.dp), color = accent.copy(alpha = .14f))
+        val cardA11y = stringResource(R.string.memory_proposal_card_a11y)
         AnimatedVisibility(!gone, exit = shrinkVertically(tween(340, easing = ease)) + fadeOut(tween(300))) {
             Column(
-                Modifier.fillMaxWidth().testTag("memory_proposal_card").semantics { contentDescription = "AI 关系建议" }
+                Modifier.fillMaxWidth().testTag("memory_proposal_card").semantics { contentDescription = cardA11y }
                     .offset(x = slide).alpha(fade).dropShadow(shape, shadow)
                     .background(lerp(colors.surface, accent, if (accepted) .08f else .05f), shape)
                     .border(1.dp, accent.copy(alpha = if (accepted) .42f else .3f), shape)
@@ -94,9 +104,15 @@ internal fun RelationProposalReview(review: ProposalReview, access: MemoryRelati
                             }, accent, style = Stroke(2.4f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
                         } else Icon(Lucide.Sparkles, null, Modifier.size(11.dp), tint = accent)
                     }
-                    if (accepted) Text("已采纳，关系已建立。", color = accent)
-                    else Text(if (quotes) "原文：「${suggestion.fromQuote}」和「${suggestion.toQuote}」"
-                        else "模型建议：${suggestion.reason}", Modifier.alpha(textAlpha.value))
+                    if (accepted) Text(stringResource(R.string.memory_proposal_accepted), color = accent)
+                    else Text(
+                        if (quotes) {
+                            stringResource(R.string.memory_proposal_quotes, suggestion.fromQuote, suggestion.toQuote)
+                        } else {
+                            stringResource(R.string.memory_proposal_reason, suggestion.reason)
+                        },
+                        Modifier.alpha(textAlpha.value),
+                    )
                 }
                 if (!accepted) {
                     error?.let { Text(it, color = colors.error) }
@@ -108,24 +124,33 @@ internal fun RelationProposalReview(review: ProposalReview, access: MemoryRelati
                                     scope.launch {
                                         try {
                                             accepted = access.accept(review, suggestion)
-                                            if (!accepted) error = "建议已过期、条目变化或关系已存在。请重新生成。"
+                                            if (!accepted) error = context.getString(R.string.memory_proposal_accept_stale)
                                         } catch (e: CancellationException) {
                                             throw e
                                         } catch (_: Exception) {
-                                            error = "无法保存，请检查当前记忆库。"
+                                            error = context.getString(R.string.memory_proposal_accept_failed)
                                         } finally { saving = false }
                                     }
                                 }
-                            }) { Text("采纳") }
+                            }) { Text(stringResource(R.string.memory_proposal_accept)) }
                         AppTextButton(enabled = !saving && !ignored, onClick = { ignored = true },
-                            modifier = Modifier.testTag("memory_proposal_ignore")) { Text("忽略") }
+                            modifier = Modifier.testTag("memory_proposal_ignore")) {
+                            Text(stringResource(R.string.memory_proposal_ignore))
+                        }
                         AppTextButton(enabled = !saving && !ignored, onClick = {
                             scope.launch {
                                 textAlpha.animateTo(0f, tween(160))
                                 quotes = !quotes
                                 textAlpha.animateTo(1f, tween(160))
                             }
-                        }) { Text(if (quotes) "看理由" else "看依据") }
+                        }) {
+                            Text(
+                                stringResource(
+                                    if (quotes) R.string.memory_proposal_show_reason
+                                    else R.string.memory_proposal_show_evidence,
+                                )
+                            )
+                        }
                     }
                 }
             }

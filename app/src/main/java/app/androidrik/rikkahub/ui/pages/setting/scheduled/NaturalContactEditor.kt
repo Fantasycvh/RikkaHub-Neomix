@@ -8,10 +8,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.Conversation
@@ -32,6 +35,7 @@ import org.koin.compose.koinInject
 internal fun NaturalContactEditor(
     request: NaturalEditorRequest, entries: List<FollowUpTaskEntry>, onDismiss: () -> Unit, onSaved: () -> Unit,
 ) {
+    val context = LocalContext.current
     val scheduler = koinInject<NaturalContactScheduler>()
     val settings = LocalSettings.current
     val owners = settings.assistants.filter { it.canReceiveNaturalContact() }
@@ -47,21 +51,39 @@ internal fun NaturalContactEditor(
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (original == null) "授权自然消息" else "调整自然消息",
-                        style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Text(
+                        stringResource(
+                            if (original == null) R.string.natural_contact_title_new
+                            else R.string.natural_contact_title_edit,
+                        ),
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f),
+                    )
                     AppTextButton(onClick = onDismiss, enabled = !saving,
                         modifier = Modifier.testTag("natural_close")) {
-                        Text("取消")
+                        Text(stringResource(R.string.cancel))
                     }
                 }
                 HorizontalDivider()
                 when {
-                    settings.pureRequestEnabled -> Unavailable("纯请求模式下无法授权自然消息。")
-                    owners.isEmpty() -> Unavailable("请启用一位使用个人条目记忆、非纯请求模式的助手。")
-                    owner == null && original != null -> Unavailable("原助手或个人记忆库已不可用，请检查设置。")
+                    settings.pureRequestEnabled -> Unavailable(
+                        stringResource(R.string.natural_contact_unavailable_pure_request)
+                    )
+                    owners.isEmpty() -> Unavailable(
+                        stringResource(R.string.natural_contact_unavailable_no_owners)
+                    )
+                    owner == null && original != null -> Unavailable(
+                        stringResource(R.string.natural_contact_unavailable_owner_gone)
+                    )
                     owner == null -> key("assistants") {
-                        ContactSelection(owners, "选择助手", "仅显示已启用个人条目记忆的助手。群聊、全局或共享记忆不能授权。",
-                            "natural_owner", { it.id }, { it.centerLabel() }) { ownerId = it.id }
+                        ContactSelection(
+                            owners,
+                            stringResource(R.string.natural_contact_select_assistant_title),
+                            stringResource(R.string.natural_contact_select_assistant_note),
+                            "natural_owner",
+                            { it.id },
+                            { it.centerLabel(context) },
+                        ) { ownerId = it.id }
                     }
                     else -> key(owner.id) {
                         ChooseChat(owner, original, entries, scheduler, saving, onSaving = { saving = it },
@@ -91,9 +113,13 @@ private fun <T> ContactSelection(
         Text(title, style = MaterialTheme.typography.titleMedium)
         Text(note, style = MaterialTheme.typography.bodySmall)
         if (rows.size > 6 || query.isNotEmpty()) {
-            OutlinedTextField(state = search, modifier = Modifier.fillMaxWidth(), label = { Text("搜索名称或 ID") })
+            OutlinedTextField(
+                state = search,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.natural_contact_search_label)) },
+            )
         }
-        if (matching.isEmpty()) Text("没有符合条件的选项")
+        if (matching.isEmpty()) Text(stringResource(R.string.natural_contact_no_options))
         matching.take(count).forEach { row ->
             OutlinedCard(onClick = { select(row) },
                 modifier = Modifier.fillMaxWidth().testTag("${tag}_${id(row)}")) {
@@ -103,7 +129,9 @@ private fun <T> ContactSelection(
                 }
             }
         }
-        if (matching.size > count) AppTextButton(onClick = { count += 20 }) { Text("显示更多") }
+        if (matching.size > count) AppTextButton(onClick = { count += 20 }) {
+            Text(stringResource(R.string.natural_contact_show_more))
+        }
     }
 }
 
@@ -124,24 +152,33 @@ private fun ChooseChat(
         catch (_: Exception) { failed = true }
     }
     if (original == null) {
-        AppTextButton(onClick = onReset, enabled = !saving) { Text("更换助手或私聊") }
+        AppTextButton(onClick = onReset, enabled = !saving) {
+            Text(stringResource(R.string.natural_contact_change_target))
+        }
     }
     val options = chats
     val recipient = options?.firstOrNull { it.id == selected }
+    val untitledChat = stringResource(R.string.natural_contact_untitled_chat)
     when {
-        failed -> Unavailable("无法读取私聊，请稍后重试。")
+        failed -> Unavailable(stringResource(R.string.natural_contact_load_chats_failed))
         options == null -> CircularProgressIndicator(Modifier.padding(20.dp))
-        options.isEmpty() -> Unavailable("${owner.centerLabel()} 没有可用私聊。请先创建私聊并允许使用记忆。")
-        selected == null && original == null -> ContactSelection(options, "选择 ${owner.centerLabel()} 的私聊",
-            "每个私聊只保留一份授权；如已有安排，将先展示原授权。", "natural_chat", { it.id },
-            { it.title.ifBlank { "未命名私聊" } }) { chat ->
+        options.isEmpty() -> Unavailable(stringResource(R.string.natural_contact_no_chats, owner.centerLabel()))
+        selected == null && original == null -> ContactSelection(
+            options,
+            stringResource(R.string.natural_contact_select_chat_title, owner.centerLabel()),
+            stringResource(R.string.natural_contact_select_chat_note),
+            "natural_chat",
+            { it.id },
+            { it.title.ifBlank { untitledChat } },
+        ) { chat ->
             expected = entries.existingContact(owner.id, chat.id)
             selected = chat.id
         }
-        recipient == null -> Unavailable("授权的私聊已失效，请检查会话权限。")
+        recipient == null -> Unavailable(stringResource(R.string.natural_contact_chat_invalid))
         !saving && expected != entries.existingContact(owner.id, recipient.id) ->
-            Unavailable("原授权已变化，请关闭后重新查看。")
-        expected?.let { followUpStatus(it) } == FollowUpStatus.RUNNING -> Unavailable("请等待本轮发送结束后再调整。")
+            Unavailable(stringResource(R.string.natural_contact_grant_changed))
+        expected?.let { followUpStatus(it) } == FollowUpStatus.RUNNING ->
+            Unavailable(stringResource(R.string.natural_contact_running))
         else -> ContactForm(owner, recipient, expected, scheduler, saving, onSaving, onSaved)
     }
 }
@@ -151,6 +188,7 @@ private fun ContactForm(
     owner: Assistant, recipient: Conversation, expected: ScheduledTaskEntity?,
     scheduler: NaturalContactScheduler, saving: Boolean, onSaving: (Boolean) -> Unit, onSaved: () -> Unit,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
     val binding = remember(expected) { expected?.memoryFollowUp() }
@@ -169,43 +207,70 @@ private fun ContactForm(
     key(review != null) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(if (review == null) "设置自然消息" else "确认授权内容", style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(
+                    if (review == null) R.string.natural_contact_form_title
+                    else R.string.natural_contact_review_title,
+                ),
+                style = MaterialTheme.typography.titleMedium,
+            )
             Text("${owner.centerLabel()} · ${owner.id.toString().take(8)}")
-            Text("私聊：${recipient.title.ifBlank { "未命名私聊" }} · ${recipient.id.toString().take(8)}")
+            Text(
+                stringResource(
+                    R.string.natural_contact_chat_line,
+                    recipient.title.ifBlank { stringResource(R.string.natural_contact_untitled_chat) },
+                    recipient.id.toString().take(8),
+                )
+            )
             if (previous != null) {
-                Text("原授权：${previous.style.label()} · ${previous.topic}。确认替换后原授权失效，新授权立即启用，次数重新计算。",
-                    color = MaterialTheme.colorScheme.error)
+                Text(
+                    stringResource(
+                        R.string.natural_contact_previous_grant_warning,
+                        previous.style.label(),
+                        previous.topic,
+                    ),
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
-            Text("发送时，已配置的聊天模型将处理这段私聊的上下文和授权主题。主题不是指令，不额外加载记忆、不调用工具，也不创建记忆待办。",
-                style = MaterialTheme.typography.bodyMedium)
+            Text(
+                stringResource(R.string.natural_contact_privacy_note),
+                style = MaterialTheme.typography.bodyMedium,
+            )
             if (review == null) {
-                OutlinedTextField(state = topic, modifier = Modifier.fillMaxWidth().testTag("natural_topic"),
-                    label = { Text("聊什么（1 至 200 字）") },
-                    placeholder = { Text("例如：周末的散步计划") })
+                OutlinedTextField(
+                    state = topic,
+                    modifier = Modifier.fillMaxWidth().testTag("natural_topic"),
+                    label = { Text(stringResource(R.string.natural_contact_topic_label)) },
+                    placeholder = { Text(stringResource(R.string.natural_contact_topic_placeholder)) },
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NaturalStyle.entries.forEach { option ->
                         FilterChip(style == option, { style = option }, label = { Text(option.label()) },
                             modifier = Modifier.testTag("natural_style_${option.name}"))
                     }
                 }
-                Text("首次发送时间（未来 90 天内）")
+                Text(stringResource(R.string.natural_contact_first_time_label))
                 FollowUpTimeControls(at, !saving, { at = it }, start, end) { a, b -> start = a; end = b }
                 FollowUpPolicyFields(editor, at, !saving)
             } else {
                 ContactSummary(review)
             }
-            Text("仅在允许时段内尝试，避开私聊最近 30 分钟的活跃期。还受全局暂停、冷却和每日额度限制，不保证准时或一定发送。",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                stringResource(R.string.natural_contact_delivery_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (review == null) {
                 Button(modifier = Modifier.testTag("natural_review"), onClick = {
                     val plan = editor.plan(at)
                     val value = topic.text.toString().trim()
                     error = contactError(value, at, start, end, plan, System.currentTimeMillis())
+                        ?.let { context.getString(it) }
                     if (error == null) {
                         preview = ContactPreview(NaturalContact(value, style), at, start, end, requireNotNull(plan))
                     }
-                }) { Text("核对授权") }
+                }) { Text(stringResource(R.string.natural_contact_review_btn)) }
             } else {
                 val replace = expected != null
                 Button(enabled = !saving,
@@ -218,15 +283,25 @@ private fun ContactForm(
                                 scheduler.schedule(owner.id, recipient.id, review.contact, review.at,
                                     review.startHour, review.endHour, review.plan.policy,
                                     review.plan.expiresAt, expected)
-                                toaster.show("已授权自然消息")
+                                toaster.show(context.getString(R.string.natural_contact_saved_toast))
                                 onSaved()
                             } catch (e: CancellationException) { throw e }
-                            catch (e: Exception) { error = e.message ?: "无法保存，请检查私聊与授权设置。" }
-                            finally { onSaving(false) }
+                            catch (e: Exception) {
+                                error = e.message ?: context.getString(R.string.natural_contact_save_failed)
+                            } finally { onSaving(false) }
                         }
                     },
-                ) { Text(if (replace) "确认替换并重新授权" else "确认授权发送") }
-                AppTextButton(enabled = !saving, onClick = { preview = null; error = null }) { Text("返回修改") }
+                ) {
+                    Text(
+                        stringResource(
+                            if (replace) R.string.natural_contact_confirm_replace
+                            else R.string.natural_contact_confirm_send,
+                        )
+                    )
+                }
+                AppTextButton(enabled = !saving, onClick = { preview = null; error = null }) {
+                    Text(stringResource(R.string.follow_up_policy_back_to_edit))
+                }
             }
         }
     }
@@ -235,11 +310,22 @@ private fun ContactForm(
 @Composable
 private fun ContactSummary(review: ContactPreview) {
     val policy = review.plan.policy
-    val next = if (review.startHour > review.endHour) "次日" else ""
     Text("${review.contact.style.label()} · ${review.contact.topic}")
-    Text("首次：${formatDateTime(review.at)} · 本地时间")
-    Text("允许时段：${review.startHour}:00 至 $next${review.endHour}:00")
-    Text(if (policy == null) "仅发送一次，首次计划时间后 48 小时到期。"
-        else "含首次最多 ${policy.maxAttempts} 次，基础间隔 ${policy.intervalHours} 小时。未回复会降频，最长为基础间隔的 4 倍。")
-    Text("到期时间：${formatDateTime(review.expiresAt)}。可在主动消息中心暂停或终止。")
+    Text(stringResource(R.string.natural_contact_summary_first, formatDateTime(review.at)))
+    Text(
+        stringResource(
+            if (review.startHour > review.endHour) R.string.natural_contact_summary_window_next_day
+            else R.string.natural_contact_summary_window_same_day,
+            review.startHour,
+            review.endHour,
+        )
+    )
+    Text(
+        if (policy == null) {
+            stringResource(R.string.natural_contact_summary_once)
+        } else {
+            stringResource(R.string.natural_contact_summary_recurring, policy.maxAttempts, policy.intervalHours)
+        }
+    )
+    Text(stringResource(R.string.natural_contact_summary_expires, formatDateTime(review.expiresAt)))
 }

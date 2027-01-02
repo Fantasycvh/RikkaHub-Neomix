@@ -4,8 +4,9 @@
   "warnThresholdInsns": 7000,
   "debt_over_ceiling": {},
   "tracked_warn": {
-    "rikkahub.data.db.AppDatabase_Impl$createOpenDelegate$_openDelegate$1.onValidateSchema": 8707,
-    "rikkahub.ui.pages.setting.ComposableSingletons$SettingMcpPageKt.<clinit>": 7903,
-    "rikkahub.data.sync.lan.LanFamilyStore.apply": 7408
+    "rikkahub.data.db.AppDatabase_Impl$createOpenDelegate$_openDelegate$1.onValidateSchema": 8981,
+    "rikkahub.ui.pages.extensions.workspace.ComposableSingletons$WorkspaceBasicTabKt.<clinit>": 8598,
+    "rikkahub.data.sync.lan.LanFamilyStore.apply": 7336,
+    "rikkahub.ui.pages.chat.ChatPageKt.ChatPageContent": 7217
   }
 }

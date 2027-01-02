@@ -18,11 +18,13 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.Navigator
@@ -36,12 +38,17 @@ internal fun ProactiveCenterBell(
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(9.dp)
+    val bellA11y = if (count > 0) {
+        stringResource(R.string.proactive_center_bell_unread_a11y, count)
+    } else {
+        stringResource(R.string.proactive_center_title)
+    }
     // Keep the counter outside the circular clip of Material IconButton.
     Box(
         modifier = Modifier.size(48.dp).testTag("proactive_bell")
             .clickable(role = Role.Button) { nav.navigate(Screen.ProactiveCenter) }
             .semantics {
-                contentDescription = if (count > 0) "主动消息中心，$count 条未读记录" else "主动消息中心"
+                contentDescription = bellA11y
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -116,13 +123,25 @@ internal fun CenterEmpty(filter: String?, onAction: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(13.dp))
-            Text(if (label == null) "还没有跟进记录" else "没有符合条件的记录", fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold, lineHeight = 19.sp)
+            Text(
+                stringResource(
+                    if (label == null) R.string.proactive_center_empty_title
+                    else R.string.proactive_center_empty_filtered_title,
+                ),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 19.sp,
+            )
             Spacer(Modifier.height(5.dp))
-            Text(if (label == null) "长按私聊消息生成跟进草稿，确认后就能在这里查看安排。"
-                else "「$label」暂时没有内容，可以查看全部跟进。",
+            Text(
+                if (label == null) {
+                    stringResource(R.string.proactive_center_empty_desc)
+                } else {
+                    stringResource(R.string.proactive_center_empty_filtered_desc, label)
+                },
                 Modifier.widthIn(max = 270.dp), color = colors.onSurfaceVariant,
-                textAlign = TextAlign.Center, fontSize = 11.5.sp, lineHeight = 19.sp)
+                textAlign = TextAlign.Center, fontSize = 11.5.sp, lineHeight = 19.sp,
+            )
             Spacer(Modifier.height(15.dp))
             val interaction = remember { MutableInteractionSource() }
             val pressed by interaction.collectIsPressedAsState()
@@ -135,9 +154,14 @@ internal fun CenterEmpty(filter: String?, onAction: () -> Unit) {
                     containerColor = Color.Transparent, contentColor = colors.onPrimary,
                 ),
             ) {
-                Text(if (label == null) "返回聊天" else "清空筛选",
+                Text(
+                    stringResource(
+                        if (label == null) R.string.proactive_center_back_to_chat
+                        else R.string.proactive_center_clear_filter,
+                    ),
                     Modifier.background(brush).padding(horizontal = 18.dp, vertical = 8.dp),
-                    fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
+                )
             }
         }
     }

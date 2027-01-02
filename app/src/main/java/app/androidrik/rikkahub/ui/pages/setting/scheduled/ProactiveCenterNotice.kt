@@ -12,13 +12,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.scheduled.ScheduledTaskRepository
@@ -41,6 +44,7 @@ private suspend fun ConversationRepository.loadReply(notice: CenterNotice): Cent
 /** Read bodies only for visible rows. Navigation always rechecks the current grant, owner and active branch. */
 @Composable
 internal fun CenterNoticeRow(notice: CenterNotice, unread: Boolean, onRead: () -> Unit) {
+    val context = LocalContext.current
     val settings = koinInject<SettingsStore>()
     val chats = koinInject<ConversationRepository>()
     val tasks = koinInject<ScheduledTaskRepository>()
@@ -48,14 +52,17 @@ internal fun CenterNoticeRow(notice: CenterNotice, unread: Boolean, onRead: () -
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
     var opening by remember(notice) { mutableStateOf(false) }
-    val previewFlow = remember(chats, notice) {
+    val unavailableText = stringResource(R.string.proactive_notice_unavailable)
+    val loadFailedText = stringResource(R.string.proactive_notice_load_failed)
+    val loadingText = stringResource(R.string.proactive_notice_loading)
+    val previewFlow = remember(chats, notice, unavailableText, loadFailedText) {
         chats.observeConversationSummary(notice.chatId).mapLatest { summary ->
             val reply = if (summary != null && !summary.hidden && !summary.memoryDisabled &&
                 summary.assistantId == notice.owner.id) chats.loadReply(notice) else null
-            reply?.text ?: "原消息不可用或不在当前分支"
-        }.flowOn(Dispatchers.IO).catch { emit("无法读取原消息") }
+            reply?.text ?: unavailableText
+        }.flowOn(Dispatchers.IO).catch { emit(loadFailedText) }
     }
-    val preview by previewFlow.collectAsStateWithLifecycle(initialValue = "正在核对原消息…")
+    val preview by previewFlow.collectAsStateWithLifecycle(initialValue = loadingText)
     fun open() {
         if (opening) return
         opening = true
@@ -68,7 +75,7 @@ internal fun CenterNoticeRow(notice: CenterNotice, unread: Boolean, onRead: () -
                     chats.loadReply(current)
                 }
                 if (reply == null) {
-                    toaster.show("无法定位：请检查私聊权限和当前消息分支")
+                    toaster.show(context.getString(R.string.proactive_notice_locate_failed))
                 } else {
                     onRead()
                     navigateToChatPage(nav, chatId = notice.chatId, nodeId = reply.nodeId)
@@ -76,7 +83,7 @@ internal fun CenterNoticeRow(notice: CenterNotice, unread: Boolean, onRead: () -
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                toaster.show("无法打开原消息，请稍后再试")
+                toaster.show(context.getString(R.string.proactive_notice_open_failed))
             } finally {
                 opening = false
             }
@@ -84,16 +91,19 @@ internal fun CenterNoticeRow(notice: CenterNotice, unread: Boolean, onRead: () -
     }
     val colors = MaterialTheme.colorScheme
     val dot by animateFloatAsState(if (unread) 1f else 0f, tween(220, easing = FastOutLinearInEasing))
+    val readStateDesc = stringResource(if (unread) R.string.proactive_notice_unread else R.string.proactive_notice_read)
+    val markReadLabel = stringResource(R.string.proactive_notice_mark_read)
     val modifier = Modifier.fillMaxWidth().testTag("proactive_run_${notice.run.id}")
-        .semantics { stateDescription = if (unread) "未读" else "已读" }
+        .semantics { stateDescription = readStateDesc }
     Column {
         Row(
-            modifier.then(if (unread) Modifier.clickable(onClickLabel = "标为已读", onClick = onRead) else Modifier)
+            modifier.then(if (unread) Modifier.clickable(onClickLabel = markReadLabel, onClick = onRead) else Modifier)
                 .padding(horizontal = 13.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                val label = notice.owner.centerLabel() + if (notice.natural) " · 自然消息" else ""
+                val label = notice.owner.centerLabel() +
+                    if (notice.natural) " · " + stringResource(R.string.proactive_center_filter_natural) else ""
                 Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelMedium, color = colors.primary)
                 Text(preview, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -104,7 +114,7 @@ internal fun CenterNoticeRow(notice: CenterNotice, unread: Boolean, onRead: () -
                     color = colors.onSurfaceVariant)
             }
             AppTextButton(enabled = !opening, modifier = Modifier.testTag("proactive_open_${notice.run.id}"),
-                onClick = ::open) { Text("打开私聊") }
+                onClick = ::open) { Text(stringResource(R.string.proactive_notice_open_chat)) }
             Spacer(Modifier.size(6.dp).graphicsLayer {
                 alpha = dot
                 scaleX = dot

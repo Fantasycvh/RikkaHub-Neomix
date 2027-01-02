@@ -63,6 +63,7 @@ import app.androidrik.rikkahub.data.model.MemoryTaskStatus
 import app.androidrik.rikkahub.data.repository.MemoryHistoryRecord
 import app.androidrik.rikkahub.data.scheduled.memoryFollowUp
 import app.androidrik.rikkahub.ui.pages.setting.scheduled.FollowUpAction
+import app.androidrik.rikkahub.ui.pages.setting.scheduled.FollowUpOperationException
 import app.androidrik.rikkahub.ui.pages.setting.scheduled.FollowUpPolicyPlan
 import app.androidrik.rikkahub.ui.pages.setting.scheduled.FollowUpPolicyControls
 import app.androidrik.rikkahub.ui.components.ui.AppButton
@@ -90,8 +91,9 @@ internal fun followUpLabel(task: ScheduledTaskEntity?): String? = task?.let {
     when (app.androidrik.rikkahub.data.scheduled.followUpStatus(it)) {
         app.androidrik.rikkahub.data.scheduled.FollowUpStatus.PENDING -> stringResource(R.string.memory_followup_pending, memoryDate(it.nextRunAt))
         app.androidrik.rikkahub.data.scheduled.FollowUpStatus.PAUSED ->
-            if (it.memoryFollowUp()?.policy != null) "已暂停" else stringResource(R.string.memory_followup_cancelled)
-        app.androidrik.rikkahub.data.scheduled.FollowUpStatus.STOPPED -> "已终止"
+            if (it.memoryFollowUp()?.policy != null) stringResource(R.string.memory_followup_paused)
+            else stringResource(R.string.memory_followup_cancelled)
+        app.androidrik.rikkahub.data.scheduled.FollowUpStatus.STOPPED -> stringResource(R.string.follow_up_status_stopped)
         app.androidrik.rikkahub.data.scheduled.FollowUpStatus.ASKED -> stringResource(R.string.memory_followup_asked)
         app.androidrik.rikkahub.data.scheduled.FollowUpStatus.SKIPPED -> stringResource(R.string.memory_followup_skipped)
         app.androidrik.rikkahub.data.scheduled.FollowUpStatus.DEFERRED -> stringResource(R.string.memory_followup_deferred)
@@ -145,10 +147,10 @@ internal fun MemoryGarden(assistant: Assistant, memories: List<AssistantMemory>,
             FilterChip(view == "cards", { view = "cards" }, label = { Text(stringResource(R.string.memory_garden_view_cards)) })
             FilterChip(view == "timeline", { view = "timeline" }, label = { Text(stringResource(R.string.memory_garden_view_timeline)) })
             FilterChip(view == "stars", { view = "stars" }, label = { Text(stringResource(R.string.memory_garden_view_stars)) })
-            FilterChip(view == "relations", { view = "relations" }, label = { Text("关系网") })
-            FilterChip(view == "trail", { view = "trail" }, label = { Text("时间轨迹") },
+            FilterChip(view == "relations", { view = "relations" }, label = { Text(stringResource(R.string.memory_garden_view_relations)) })
+            FilterChip(view == "trail", { view = "trail" }, label = { Text(stringResource(R.string.memory_garden_view_trail)) },
                 modifier = Modifier.testTag("garden_trail"))
-            FilterChip(view == "board", { view = "board"; filter = "all" }, label = { Text("事务看板") },
+            FilterChip(view == "board", { view = "board"; filter = "all" }, label = { Text(stringResource(R.string.memory_garden_view_board)) },
                 modifier = Modifier.testTag("garden_board"))
             AppTextButton(onClick = { navController.navigate(Screen.SettingScheduledTasks) }) { Text(stringResource(R.string.memory_garden_manage_followups)) }
         }
@@ -457,7 +459,10 @@ private fun MemoryFollowUpSheet(memory: AssistantMemory, task: ScheduledTaskEnti
             try { block() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
-                toaster.show(failure.message ?: context.getString(R.string.follow_up_action_failed))
+                val message = (failure as? FollowUpOperationException)?.let { context.getString(it.messageRes) }
+                    ?: failure.message
+                    ?: context.getString(R.string.follow_up_action_failed)
+                toaster.show(message)
             } finally { saving = false }
         }
     }
@@ -473,13 +478,13 @@ private fun MemoryFollowUpSheet(memory: AssistantMemory, task: ScheduledTaskEnti
                 }
                 FollowUpPolicyControls(task, binding, saving) { action -> submit { onAction(task, action) } }
                 AppTextButton(enabled = !saving, modifier = Modifier.testTag("follow_up_reauthorize"),
-                    onClick = { editing = true }) { Text("调整并重新授权") }
+                    onClick = { editing = true }) { Text(stringResource(R.string.follow_up_adjust_reauthorize)) }
                 return@Column
             }
             if (prior != null) {
-                Text("保存将替换原授权，重新计算次数和有效期。若只需暂停或恢复，请返回原安排。",
+                Text(stringResource(R.string.memory_followup_replace_warning),
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                AppTextButton(enabled = !saving, onClick = { editing = false }) { Text("返回原安排") }
+                AppTextButton(enabled = !saving, onClick = { editing = false }) { Text(stringResource(R.string.memory_followup_back_to_current)) }
             }
             FollowUpPolicyFields(editor, at, !saving)
             Text(stringResource(R.string.memory_followup_when), style = MaterialTheme.typography.titleSmall)
@@ -526,8 +531,8 @@ private fun MemoryFollowUpSheet(memory: AssistantMemory, task: ScheduledTaskEnti
                 }) {
                     Text(when {
                         saving -> stringResource(R.string.memory_garden_saving)
-                        prior != null -> "重新授权"
-                        editor.recurring -> "授权持续跟进"
+                        prior != null -> stringResource(R.string.memory_followup_reauthorize)
+                        editor.recurring -> stringResource(R.string.memory_followup_authorize_recurring)
                         else -> stringResource(R.string.memory_garden_schedule_followup)
                     })
                 }

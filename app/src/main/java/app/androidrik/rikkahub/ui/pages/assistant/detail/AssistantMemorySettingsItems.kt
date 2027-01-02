@@ -190,8 +190,8 @@ internal fun LazyListScope.memorySettingsItem(
                     },
                 )
                 item(
-                    headlineContent = { Text("建议跟进") },
-                    supportingContent = { Text("在私聊回复后，本地识别有日期的计划。只有你确认后才保存待办并安排一次跟进。") },
+                    headlineContent = { Text(stringResource(R.string.assistant_memory_suggest_followups_title)) },
+                    supportingContent = { Text(stringResource(R.string.assistant_memory_suggest_followups_desc)) },
                     trailingContent = {
                         Switch(
                             checked = assistant.suggestFollowUps,

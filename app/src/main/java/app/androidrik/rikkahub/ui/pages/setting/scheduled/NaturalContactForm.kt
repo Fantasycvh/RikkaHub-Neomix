@@ -1,5 +1,9 @@
 package app.androidrik.rikkahub.ui.pages.setting.scheduled
 
+import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.scheduled.FollowUpTaskEntry
 import app.androidrik.rikkahub.data.scheduled.NaturalContact
@@ -9,11 +13,14 @@ import kotlin.uuid.Uuid
 
 internal data class NaturalEditorRequest(val original: ScheduledTaskEntity? = null)
 
-internal fun NaturalStyle.label(): String = when (this) {
-    NaturalStyle.GREETING -> "问候"
-    NaturalStyle.ENCOURAGEMENT -> "鼓励"
-    NaturalStyle.CONVERSATION -> "闲聊"
-}
+@Composable
+internal fun NaturalStyle.label(): String = stringResource(
+    when (this) {
+        NaturalStyle.GREETING -> R.string.natural_style_greeting
+        NaturalStyle.ENCOURAGEMENT -> R.string.natural_style_encouragement
+        NaturalStyle.CONVERSATION -> R.string.natural_style_conversation
+    }
+)
 
 internal fun List<FollowUpTaskEntry>.existingContact(assistantId: Uuid, chatId: Uuid): ScheduledTaskEntity? =
     firstOrNull { entry ->
@@ -35,12 +42,13 @@ internal data class ContactPreview(
     val expiresAt: Long get() = plan.expiresAt ?: (at + 48 * 3_600_000L)
 }
 
+@StringRes
 internal fun contactError(
     topic: String, at: Long, start: Int, end: Int, plan: FollowUpPolicyPlan?, now: Long,
-): String? = when {
-    topic.trim().length !in 1..200 -> "请填写 1 至 200 字的主题"
-    at <= now || at > now + 90 * 86_400_000L -> "首次发送须在未来 90 天内"
-    start !in 0..23 || end !in 0..24 || start == end -> "请检查允许时段"
-    plan == null -> "请检查次数、间隔和有效期"
+): Int? = when {
+    topic.trim().length !in 1..200 -> R.string.natural_contact_error_topic
+    at <= now || at > now + 90 * 86_400_000L -> R.string.natural_contact_error_time
+    start !in 0..23 || end !in 0..24 || start == end -> R.string.natural_contact_error_window
+    plan == null -> R.string.natural_contact_error_policy
     else -> null
 }

@@ -37,6 +37,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.androidrik.rikkahub.R
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -184,11 +186,13 @@ internal fun PolicyNumberField(
             }
         }
         val fontSize = if (compact) 9.5.sp else 10.5.sp
-        Text(if (bad) "只能填 $limits 的整数" else hint,
+        Text(
+            if (bad) stringResource(R.string.follow_up_policy_number_invalid, limits) else hint,
             modifier = Modifier.heightIn(min = if (compact) 13.dp else 15.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
             fontSize = fontSize, lineHeight = fontSize * 1.4f,
-            color = if (bad) colors.error else colors.onSurfaceVariant)
+            color = if (bad) colors.error else colors.onSurfaceVariant,
+        )
     }
 }
 
@@ -202,7 +206,10 @@ private fun Adjust(number: PolicyNumber, delta: Int, title: String, tag: String,
     val ink = MaterialTheme.colorScheme.onSurface
     val bg by animateColorAsState(if (active && (hovered || pressed)) ink.copy(alpha = .06f) else Color.Transparent,
         tween(120))
-    val label = if (delta < 0) "减少$title" else "增加$title"
+    val label = stringResource(
+        if (delta < 0) R.string.follow_up_policy_decrease_label else R.string.follow_up_policy_increase_label,
+        title,
+    )
     val suffix = if (delta < 0) "minus" else "plus"
     Box(Modifier.size(if (compact) 32.dp else 38.dp).scale(scale).background(bg)
         .testTag("${tag}_$suffix").semantics { contentDescription = label }

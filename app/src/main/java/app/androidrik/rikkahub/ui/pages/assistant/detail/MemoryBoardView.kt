@@ -11,9 +11,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.model.AssistantMemory
@@ -84,17 +86,28 @@ private fun TaskBoard(
     Column(modifier) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(lane == null, { lane = null }, { Text("全部待办 ${tasks.values.sumOf { it.size }}") })
+            FilterChip(
+                lane == null,
+                { lane = null },
+                { Text(stringResource(R.string.memory_board_all_tasks, tasks.values.sumOf { it.size })) },
+            )
             BoardLane.entries.forEach { column ->
-                FilterChip(lane == column, { lane = column },
-                    { Text("${column.label} ${tasks[column].orEmpty().size}") },
-                    modifier = Modifier.testTag("board_lane_${column.name}"))
+                FilterChip(
+                    lane == column,
+                    { lane = column },
+                    { Text("${stringResource(column.labelRes)} ${tasks[column].orEmpty().size}") },
+                    modifier = Modifier.testTag("board_lane_${column.name}"),
+                )
             }
         }
         if (tasks.none { lane == null || it.key == lane }) {
             val filtered = hasFilter || lane != null
-            BoardEmpty(if (filtered) "没有符合筛选的待办" else "还没有待办，添加后可按期限查看。",
-                filtered, { lane = null; actions.clear() }, actions)
+            BoardEmpty(
+                stringResource(if (filtered) R.string.memory_board_empty_filtered else R.string.memory_board_empty),
+                filtered,
+                { lane = null; actions.clear() },
+                actions,
+            )
             return@Column
         }
         key(lane) {
@@ -102,22 +115,30 @@ private fun TaskBoard(
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item("create") {
                     AppTextButton(onClick = { actions.edit(AssistantMemory(kind = MemoryKind.TASK)) }) {
-                        Text("新建待办")
+                        Text(stringResource(R.string.memory_board_create_task))
                     }
                 }
                 for (column in BoardLane.entries) {
                     if (lane != null && lane != column) continue
                     val group = tasks[column] ?: continue
                     item("heading:${column.name}") {
-                        Text("${column.label} · ${group.size}", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "${stringResource(column.labelRes)} · ${group.size}",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
                     }
                     items(group, key = { "task:${it.memory.id}" }) { item ->
                         val id = item.memory.id
                         Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.fillMaxWidth().testTag("board_item_$id").clickable(
-                                onClickLabel = if (expanded == id) "收起" else "查看待办",
-                            ) { expanded = if (expanded == id) null else id }.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(
+                                Modifier.fillMaxWidth().testTag("board_item_$id").clickable(
+                                    onClickLabel = stringResource(
+                                        if (expanded == id) R.string.memory_board_collapse
+                                        else R.string.memory_board_view_task,
+                                    ),
+                                ) { expanded = if (expanded == id) null else id }.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
                                 Text(item.memory.relationTitle, style = MaterialTheme.typography.titleSmall,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 BoardMetadata(item, zone)
@@ -137,30 +158,44 @@ internal fun BoardEmpty(text: String, filtered: Boolean, clear: () -> Unit, acti
         Text(text, style = MaterialTheme.typography.bodyMedium)
         AppTextButton(onClick = {
             if (filtered) clear() else actions.edit(AssistantMemory(kind = MemoryKind.TASK))
-        }) { Text(if (filtered) "清除筛选" else "添加待办") }
+        }) { Text(stringResource(if (filtered) R.string.memory_board_clear_filter else R.string.memory_board_add_task)) }
     }
 }
 
 @Composable
 internal fun BoardMetadata(item: BoardItem, zone: ZoneId) {
     val format = remember(zone) { DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(zone) }
-    val text = buildList {
-        item.lane?.let { add(it.label) }
-        if (item.memory.kind == MemoryKind.TASK && item.memory.dueAt > 0) {
-            add("截止 ${format.format(Instant.ofEpochMilli(item.memory.dueAt))}")
-        }
-        if (item.related > 0) add("${item.related} 条关系")
-    }
+    val laneLabel = item.lane?.let { stringResource(it.labelRes) }
+    val dueText = if (item.memory.kind == MemoryKind.TASK && item.memory.dueAt > 0) {
+        stringResource(R.string.memory_board_due_label, format.format(Instant.ofEpochMilli(item.memory.dueAt)))
+    } else null
+    val relatedText = if (item.related > 0) {
+        stringResource(R.string.memory_board_related_count, item.related)
+    } else null
+    val text = listOfNotNull(laneLabel, dueText, relatedText)
     val colors = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodySmall
     if (text.isNotEmpty()) Text(text.joinToString(" · "), style = style,
         color = if (item.lane == BoardLane.LATE) colors.error else colors.onSurfaceVariant)
     if (item.open && item.dependencies.isNotEmpty()) {
-        Text("前置未完成 ${item.dependencies.size} 项 · ${item.dependencies.first().relationTitle}",
-            maxLines = 2, overflow = TextOverflow.Ellipsis, style = style, color = colors.tertiary)
+        Text(
+            stringResource(
+                R.string.memory_board_unresolved_deps,
+                item.dependencies.size,
+                item.dependencies.first().relationTitle,
+            ),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            style = style,
+            color = colors.tertiary,
+        )
     }
     if (item.task != null) {
-        val label = if (item.task.enabled && item.scheduledAt == null) "无有效跟进时段" else followUpLabel(item.task)
+        val label = if (item.task.enabled && item.scheduledAt == null) {
+            stringResource(R.string.memory_board_no_valid_followup_window)
+        } else {
+            followUpLabel(item.task)
+        }
         if (label != null) Text(label, style = style, color = colors.primary)
     }
 }
@@ -175,45 +210,69 @@ internal fun BoardDetails(item: BoardItem, actions: BoardActions) {
             Text(memory.content, maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
         if (item.open) item.dependencies.take(3).forEach { dependency ->
+            val state = stringResource(
+                if (dependency.taskStatus == MemoryTaskStatus.DROPPED) R.string.memory_board_lane_dropped
+                else R.string.memory_board_dep_pending,
+            )
             AppTextButton(onClick = { actions.edit(dependency) }) {
-                val state = if (dependency.taskStatus == MemoryTaskStatus.DROPPED) "已取消" else "待完成"
-                Text("前置 · $state · ${dependency.relationTitle}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    stringResource(R.string.memory_board_dep_row, state, dependency.relationTitle),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         val pending = confirm
         if (pending == null) {
             FlowRow {
-                AppTextButton({ actions.edit(memory) }, Modifier.testTag("board_edit_$id")) { Text("编辑") }
-                AppTextButton({ actions.evidence(memory) }, Modifier.testTag("board_evidence_$id")) { Text("证据") }
+                AppTextButton({ actions.edit(memory) }, Modifier.testTag("board_edit_$id")) {
+                    Text(stringResource(R.string.edit))
+                }
+                AppTextButton({ actions.evidence(memory) }, Modifier.testTag("board_evidence_$id")) {
+                    Text(stringResource(R.string.memory_board_action_evidence))
+                }
                 if (item.open) {
-                    AppTextButton({ actions.follow(memory) }, Modifier.testTag("board_follow_$id")) { Text("跟进") }
+                    AppTextButton({ actions.follow(memory) }, Modifier.testTag("board_follow_$id")) {
+                        Text(stringResource(R.string.memory_board_action_follow_up))
+                    }
                     AppTextButton({ confirm = MemoryTaskStatus.DONE }, Modifier.testTag("board_done_$id")) {
-                        Text("完成")
+                        Text(stringResource(R.string.memory_board_action_complete))
                     }
                     AppTextButton({ confirm = MemoryTaskStatus.DROPPED }, Modifier.testTag("board_drop_$id")) {
-                        Text("取消待办")
+                        Text(stringResource(R.string.memory_board_action_drop))
                     }
                 } else if (memory.kind == MemoryKind.TASK) {
                     AppTextButton({ confirm = MemoryTaskStatus.OPEN }, Modifier.testTag("board_reopen_$id")) {
-                        Text("重开")
+                        Text(stringResource(R.string.memory_board_action_reopen))
                     }
                 }
                 item.task?.takeIf { it.lastRunAt != null }?.let { task ->
-                    AppTextButton(onClick = { actions.runs(task.id) }) { Text("执行记录") }
+                    AppTextButton(onClick = { actions.runs(task.id) }) {
+                        Text(stringResource(R.string.memory_board_action_runs))
+                    }
                 }
             }
         } else {
-            val verb = when (pending) {
-                MemoryTaskStatus.DONE -> "完成"
-                MemoryTaskStatus.DROPPED -> "取消待办"
-                MemoryTaskStatus.OPEN -> "重开"
-            }
-            Text(if (pending == MemoryTaskStatus.OPEN) "重开不会恢复旧的持续跟进授权。"
-                else "确认$verb？如有持续跟进，将同时终止。")
+            val verb = stringResource(
+                when (pending) {
+                    MemoryTaskStatus.DONE -> R.string.memory_board_action_complete
+                    MemoryTaskStatus.DROPPED -> R.string.memory_board_action_drop
+                    MemoryTaskStatus.OPEN -> R.string.memory_board_action_reopen
+                }
+            )
+            Text(
+                if (pending == MemoryTaskStatus.OPEN) {
+                    stringResource(R.string.memory_board_confirm_reopen_note)
+                } else {
+                    stringResource(R.string.memory_board_confirm_terminal_note, verb)
+                }
+            )
             Row {
-                AppTextButton(onClick = { confirm = null }) { Text("返回") }
-                AppTextButton({ confirm = null; actions.status(memory, pending) },
-                    Modifier.testTag("board_confirm_$id")) { Text("确认$verb") }
+                AppTextButton(onClick = { confirm = null }) { Text(stringResource(R.string.back)) }
+                AppTextButton(
+                    { confirm = null; actions.status(memory, pending) },
+                    Modifier.testTag("board_confirm_$id"),
+                ) { Text(stringResource(R.string.memory_board_confirm_action, verb)) }
             }
         }
     }

@@ -3,6 +3,7 @@ package app.androidrik.rikkahub.ui.pages.setting.scheduled
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.db.entity.MissPolicy
 import app.androidrik.rikkahub.data.db.entity.ScheduleType
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
@@ -197,7 +198,12 @@ class ScheduledTasksVM(
 
     internal suspend fun postponeFollowUp(task: ScheduledTaskEntity) =
         kotlinx.coroutines.withContext(appScope.coroutineContext) {
-            check(taskRepository.postponeFollowUp(task.id, 60 * 60_000L, task)) { "安排已删除" }
+            if (!taskRepository.postponeFollowUp(task.id, 60 * 60_000L, task)) {
+                throw FollowUpOperationException(
+                    R.string.follow_up_op_deleted,
+                    "Schedule has been deleted",
+                )
+            }
             sweeperKeeper.rearm(taskRepository)
         }
 

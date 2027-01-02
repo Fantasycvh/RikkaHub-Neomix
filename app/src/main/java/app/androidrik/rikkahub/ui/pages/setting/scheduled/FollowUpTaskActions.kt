@@ -47,7 +47,12 @@ internal fun FollowUpTaskActions(
         scope.launch {
             try { action() }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { toaster.show(error.message ?: context.getString(R.string.follow_up_action_failed)) }
+            catch (error: Exception) {
+                val message = (error as? FollowUpOperationException)?.let { context.getString(it.messageRes) }
+                    ?: error.message
+                    ?: context.getString(R.string.follow_up_action_failed)
+                toaster.show(message)
+            }
             finally { busy = false }
         }
     }
@@ -57,12 +62,18 @@ internal fun FollowUpTaskActions(
     val available = contact == null || (assistant?.canReceiveNaturalContact() == true &&
         !settings.pureRequestEnabled && sourceAvailable)
     if (contact != null) {
-        Text("自然消息 · ${contact.style.label()} · 来源：本人授权", style = MaterialTheme.typography.labelMedium)
-        if (!available) Text("助手、记忆库或纯请求设置不允许主动发送。", style = MaterialTheme.typography.bodySmall)
+        Text(
+            stringResource(R.string.follow_up_natural_badge, contact.style.label()),
+            style = MaterialTheme.typography.labelMedium,
+        )
+        if (!available) Text(
+            stringResource(R.string.follow_up_natural_unavailable_hint),
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
     FollowUpPolicyControls(entry.task, binding, busy) { action ->
         if (action == FollowUpAction.RESUME && !available) {
-            toaster.show("当前设置不允许恢复自然消息")
+            toaster.show(context.getString(R.string.follow_up_natural_resume_blocked))
             return@FollowUpPolicyControls
         }
         run { change(entry.task, action) }
@@ -112,7 +123,7 @@ internal fun FollowUpTaskActions(
 internal fun followUpStatusText(status: app.androidrik.rikkahub.data.scheduled.FollowUpStatus): String = when (status) {
     app.androidrik.rikkahub.data.scheduled.FollowUpStatus.PENDING -> stringResource(R.string.follow_up_status_pending)
     app.androidrik.rikkahub.data.scheduled.FollowUpStatus.PAUSED -> stringResource(R.string.follow_up_status_paused)
-    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.STOPPED -> "已终止"
+    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.STOPPED -> stringResource(R.string.follow_up_status_stopped)
     app.androidrik.rikkahub.data.scheduled.FollowUpStatus.ASKED -> stringResource(R.string.follow_up_status_asked)
     app.androidrik.rikkahub.data.scheduled.FollowUpStatus.SKIPPED -> stringResource(R.string.follow_up_status_skipped)
     app.androidrik.rikkahub.data.scheduled.FollowUpStatus.DEFERRED -> stringResource(R.string.follow_up_status_deferred)

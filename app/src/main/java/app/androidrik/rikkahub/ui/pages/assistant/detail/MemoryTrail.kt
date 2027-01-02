@@ -22,10 +22,12 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.repository.MemoryHistoryRecord
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 import app.androidrik.rikkahub.ui.theme.isReduced
@@ -44,20 +46,26 @@ internal fun MemoryTrail(
     }
     Column(modifier.padding(horizontal = 16.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!planned, { planned = false }, { Text("最近记录") },
+            FilterChip(!planned, { planned = false }, { Text(stringResource(R.string.memory_trail_tab_recent)) },
                 modifier = Modifier.testTag("trail_history"))
-            FilterChip(planned, { planned = true }, { Text("到期与跟进") },
+            FilterChip(planned, { planned = true }, { Text(stringResource(R.string.memory_trail_tab_planned)) },
                 modifier = Modifier.testTag("trail_plan"))
         }
-        Text(if (planned) "按时间排列未完成事项，跟进以实际执行为准。"
-            else "当前记忆的近期变更与最近跟进认领，标题为现值。",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            stringResource(if (planned) R.string.memory_trail_planned_desc else R.string.memory_trail_history_desc),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         if (groups.isEmpty()) {
-            BoardEmpty(when {
-                hasFilter -> "没有符合筛选的轨迹"
-                planned -> "给待办设定期限或跟进时间后，会显示在这里。"
-                else -> "暂无带时间的记录。"
-            }, hasFilter, actions.clear, actions)
+            BoardEmpty(
+                stringResource(
+                    when {
+                        hasFilter -> R.string.memory_trail_empty_filtered
+                        planned -> R.string.memory_trail_empty_planned
+                        else -> R.string.memory_trail_empty_history
+                    }
+                ),
+                hasFilter, actions.clear, actions,
+            )
             return@Column
         }
         key(planned) {
@@ -116,21 +124,25 @@ private fun TrailRow(
     val completed = event.state == TrailState.RECORDED
     val current = event.state == TrailState.CURRENT
     val muted = colors.onSurfaceVariant
-    val state = when (event.state) {
-        TrailState.RECORDED -> "已记录"
-        TrailState.CURRENT -> "当前待办"
-        TrailState.PLANNED -> "待办"
-    }
+    val state = stringResource(
+        when (event.state) {
+            TrailState.RECORDED -> R.string.memory_trail_state_recorded
+            TrailState.CURRENT -> R.string.memory_trail_state_current
+            TrailState.PLANNED -> R.string.memory_trail_state_planned
+        }
+    )
+    val baseLabel = stringResource(event.labelRes)
+    val label = if (event.overdue) stringResource(R.string.memory_trail_overdue_format, baseLabel) else baseLabel
     val reduced = LocalMotionTokens.current.isReduced
     val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val pulse = if (current && !reduced && scale > 0f) {
-        val animation = rememberInfiniteTransition(label = "当前事项")
+        val animation = rememberInfiniteTransition(label = "current_trail_item")
         animation.animateFloat(0f, 1f, infiniteRepeatable(keyframes {
             durationMillis = 2200
             0f at 0 using LinearOutSlowInEasing
             1f at 1540
             1f at 2200
-        }), label = "跟进节点")
+        }), label = "follow_up_node")
     } else null
     Column(Modifier.fillMaxWidth().drawBehind {
         val x = if (compact) 5.dp.toPx() else 6.dp.toPx()
@@ -160,7 +172,10 @@ private fun TrailRow(
         else -> 13.dp
     })) {
         Column(Modifier.fillMaxWidth().testTag("trail_${event.key}").clickable(
-            onClickLabel = if (expanded) "收起记录" else "查看事项", onClick = toggle,
+            onClickLabel = stringResource(
+                if (expanded) R.string.memory_trail_collapse else R.string.memory_trail_view_item,
+            ),
+            onClick = toggle,
         ).heightIn(min = 48.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(event.item.memory.relationTitle, Modifier.weight(1f).alignByBaseline(),
@@ -170,7 +185,7 @@ private fun TrailRow(
                 Text(time.format(Instant.ofEpochMilli(event.at)), Modifier.alignByBaseline(), color = muted,
                     style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"), fontSize = 9.5.sp)
             }
-            Text("$state · ${event.label}", fontSize = if (compact) 10.sp else 10.5.sp,
+            Text("$state · $label", fontSize = if (compact) 10.sp else 10.5.sp,
                 lineHeight = if (compact) 15.sp else 16.275.sp, color = muted)
         }
         if (expanded) {

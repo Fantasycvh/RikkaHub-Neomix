@@ -7,7 +7,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.scheduled.FollowUpStatus
 import app.androidrik.rikkahub.data.scheduled.MemoryFollowUp
@@ -29,26 +31,40 @@ internal fun FollowUpPolicyControls(
     var stopping by remember(task) { mutableStateOf(false) }
     Text(
         when {
-            policy == null -> "自然消息 · 仅发送一次"
-            binding.natural != null -> "自然消息 · 已发送 ${policy.attempts}/${policy.maxAttempts} 次 · " +
-                "基础间隔 ${policy.intervalHours} 小时"
-            else -> "持续跟进 · 已询问 ${policy.attempts}/${policy.maxAttempts} 次 · 基础间隔 ${policy.intervalHours} 小时"
+            policy == null -> stringResource(R.string.follow_up_controls_natural_once)
+            binding.natural != null -> stringResource(
+                R.string.follow_up_controls_natural_recurring,
+                policy.attempts,
+                policy.maxAttempts,
+                policy.intervalHours,
+            )
+            else -> stringResource(
+                R.string.follow_up_controls_recurring_progress,
+                policy.attempts,
+                policy.maxAttempts,
+                policy.intervalHours,
+            )
         },
         modifier = Modifier.testTag("follow_up_progress_${task.id}"),
         style = MaterialTheme.typography.bodySmall,
     )
-    Text(buildString {
-        if (policy != null && policy.unanswered > 0) append("连续未回复 ${policy.unanswered} 次 · ")
-        append(if (expired) "已过期" else "有效至 ${formatDateTime(binding.expiresAt)}")
-    }, style = MaterialTheme.typography.bodySmall)
+    val unansweredPrefix = if (policy != null && policy.unanswered > 0) {
+        stringResource(R.string.follow_up_controls_unanswered, policy.unanswered) + " · "
+    } else ""
+    val expiryLabel = if (expired) {
+        stringResource(R.string.follow_up_controls_expired)
+    } else {
+        stringResource(R.string.follow_up_controls_valid_until, formatDateTime(binding.expiresAt))
+    }
+    Text(unansweredPrefix + expiryLabel, style = MaterialTheme.typography.bodySmall)
     if (!canManage) return
-    if (stopping) Text("终止后不能恢复，执行记录会保留。", color = MaterialTheme.colorScheme.error)
+    if (stopping) Text(stringResource(R.string.follow_up_controls_stop_warning), color = MaterialTheme.colorScheme.error)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (stopping) {
-            AppTextButton(enabled = !busy, onClick = { stopping = false }) { Text("返回") }
+            AppTextButton(enabled = !busy, onClick = { stopping = false }) { Text(stringResource(R.string.back)) }
             AppTextButton(enabled = !busy, modifier = Modifier.testTag("follow_up_stop_confirm_${task.id}"),
                 onClick = { stopping = false; onAction(FollowUpAction.STOP) }) {
-                Text("确认终止", color = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.follow_up_controls_confirm_stop), color = MaterialTheme.colorScheme.error)
             }
         } else {
             if (!expired) {
@@ -56,11 +72,15 @@ internal fun FollowUpPolicyControls(
                 val verb = if (pause) "pause" else "resume"
                 AppTextButton(enabled = !busy, modifier = Modifier.testTag("follow_up_${verb}_${task.id}"),
                     onClick = { onAction(if (pause) FollowUpAction.PAUSE else FollowUpAction.RESUME) }) {
-                    Text(if (pause) "暂停" else "恢复")
+                    Text(
+                        stringResource(
+                            if (pause) R.string.follow_up_controls_pause else R.string.follow_up_controls_resume,
+                        )
+                    )
                 }
             }
             AppTextButton(enabled = !busy, modifier = Modifier.testTag("follow_up_stop_${task.id}"),
-                onClick = { stopping = true }) { Text("终止") }
+                onClick = { stopping = true }) { Text(stringResource(R.string.follow_up_controls_stop)) }
         }
     }
 }

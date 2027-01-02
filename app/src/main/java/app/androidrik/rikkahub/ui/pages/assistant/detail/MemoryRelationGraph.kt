@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
@@ -78,23 +80,30 @@ internal fun MemoryRelationGraph(
             val direct = edges.asSequence().filter { it.fromId == active || it.toId == active }
                 .flatMap { sequenceOf(it.fromId, it.toId) }.distinct().count() - 1
             val count = edges.flatMap { listOf(it.fromId, it.toId) }.distinct().size
-            val meta = active?.let { "${byId.getValue(it).relationTitle.take(8)} · $direct 个直接关联" }
-                ?: "$count 节点 · ${edges.size} 条关系"
+            val meta = active?.let {
+                stringResource(
+                    R.string.memory_relation_graph_active_meta,
+                    byId.getValue(it).relationTitle.take(8),
+                    direct,
+                )
+            } ?: stringResource(R.string.memory_relation_graph_meta, count, edges.size)
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(if (expanded) 10.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("关系网", fontSize = if (expanded) 16.sp else 11.sp)
+                Text(stringResource(R.string.memory_garden_view_relations), fontSize = if (expanded) 16.sp else 11.sp)
                 Text(
                     meta, Modifier.weight(1f), fontSize = if (expanded) 11.5.sp else 8.5.sp,
                     color = if (active != null) colors.primary else colors.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (expanded) AppTextButton(onClick = { seed++ }, modifier = Modifier.height(40.dp)) {
-                    Text("重新排布")
+                    Text(stringResource(R.string.memory_relation_graph_relayout))
                 }
-                if (onClose != null) IconButton(onClick = onClose) { Icon(Lucide.X, "关闭关系网") }
+                if (onClose != null) IconButton(onClick = onClose) {
+                    Icon(Lucide.X, stringResource(R.string.memory_relation_graph_close))
+                }
             }
             BoxWithConstraints(Modifier.fillMaxSize().padding(top = 2.dp)) {
                 if (maxWidth > 0.dp && maxHeight > 0.dp) {
@@ -155,9 +164,10 @@ private fun RelationCanvas(
         animateFloatAsState(if (focus == a || focus == b) 1f else 0f, transition)
     }
     val dim by animateFloatAsState(if (focus == null) 0f else 1f, transition)
+    val graphA11y = stringResource(R.string.memory_relation_graph_a11y, graph.ids.size, graph.edges.size)
     Canvas(
         Modifier.fillMaxSize()
-            .semantics { contentDescription = "关系网，${graph.ids.size} 个节点，${graph.edges.size} 条关系" }
+            .semantics { contentDescription = graphA11y }
             .pointerInput(graph) {
                 awaitPointerEventScope {
                     while (true) {

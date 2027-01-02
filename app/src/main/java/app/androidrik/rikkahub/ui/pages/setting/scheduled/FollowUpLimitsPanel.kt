@@ -36,10 +36,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.scheduled.FollowUpLimits
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Minus
@@ -57,10 +59,17 @@ internal fun FollowUpLimitsPanel(limits: FollowUpLimits, update: ((FollowUpLimit
             .border(1.dp, ink.copy(.10f), shape)
             .padding(if (compact) 13.dp else 16.dp, if (compact) 4.dp else 8.dp),
     ) {
-        Text("记忆跟进 · 所有助手", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        Text(
+            stringResource(R.string.follow_up_limits_title),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant,
+        )
         PauseRow(limits.paused, compact) { update { it.copy(paused = !it.paused) } }
         HorizontalDivider(color = ink.copy(.08f))
-        LimitRow("最短间隔", if (limits.cooldownMinutes == 0) "不限" else "${limits.cooldownMinutes} 分钟",
+        LimitRow(
+            stringResource(R.string.follow_up_limits_cooldown_label),
+            if (limits.cooldownMinutes == 0) stringResource(R.string.follow_up_limits_unlimited)
+            else stringResource(R.string.follow_up_limits_minutes, limits.cooldownMinutes),
             limits.cooldownMinutes > 0, limits.cooldownMinutes < steps.last(),
         ) { more ->
             update { current ->
@@ -70,11 +79,15 @@ internal fun FollowUpLimitsPanel(limits: FollowUpLimits, update: ((FollowUpLimit
             }
         }
         HorizontalDivider(color = ink.copy(.08f))
-        LimitRow("每日总额度", "${limits.dailyMax} 次", limits.dailyMax > 1, limits.dailyMax < 50) { more ->
+        LimitRow(
+            stringResource(R.string.follow_up_limits_daily_max_label),
+            stringResource(R.string.follow_up_limits_times, limits.dailyMax),
+            limits.dailyMax > 1, limits.dailyMax < 50,
+        ) { more ->
             update { it.copy(dailyMax = it.dailyMax + if (more) 1 else -1) }
         }
         Text(
-            "按本地时间零点重置，每位助手每天最多 3 次。暂停期间安排仍会过期，不影响普通定时任务。",
+            stringResource(R.string.follow_up_limits_note),
             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
         )
     }
@@ -84,9 +97,13 @@ internal fun FollowUpLimitsPanel(limits: FollowUpLimits, update: ((FollowUpLimit
 private fun LimitRow(label: String, value: String, less: Boolean, more: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-        IconButton(onClick = { onChange(false) }, enabled = less) { Icon(Lucide.Minus, "减少$label") }
+        IconButton(onClick = { onChange(false) }, enabled = less) {
+            Icon(Lucide.Minus, stringResource(R.string.follow_up_policy_decrease_label, label))
+        }
         Text(value, style = MaterialTheme.typography.bodySmall)
-        IconButton(onClick = { onChange(true) }, enabled = more) { Icon(Lucide.Plus, "增加$label") }
+        IconButton(onClick = { onChange(true) }, enabled = more) {
+            Icon(Lucide.Plus, stringResource(R.string.follow_up_policy_increase_label, label))
+        }
     }
 }
 
@@ -115,9 +132,17 @@ private fun PauseRow(checked: Boolean, compact: Boolean, toggle: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("统一暂停", Modifier.weight(1f), fontSize = if (compact) 12.sp else 13.sp)
-        Text(if (checked) "已开启" else "已关闭", Modifier.clearAndSetSemantics { }, state,
-            fontSize = if (compact) 10.sp else 11.sp)
+        Text(
+            stringResource(R.string.follow_up_limits_pause_all),
+            Modifier.weight(1f),
+            fontSize = if (compact) 12.sp else 13.sp,
+        )
+        Text(
+            stringResource(if (checked) R.string.follow_up_limits_state_on else R.string.follow_up_limits_state_off),
+            Modifier.clearAndSetSemantics { },
+            state,
+            fontSize = if (compact) 10.sp else 11.sp,
+        )
         Box(
             Modifier.scale(scale).border(2.dp, if (focused) colors.primary.copy(.45f) else Color.Transparent, CircleShape)
                 .padding(5.dp).then(if (compact) Modifier.size(40.dp, 24.dp) else Modifier.size(44.dp, 26.dp))

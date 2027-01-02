@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.ui.pages.assistant.detail
 
+import androidx.annotation.StringRes
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.model.MemoryKind
@@ -12,8 +14,13 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-internal enum class BoardLane(val label: String) {
-    LATE("已逾期"), TODAY("今天到期"), LATER("以后到期"), UNDATED("无期限"), DONE("已完成"), DROPPED("已取消"),
+internal enum class BoardLane(@StringRes val labelRes: Int) {
+    LATE(R.string.memory_board_lane_late),
+    TODAY(R.string.memory_board_lane_today),
+    LATER(R.string.memory_board_lane_later),
+    UNDATED(R.string.memory_board_lane_undated),
+    DONE(R.string.memory_board_lane_done),
+    DROPPED(R.string.memory_board_lane_dropped),
 }
 
 internal fun AssistantMemory.boardLane(now: Long, zone: ZoneId): BoardLane? = when {
@@ -68,7 +75,12 @@ internal fun boardItems(
 internal enum class TrailState { RECORDED, CURRENT, PLANNED }
 
 internal data class TrailEvent(
-    val key: String, val at: Long, val item: BoardItem, val label: String, val state: TrailState,
+    val key: String,
+    val at: Long,
+    val item: BoardItem,
+    @StringRes val labelRes: Int,
+    val state: TrailState,
+    val overdue: Boolean = false,
 )
 
 /** Audit entries are before-images. Do not infer the result of a past transition from today’s status. */
@@ -79,12 +91,13 @@ internal fun memoryTrail(
     if (planned) {
         items.filter { it.open }.forEach { item ->
             val memory = item.memory
-            fun milestone(kind: String, at: Long, title: String) {
-                if (at > 0L) events += TrailEvent("$kind:${memory.id}", at, item,
-                    if (at < now) "$title · 已过预定时间" else title, TrailState.PLANNED)
+            fun milestone(kind: String, at: Long, @StringRes titleRes: Int) {
+                if (at > 0L) events += TrailEvent(
+                    "$kind:${memory.id}", at, item, titleRes, TrailState.PLANNED, overdue = at < now,
+                )
             }
-            milestone("due", memory.dueAt, "待办到期")
-            item.scheduledAt?.let { milestone("ask", it, "跟进安排") }
+            milestone("due", memory.dueAt, R.string.memory_trail_event_due)
+            item.scheduledAt?.let { milestone("ask", it, R.string.memory_trail_event_follow_up) }
         }
         events.sortWith(compareBy<TrailEvent> { it.at }.thenBy { it.key })
         if (events.isNotEmpty()) events[0] = events.first().copy(state = TrailState.CURRENT)
@@ -97,24 +110,30 @@ internal fun memoryTrail(
             val id = event.publicId.ifBlank { event.memoryId.toString() }
             val item = live[id] ?: continue
             recorded += id
-            val label = when (event.operation) {
-                "CREATE" -> "创建"
-                "TASK_STATUS" -> "待办状态变更"
-                "RESTORE_TRASH", "RESTORE" -> "恢复"
-                "DELETE", "EVICT" -> "移入回收站"
-                "ANCHOR" -> "置顶变更"
-                "IMPORTANCE" -> "重要度变更"
-                else -> "记忆变更"
+            val labelRes = when (event.operation) {
+                "CREATE" -> R.string.memory_trail_op_create
+                "TASK_STATUS" -> R.string.memory_trail_op_task_status
+                "RESTORE_TRASH", "RESTORE" -> R.string.memory_trail_op_restore
+                "DELETE", "EVICT" -> R.string.memory_trail_op_trash
+                "ANCHOR" -> R.string.memory_trail_op_anchor
+                "IMPORTANCE" -> R.string.memory_trail_op_importance
+                else -> R.string.memory_trail_op_update
             }
-            events += TrailEvent("history:${event.id}", event.recordedAt, item, label, TrailState.RECORDED)
+            events += TrailEvent("history:${event.id}", event.recordedAt, item, labelRes, TrailState.RECORDED)
         }
         for (item in items) {
             val memory = item.memory
             if (memory.id !in recorded && memory.updatedAt > 0) {
-                events += TrailEvent("update:${memory.id}", memory.updatedAt, item, "最近更新", TrailState.RECORDED)
+                events += TrailEvent(
+                    "update:${memory.id}", memory.updatedAt, item,
+                    R.string.memory_trail_event_recent_update, TrailState.RECORDED,
+                )
             }
             item.task?.lastRunAt?.takeIf { it > 0 }?.let {
-                events += TrailEvent("run:${memory.id}", it, item, "最近认领跟进", TrailState.RECORDED)
+                events += TrailEvent(
+                    "run:${memory.id}", it, item,
+                    R.string.memory_trail_event_recent_followup, TrailState.RECORDED,
+                )
             }
         }
         events.sortWith(compareByDescending<TrailEvent> { it.at }.thenBy { it.key })

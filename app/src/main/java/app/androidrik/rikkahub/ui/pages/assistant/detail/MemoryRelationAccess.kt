@@ -1,6 +1,8 @@
 package app.androidrik.rikkahub.ui.pages.assistant.detail
 
 import android.os.SystemClock
+import androidx.annotation.StringRes
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.PROPOSAL_TTL_MS
 import app.androidrik.rikkahub.data.ai.ProposalInput
 import app.androidrik.rikkahub.data.ai.ProposalTarget
@@ -78,7 +80,7 @@ internal class MemoryRelationAccess(
         val started = SystemClock.elapsedRealtime()
         val raw = withTimeoutOrNull(60_000L) {
             client.generate(target, RELATION_PROPOSAL_PROMPT, payload)
-        } ?: error("模型响应超时")
+        } ?: throw MemoryRelationException(R.string.memory_relation_error_timeout, "Model response timed out")
         validate()
         val existing = memoryRelationDao.list(storeId).map { it.relation() }
         val proposals = parseRelationProposals(raw, input, existing) ?: throw InvalidProposal()
@@ -95,11 +97,25 @@ internal class MemoryRelationAccess(
 
     suspend fun transferOwner(storeId: String): Assistant {
         settingsStore.awaitLoaded()
-        val current = requireNotNull(settingsStore.settingsFlow.value.getAssistantById(assistantId)) { "助手已删除" }
-        require(current.memoryId() == storeId) { "助手已切换记忆库，请重新预览" }
+        val current = settingsStore.settingsFlow.value.getAssistantById(assistantId)
+            ?: throw MemoryRelationException(
+                R.string.memory_relation_error_assistant_deleted,
+                "Assistant has been deleted",
+            )
+        if (current.memoryId() != storeId) {
+            throw MemoryRelationException(
+                R.string.memory_relation_error_store_switched,
+                "Assistant switched memory stores; please preview again",
+            )
+        }
         return current
     }
 }
+
+internal class MemoryRelationException(
+    @StringRes val messageRes: Int,
+    fallback: String,
+) : IllegalStateException(fallback)
 
 internal class InvalidProposal : Exception()
 internal class StaleProposal : Exception()

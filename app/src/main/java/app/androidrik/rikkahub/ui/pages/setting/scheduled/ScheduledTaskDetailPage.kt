@@ -144,11 +144,11 @@ fun ScheduledTaskDetailPage(
             else {
                 Text(current.title, style = MaterialTheme.typography.titleMedium)
                 if (followUp.natural != null) {
-                    Text("在主动消息中心可重新授权主题和时间。", Modifier.padding(vertical = 12.dp))
+                    Text(stringResource(R.string.scheduled_task_followup_natural_notice), Modifier.padding(vertical = 12.dp))
                 } else if (followUp.policy == null) {
                     Text(stringResource(R.string.scheduled_task_followup_notice), Modifier.padding(vertical = 12.dp))
                 } else {
-                    Text("请在原待办中调整时间、次数和接收会话。", Modifier.padding(vertical = 12.dp))
+                    Text(stringResource(R.string.scheduled_task_followup_recurring_notice), Modifier.padding(vertical = 12.dp))
                 }
                 FollowUpTaskActions(entry, vm::conversationById, vm::changeFollowUp)
             }
