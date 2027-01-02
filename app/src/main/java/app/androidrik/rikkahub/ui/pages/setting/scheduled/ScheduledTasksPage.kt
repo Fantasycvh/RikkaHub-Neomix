@@ -317,7 +317,7 @@ fun ScheduledTasksPage(vm: ScheduledTasksVM = koinViewModel()) {
                                 if (entry.binding?.policy == null && entry.binding?.natural == null) Switch(
                                     checked = task.enabled,
                                     onCheckedChange = { vm.setEnabled(task.id, it) },
-                                    enabled = if (entry.invalid) task.enabled else entry.binding == null || task.lastRunAt == null,
+                                    enabled = entry.canToggle,
                                 )
                                 IconButton(onClick = { pendingDelete = task }) {
                                     Icon(

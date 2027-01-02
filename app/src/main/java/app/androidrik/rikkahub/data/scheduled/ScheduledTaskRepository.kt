@@ -46,7 +46,23 @@ class ScheduledTaskRepository(
         dao.followUpUsage(dayStart, since, excludeRun)
     }
 
-    suspend fun deferFollowUp(taskId: String, runId: String, next: Long) = dao.deferFollowUp(taskId, runId, next)
+    /** No message was sent. Close the ledger and rearm only the exact slot that was claimed. */
+    internal suspend fun deferFollowUp(slot: ScheduledTaskEntity, runId: String, next: Long): Boolean {
+        val grant = requireNotNull(slot.memoryFollowUp())
+        var rearmed = false
+        dao.settleFollowUp(
+            slot, runId, clock(), TaskRunStatus.FOLLOW_UP_DEFERRED,
+            RunEvidence("no_candidate", "本轮已延期，未发送消息。", "[]"),
+        ) { current ->
+            rearmed = true
+            current.copy(
+                enabled = true, nextRunAt = minOf(next, grant.expiresAt),
+                lastStatus = TaskRunStatus.FOLLOW_UP_DEFERRED,
+                lastRunAt = if (grant.policy == null) null else slot.lastRunAt,
+            )
+        }
+        return rearmed
+    }
 
     suspend fun dueTasks(now: Long = clock()): List<ScheduledTaskEntity> = dao.due(now)
 
@@ -78,6 +94,10 @@ class ScheduledTaskRepository(
         require(followUp == null || (scheduleType == ScheduleType.ONCE && targetMode == TargetMode.EXISTING && mediaAction == null)) {
             "Memory follow-ups must be one-shot conversation tasks"
         }
+        if (followUp != null) {
+            require(assistantId == null || assistantId == followUp.assistantId)
+            require(conversationId.isNotBlank() && createdBy == ScheduledTaskEntity.CREATED_BY_USER)
+        }
         if (followUp?.natural != null) {
             followUp.validateNaturalTarget(conversationId)
             require(assistantId == followUp.assistantId && createdBy == ScheduledTaskEntity.CREATED_BY_USER)
@@ -97,7 +117,7 @@ class ScheduledTaskRepository(
                 ?: Uuid.random().toString(),
             conversationId = conversationId,
             targetMode = targetMode.name,
-            assistantId = assistantId,
+            assistantId = assistantId ?: followUp?.assistantId,
             lastConversationId = null,
             title = title,
             prompt = prompt,
@@ -128,15 +148,19 @@ class ScheduledTaskRepository(
     suspend fun setEnabled(id: String, enabled: Boolean, expected: ScheduledTaskEntity? = null) {
         dao.editTask(id) { task ->
             check(expected == null || expected == task) { "安排已变化，请重新查看" }
-            val grant = runCatching { task.memoryFollowUp() }.getOrNull()
+            val entry = FollowUpTaskEntry.from(task)
+            val grant = entry.binding
             when {
-                grant == null && id.startsWith("memory-follow-up:") -> task.copy(enabled = false)
+                entry.invalid -> task.copy(enabled = false)
                 grant == null -> task.copy(enabled = enabled)
                 task.enabled == enabled && (enabled || followUpStatus(task) != FollowUpStatus.RUNNING) -> task
-                !enabled -> task.invalidate(
-                    if (task.enabled || (grant.policy == null && grant.natural == null)) TaskRunStatus.CANCELLED
-                    else TaskRunStatus.FOLLOW_UP_STOPPED,
-                )
+                !enabled -> {
+                    val paused = task.invalidate(
+                        if (task.enabled || (grant.policy == null && grant.natural == null)) TaskRunStatus.CANCELLED
+                        else TaskRunStatus.FOLLOW_UP_STOPPED,
+                    )
+                    if (grant.policy == null && task.unconsumedOneShot) paused.copy(lastRunAt = null) else paused
+                }
                 grant.natural != null && followUpStatus(task) != FollowUpStatus.PAUSED -> task
                 grant.natural != null && clock() >= grant.expiresAt -> task
                 // Deferral records a claim, not a delivery. Only a later explicit pause may be resumed.
@@ -203,7 +227,7 @@ class ScheduledTaskRepository(
         require(grant.taskId() == task.id && grant.assistantId == task.assistantId)
         require(task.scheduleType == ScheduleType.ONCE.name && task.targetMode == TargetMode.EXISTING.name)
         val now = clock()
-        val pending = grant.natural != null || grant.policy != null || task.lastRunAt == null
+        val pending = grant.natural != null || grant.policy != null || task.unconsumedOneShot
         require(task.enabled && pending && now < grant.expiresAt) {
             "任务已暂停、触发或过期，请从事项重新安排"
         }
@@ -216,10 +240,15 @@ class ScheduledTaskRepository(
     }
 
     suspend fun rejectInvalidPayload(task: ScheduledTaskEntity, source: String) {
-        if (dao.claimOnce(task.id, task.nextRunAt, clock()) != 1) return
+        var rejected = false
+        dao.editTask(task.id) { current ->
+            if (!current.enabled || current != task) return@editTask current
+            rejected = true
+            current.copy(enabled = false, lastRunAt = clock(), lastStatus = TaskRunStatus.FAILED)
+        }
+        if (!rejected) return
         val runId = startRun(task.id, source, task.conversationId.takeIf { it.isNotBlank() })
         finishWithEvidence(runId, "FAILED", RunEvidence("no_candidate", "任务参数损坏，未执行；请重新安排。", "[]"))
-        recordStatus(task.id, "FAILED")
     }
 
     suspend fun delete(id: String) {
@@ -369,7 +398,9 @@ class ScheduledTaskRepository(
      * 返回是否抢到；抢到即已推进（ONCE 已禁用），调用方只管执行。
      */
     suspend fun claim(task: ScheduledTaskEntity, now: Long = clock()): Boolean {
-        val claimed = if (task.memoryFollowUp() != null) {
+        val entry = FollowUpTaskEntry.from(task)
+        if (entry.invalid) return false
+        val claimed = if (entry.binding != null) {
             dao.claimFollowUp(task.id, task.nextRunAt, task.createdAt, task.schedulePayload, task.conversationId, now)
         } else if (scheduleTypeOf(task) == ScheduleType.ONCE) {
             dao.claimOnce(task.id, task.nextRunAt, now)

@@ -9,7 +9,7 @@ import app.androidrik.rikkahub.data.db.entity.targetModeOrDefault
 import app.androidrik.rikkahub.data.scheduled.MissDecision
 import app.androidrik.rikkahub.data.scheduled.ScheduleMath
 import app.androidrik.rikkahub.data.scheduled.ScheduledTaskRepository
-import app.androidrik.rikkahub.data.scheduled.memoryFollowUp
+import app.androidrik.rikkahub.data.scheduled.FollowUpTaskEntry
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -50,12 +50,13 @@ class ScheduledTaskExecutor(
         for (task in due) {
             if (isStopped()) break
             val now = System.currentTimeMillis()
-            val followUp = try { task.memoryFollowUp() } catch (cancelled: CancellationException) { throw cancelled }
-                catch (invalid: Exception) {
-                    Log.w(TAG, "$source: invalid schedule payload for ${task.id}", invalid)
-                    taskRepository.rejectInvalidPayload(task, source)
-                    continue
-                }
+            val entry = FollowUpTaskEntry.from(task)
+            if (entry.invalid) {
+                Log.w(TAG, "$source: invalid schedule payload for ${task.id}")
+                taskRepository.rejectInvalidPayload(task, source)
+                continue
+            }
+            val followUp = entry.binding
             if (followUp != null && now < followUp.expiresAt) {
                 val blockedUntil = runner.followUpBlockedUntil(now, followUp.expiresAt)
                 if (blockedUntil != null) {

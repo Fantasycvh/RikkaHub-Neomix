@@ -407,11 +407,9 @@ class ScheduledTaskRunner(
             if (now < followUp.expiresAt && (globalDelay != null || !followUp.allowsTime(now) ||
                     taskRepository.successfulFollowUpsToday(followUp.assistantId, dayStart) > 3)
             ) {
-                taskRepository.finishRun(runId, TaskRunStatus.FOLLOW_UP_DEFERRED)
-                taskRepository.recordFollowUpStatus(task.id, runId, TaskRunStatus.FOLLOW_UP_DEFERRED)
                 // Recheck before expiry even if a pause was toggled between claim and injection.
                 val next = quietUntil ?: minOf(now + 15 * 60_000L, followUp.expiresAt)
-                taskRepository.deferFollowUp(task.id, runId, next)
+                taskRepository.deferFollowUp(task, runId, next)
                 return TaskRunStatus.FOLLOW_UP_DEFERRED
             }
         }
@@ -429,9 +427,7 @@ class ScheduledTaskRunner(
                 app.androidrik.ai.ui.UIMessageAnnotation.ScheduledTrigger(runId, proactive = true,
                     followUpTitle = title.take(100), naturalContact = natural != null), turnOwner)
             if (!sent) {
-                taskRepository.finishRun(runId, TaskRunStatus.FOLLOW_UP_DEFERRED)
-                taskRepository.recordFollowUpStatus(task.id, runId, TaskRunStatus.FOLLOW_UP_DEFERRED)
-                taskRepository.deferFollowUp(task.id, runId, System.currentTimeMillis() + 15 * 60_000L)
+                taskRepository.deferFollowUp(task, runId, System.currentTimeMillis() + 15 * 60_000L)
                 return TaskRunStatus.FOLLOW_UP_DEFERRED
             }
         } else chatService.sendMessage(

@@ -95,7 +95,7 @@ internal fun FollowUpTaskActions(
             }
             val now = System.currentTimeMillis()
             val mayPostpone = if (binding.policy == null && contact == null) {
-                now < binding.expiresAt && entry.task.lastRunAt == null
+                now < binding.expiresAt && entry.canToggle
             } else maxOf(now, entry.task.nextRunAt) < binding.expiresAt - 3_600_000L
             if (entry.task.enabled && mayPostpone) {
                 TextButton(enabled = !busy, modifier = Modifier.testTag("follow_up_postpone_${entry.task.id}"),

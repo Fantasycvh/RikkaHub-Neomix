@@ -29,6 +29,72 @@ import org.junit.Test
  * + 真机验证兜底。若日后引入 Robolectric，应把本文件的 FAKE 换成 in-memory Room。
  */
 class ScheduledTaskRepositoryTest {
+    @Test fun `busy deferrals do not consume the one shot or retain unresolved sources`() = runTest {
+        var now = 1000L
+        val repo = ScheduledTaskRepository(FakeScheduledTaskDAO()) { now }
+        val grant = MemoryFollowUp("a", "s", "m", 200_000L)
+        var task = repo.create("c", "t", "p", ScheduleType.ONCE,
+            SchedulePayload(runAt = 2000L, memoryFollowUp = grant), assistantId = "a")
+        repeat(65) {
+            now = task.nextRunAt
+            assertTrue(repo.claim(task))
+            val run = repo.startRun(task.id, "busy", "c")
+            assertTrue(repo.deferFollowUp(task, run, now + 1000L))
+            assertFalse(repo.deferFollowUp(task, run, now + 2000L))
+            assertEquals("FOLLOW_UP_DEFERRED", repo.runById(run)!!.status)
+            assertEquals(0, repo.retainedSources(task.id))
+            task = repo.byId(task.id)!!
+            assertTrue(task.enabled)
+            assertNull(task.lastRunAt)
+        }
+        repo.setEnabled(task.id, false, task)
+        repo.setEnabled(task.id, true)
+        assertTrue(repo.postponeFollowUp(task.id, 60_000L))
+    }
+
+    @Test fun `legacy deferred one shot can be managed but a cancelled claim cannot be replayed`() = runTest {
+        val dao = FakeScheduledTaskDAO()
+        val repo = repository(dao, 3000L)
+        val task = repo.create("c", "t", "p", ScheduleType.ONCE,
+            SchedulePayload(runAt = 4000L, memoryFollowUp = MemoryFollowUp("a", "s", "m", 100_000L)))
+        val old = task.copy(lastRunAt = 2000L, lastStatus = "FOLLOW_UP_DEFERRED")
+        dao.upsert(old)
+        assertTrue(FollowUpTaskEntry.from(old).canToggle)
+        assertTrue(repo.postponeFollowUp(old.id, 60_000L, old))
+        repo.setEnabled(old.id, false)
+        assertTrue(FollowUpTaskEntry.from(repo.byId(old.id)!!).canToggle)
+        repo.setEnabled(old.id, true)
+        assertTrue(repo.byId(old.id)!!.enabled)
+        val cancelled = old.copy(enabled = false, lastStatus = "CANCELLED")
+        dao.upsert(cancelled)
+        assertFalse(FollowUpTaskEntry.from(cancelled).canToggle)
+        repo.setEnabled(old.id, true)
+        assertFalse(repo.byId(old.id)!!.enabled)
+    }
+
+    @Test fun `damaged grant cannot run as an ordinary task or disable a replacement at the same time`() = runTest {
+        val dao = FakeScheduledTaskDAO()
+        val repo = repository(dao, 1000L)
+        val grant = MemoryFollowUp("a", "s", "m", 100_000L)
+        val valid = repo.create("c", "t", "p", ScheduleType.ONCE,
+            SchedulePayload(runAt = 2000L, memoryFollowUp = grant), assistantId = "a")
+        val invalid = valid.copy(schedulePayload = "{}")
+        for (row in listOf(invalid, valid.copy(assistantId = "b"), valid.copy(scheduleType = "DAILY"),
+            valid.copy(createdBy = "ai"), valid.copy(mediaAction = "{}"))) {
+            dao.upsert(row)
+            assertTrue(FollowUpTaskEntry.from(row).invalid)
+            assertFalse(repo.claim(row, 2000L))
+        }
+        dao.upsert(valid)
+        repo.rejectInvalidPayload(invalid, "test")
+        assertEquals(valid, repo.byId(valid.id))
+        assertTrue(repo.allRunsOfTask(valid.id).isEmpty())
+        dao.upsert(invalid)
+        repo.rejectInvalidPayload(invalid, "test")
+        assertFalse(repo.byId(valid.id)!!.enabled)
+        assertEquals("FAILED", repo.allRunsOfTask(valid.id).single().status)
+    }
+
     @Test fun `natural grants require private target user consent and a fresh snapshot`() = runTest {
         val repo = ScheduledTaskRepository(FakeScheduledTaskDAO()) { 1000L }
         val id = kotlin.uuid.Uuid.random().toString()
@@ -51,7 +117,7 @@ class ScheduledTaskRepositoryTest {
         }.isFailure)
         assertTrue(repo.claim(initial, 10_000L))
         val run = repo.startRun(initial.id, "test", chat.toString(), startedAt = 10_000L)
-        assertEquals(1, repo.deferFollowUp(initial.id, run, 15_000L))
+        assertTrue(repo.deferFollowUp(initial, run, 15_000L))
         val deferred = repo.byId(initial.id)!!
         assertTrue(runCatching { repo.postponeFollowUp(initial.id, 60_000L, initial) }.isFailure)
         assertTrue(repo.postponeFollowUp(initial.id, 60_000L, deferred))
@@ -115,7 +181,7 @@ class ScheduledTaskRepositoryTest {
         assertTrue(repo.claim(task, 4000))
         val run = repo.startRun(task.id, "test", conversationId = "c", startedAt = 4000)
         repo.setEnabled(task.id, false)
-        assertEquals(0, repo.deferFollowUp(task.id, run, 5000))
+        assertFalse(repo.deferFollowUp(task, run, 5000))
         assertFalse(repo.byId(task.id)!!.enabled)
         repo.setEnabled(task.id, true)
         assertFalse(repo.byId(task.id)!!.enabled)
@@ -171,16 +237,6 @@ class ScheduledTaskRepositoryTest {
                     (it.status == null || it.status == "OK") && it.id != excludeRun
             }
             return FollowUpUsage(counted.count { it.startedAt >= dayStart }, counted.maxOfOrNull { it.startedAt })
-        }
-
-        override suspend fun deferFollowUp(id: String, runId: String, next: Long): Int {
-            val task = rows[id] ?: return 0
-            val run = runs[runId] ?: return 0
-            if (task.lastStatus !in setOf(null, "FOLLOW_UP_DEFERRED") || run.status !in setOf(null, "FOLLOW_UP_DEFERRED")) return 0
-            if (task.enabled || run.taskId != id || task.createdAt > run.startedAt || (task.lastRunAt ?: Long.MAX_VALUE) > run.startedAt) return 0
-            rows[id] = task.copy(enabled = true, nextRunAt = next)
-            bump()
-            return 1
         }
 
         override suspend fun upsert(entity: ScheduledTaskEntity) {
@@ -407,7 +463,7 @@ class ScheduledTaskRepositoryTest {
         repo.finishPolicyRun(slot, run, "OK", RunEvidence("saved", "", "[]"), false)
         assertEquals("OK", repo.runById(run)!!.status)
         assertEquals(FollowUpStatus.STOPPED, followUpStatus(repo.byId(slot.id)!!))
-        assertEquals(0, repo.deferFollowUp(slot.id, run, 5000))
+        assertFalse(repo.deferFollowUp(slot, run, 5000))
     }
 
     @Test fun `failed and late runs are never rearmed`() = runTest {
@@ -423,7 +479,7 @@ class ScheduledTaskRepositoryTest {
             repo.setEnabled(slot.id, true)
             val closed = repo.byId(slot.id)!!
             assertFalse(closed.enabled)
-            assertEquals(0, repo.deferFollowUp(slot.id, run, now + 1000L))
+            assertFalse(repo.deferFollowUp(slot, run, now + 1000L))
             assertEquals(if (status == "OK") 1 else 0, closed.memoryFollowUp()!!.policy!!.attempts)
         }
     }
@@ -466,10 +522,10 @@ class ScheduledTaskRepositoryTest {
             SchedulePayload(runAt = 2000L, memoryFollowUp = MemoryFollowUp("a", "s", "m", 100_000L)))
         assertEquals(1, dao.claimOnce(first.id, first.nextRunAt, 2000L))
         val runId = repo.startRun(first.id, "test", conversationId = first.conversationId, startedAt = 2001L)
-        assertEquals(1, repo.deferFollowUp(first.id, runId, 3000L))
+        assertTrue(repo.deferFollowUp(first, runId, 3000L))
         assertEquals(3000L, repo.byId(first.id)!!.nextRunAt)
         assertEquals(1, dao.claimOnce(first.id, 3000L, 3001L))
-        assertEquals(0, repo.deferFollowUp(first.id, runId, 9999L))
+        assertFalse(repo.deferFollowUp(first, runId, 9999L))
         assertFalse(repo.byId(first.id)!!.enabled)
         repo.setEnabled(first.id, true)
         assertFalse("An already triggered one-shot grant cannot be re-enabled", repo.byId(first.id)!!.enabled)

@@ -8,6 +8,10 @@ import java.time.ZoneId
 
 enum class FollowUpStatus { PENDING, PAUSED, ASKED, SKIPPED, DEFERRED, RUNNING, STOPPED, FAILED }
 
+// Older versions kept the claim timestamp even after a busy deferral rearmed the one-shot slot.
+internal val ScheduledTaskEntity.unconsumedOneShot: Boolean
+    get() = lastRunAt == null || (enabled && lastStatus == TaskRunStatus.FOLLOW_UP_DEFERRED)
+
 fun followUpStatus(task: ScheduledTaskEntity): FollowUpStatus = when {
     task.enabled -> FollowUpStatus.PENDING
     task.lastStatus == TaskRunStatus.FOLLOW_UP_STOPPED -> FollowUpStatus.STOPPED
@@ -21,12 +25,17 @@ fun followUpStatus(task: ScheduledTaskEntity): FollowUpStatus = when {
 }
 
 data class FollowUpTaskEntry(val task: ScheduledTaskEntity, val binding: MemoryFollowUp?, val invalid: Boolean) {
+    val canToggle: Boolean get() = if (invalid) task.enabled else binding == null || task.unconsumedOneShot
+
     companion object {
         fun from(task: ScheduledTaskEntity): FollowUpTaskEntry = try {
             val binding = task.memoryFollowUp()
+            // A missing grant in this namespace must never fall back to an ordinary scheduled prompt.
+            require(binding != null || !task.id.startsWith("memory-follow-up:"))
             if (binding?.natural != null) binding.validateNaturalTarget(task.conversationId)
             require(binding == null || (binding.taskId() == task.id && binding.assistantId == task.assistantId &&
-                task.scheduleType == "ONCE" && task.targetMode == "EXISTING"))
+                task.scheduleType == "ONCE" && task.targetMode == "EXISTING" && task.conversationId.isNotBlank() &&
+                task.mediaAction == null && task.createdBy == ScheduledTaskEntity.CREATED_BY_USER))
             FollowUpTaskEntry(task, binding, false)
         } catch (_: IllegalArgumentException) { FollowUpTaskEntry(task, null, true) }
     }

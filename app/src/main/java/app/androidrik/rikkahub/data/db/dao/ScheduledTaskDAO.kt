@@ -57,16 +57,6 @@ interface ScheduledTaskDAO {
     )
     suspend fun followUpUsage(dayStart: Long, since: Long, excludeRun: String?): FollowUpUsage
 
-    /** Only the claimed generation may rearm itself; never overwrite a newer user reschedule. */
-    @Query("""
-        UPDATE scheduled_tasks SET enabled = 1, next_run_at = :next
-        WHERE id = :id AND enabled = 0 AND (last_status IS NULL OR last_status = 'FOLLOW_UP_DEFERRED')
-          AND EXISTS (SELECT 1 FROM scheduled_task_runs WHERE id = :runId AND task_id = :id
-              AND (status IS NULL OR status = 'FOLLOW_UP_DEFERRED')
-              AND scheduled_tasks.created_at <= started_at AND scheduled_tasks.last_run_at <= started_at)
-    """)
-    suspend fun deferFollowUp(id: String, runId: String, next: Long): Int
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: ScheduledTaskEntity)
 
@@ -189,7 +179,12 @@ interface ScheduledTaskDAO {
     @Query("UPDATE scheduled_task_runs SET finished_at = :at, status = :status, gate_retries = :retries, memory_sync_status = :memory, run_summary = :summary, memory_receipts = :receipts WHERE id = :id")
     suspend fun finishWithEvidence(id: String, at: Long, status: String, retries: Int, memory: String, summary: String, receipts: String)
 
-    @Query("SELECT COUNT(*) FROM scheduled_task_runs WHERE task_id = :taskId AND conversation_id IS NOT NULL AND memory_sync_status NOT IN ('legacy','saved','no_candidate','disabled','unsupported','capacity_blocked')")
+    // Older completed deferrals recorded unassessed despite never injecting a message.
+    @Query("""
+        SELECT COUNT(*) FROM scheduled_task_runs WHERE task_id = :taskId AND conversation_id IS NOT NULL
+          AND memory_sync_status NOT IN ('legacy','saved','no_candidate','disabled','unsupported','capacity_blocked')
+          AND NOT (finished_at IS NOT NULL AND status IS 'FOLLOW_UP_DEFERRED' AND memory_sync_status = 'unassessed')
+    """)
     suspend fun retainedSources(taskId: String): Int
 
     /** NEW_EACH_RUN：会话是执行中途才建出来的，账本行补记本轮实际会话 */
@@ -234,7 +229,8 @@ interface ScheduledTaskDAO {
     /** per-task 保底裁剪：只留最近 [keep] 条（insert 后调用） */
     @Query(
         "DELETE FROM scheduled_task_runs WHERE task_id = :taskId AND finished_at IS NOT NULL AND " +
-            "(conversation_id IS NULL OR (run_summary IS NOT NULL AND memory_sync_status IN ('saved','no_candidate','disabled','unsupported','capacity_blocked'))) AND id NOT IN (" +
+            "(conversation_id IS NULL OR (status = 'FOLLOW_UP_DEFERRED' AND memory_sync_status = 'unassessed') OR " +
+            "(run_summary IS NOT NULL AND memory_sync_status IN ('saved','no_candidate','disabled','unsupported','capacity_blocked'))) AND id NOT IN (" +
             "SELECT id FROM scheduled_task_runs WHERE task_id = :taskId " +
             "ORDER BY started_at DESC LIMIT :keep)"
     )
