@@ -35,4 +35,10 @@ class StreamingBottomMotionTest {
         assertTrue(motion.step(180, 1_000_000_000L) in 1..120)
         assertEquals(1, motion.step(1, 8_000_000L))
     }
+
+    @Test fun pacedFollowerStopsWhenTailOwnershipChanges() {
+        assertTrue(usePacedTailFollow(pacedTail = true, hasSlicedTail = true))
+        assertTrue(!usePacedTailFollow(pacedTail = false, hasSlicedTail = true))
+        assertTrue(!usePacedTailFollow(pacedTail = true, hasSlicedTail = false))
+    }
 }

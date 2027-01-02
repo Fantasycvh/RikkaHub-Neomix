@@ -772,13 +772,16 @@ private fun ChatListNormal(
             // requestScrollToItem 是瞬时重定位，不会置 isScrollInProgress，无自锁风险。
             if (settings.displaySetting.chatListScrollMode == ChatListScrollMode.BOTTOM) {
                 val pacedTail by rememberUpdatedState(streamingText != null)
-                LaunchedEffect(conversation.id, state, scrollController) {
+                // Key the collector by tail ownership. When streaming ends or the tail is materialized,
+                // cancel the frame follower before the render-index effect snaps to the new last row.
+                LaunchedEffect(conversation.id, state, scrollController, pacedTail, renderIndexUpdated.hasSlicedTail) {
                     var followJob: Job? = null
                     fun canFollow() = stickToBottom && !state.isScrollInProgress && !dragging &&
                         !imeScrollInProgress && !userScrollPending && scrollController?.request == null &&
                         pendingQuoteJump == null && initialAnchorConsumed
                     var lastUserPosition: Pair<Int, Int>? = null
                     var lastUserWasAtBottom = false
+                    val pacedSlicedTail = usePacedTailFollow(pacedTail, renderIndexUpdated.hasSlicedTail)
                     snapshotFlow {
                         BottomFollowSnapshot(state.layoutInfo.visibleItemsInfo, state.isScrollInProgress,
                             dragging, imeScrollInProgress, userScrollPending,
@@ -810,18 +813,24 @@ private fun ChatListNormal(
                         if (!shouldFollow) {
                             followJob?.cancel()
                             followJob = null
-                        } else if (followJob?.isActive != true) {
-                            if (pacedTail && renderIndexUpdated.hasSlicedTail) {
+                        } else if (pacedSlicedTail) {
+                            if (followJob?.isActive != true) {
                                 followJob = launch {
                                     state.followStreamingBottom(
                                         lastIndex = { renderIndexUpdated.lastIndex },
-                                        allowed = { canFollow() && renderIndexUpdated.hasSlicedTail &&
-                                            currentDisplaySetting.enableGenerationSizeAnimation },
+                                        allowed = {
+                                            canFollow() && usePacedTailFollow(pacedTail, renderIndexUpdated.hasSlicedTail) &&
+                                                currentDisplaySetting.enableGenerationSizeAnimation
+                                        },
                                     )
                                 }
-                            } else {
-                                state.requestScrollToItem(renderIndexUpdated.lastIndex)
                             }
+                        } else {
+                            // The unsliced path keeps the existing direct follow, but must not
+                            // leave a paced follower writing the same LazyListState.
+                            followJob?.cancel()
+                            followJob = null
+                            state.requestScrollToItem(renderIndexUpdated.lastIndex)
                         }
                     }
                 }

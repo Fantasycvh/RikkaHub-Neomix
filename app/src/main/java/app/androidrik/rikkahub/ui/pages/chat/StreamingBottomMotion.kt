@@ -32,6 +32,10 @@ internal class StreamingBottomMotion {
     }
 }
 
+/** A paced tail is valid only while the streaming tail still owns the layout. */
+internal fun usePacedTailFollow(pacedTail: Boolean, hasSlicedTail: Boolean): Boolean =
+    pacedTail && hasSlicedTail
+
 /**
  * Sliced messages have no shared animateContentSize host. Move the viewport once per display
  * frame instead of animating each virtualized row or restarting a scroll on each parser update.
