@@ -376,6 +376,153 @@ class ChatLazyRenderingInstrumentedTest {
         compose.onNodeWithText("stream_tail_marker", substring = true).assertExists()
     }
 
+    @Test fun slicedReplyFollowsOneNewParagraphAcrossDrawnFrames() {
+        val node = UIMessage.assistant(text).toMessageNode()
+        mountList(listOf(node), initiallyLoading = true)
+        compose.waitUntil(10_000) { !state.canScrollForward }
+        val anchor = state.layoutInfo.visibleItemsInfo.first { it.index == state.firstVisibleItemIndex }
+        val offsets = mutableListOf(anchor.offset)
+        val decor = compose.activity.window.decorView
+        val probe = android.view.ViewTreeObserver.OnPreDrawListener {
+            state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == anchor.key }?.let { offsets.add(it.offset) }
+            true
+        }
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnUiThread {
+                decor.viewTreeObserver.addOnPreDrawListener(probe)
+                val message = node.currentMessage.copy(parts = listOf(UIMessagePart.Text(text + "\n\nZ")))
+                conversation.value = conversation.value.copy(messageNodes = listOf(node.copy(messages = listOf(message))))
+            }
+            compose.waitUntil(10_000) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.runOnUiThread { offsets.last() < offsets.first() && !state.canScrollForward }
+            }
+        } finally {
+            compose.runOnUiThread { decor.viewTreeObserver.removeOnPreDrawListener(probe) }
+            compose.mainClock.autoAdvance = true
+        }
+        assertTrue("Expected intermediate positions, got $offsets", offsets.distinct().size >= 4)
+        assertTrue("Follow reversed direction: $offsets", offsets.zipWithNext().all { (a, b) -> b <= a })
+        InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply {
+            putString("stream", "Sliced paragraph offsets: ${offsets.distinct()}\n")
+        })
+    }
+
+    @Test fun followingTailDoesNotFlashHeaderWhenRowsAreReplaced() {
+        val source = text.take(STREAM_PREPARE_CHARS - 20)
+        val node = UIMessage.assistant(source).toMessageNode()
+        mountList(listOf(node), initiallyLoading = true, expectSplit = false)
+        compose.waitUntil(10_000) { !state.canScrollForward && state.firstVisibleItemScrollOffset > 0 }
+        val decor = compose.activity.window.decorView
+        val frames = mutableListOf<Pair<Int, Int>>()
+        val probe = android.view.ViewTreeObserver.OnPreDrawListener {
+            state.layoutInfo.visibleItemsInfo.firstOrNull()?.let { frames.add(it.index to it.offset) }
+            true
+        }
+        try {
+            compose.runOnUiThread {
+                decor.viewTreeObserver.addOnPreDrawListener(probe)
+                val message = node.currentMessage.copy(parts = listOf(UIMessagePart.Text(source + "追加".repeat(40))))
+                conversation.value = conversation.value.copy(messageNodes = listOf(node.copy(messages = listOf(message))))
+            }
+            compose.waitUntil(10_000) { state.layoutInfo.totalItemsCount > 5 && !state.canScrollForward }
+            compose.runOnIdle {
+                loading.value = false
+                val current = settings.value
+                settings.value = current.copy(
+                    displaySetting = current.displaySetting.copy(enableLongMessageLazyRendering = false),
+                )
+            }
+            compose.waitUntil(10_000) { state.layoutInfo.totalItemsCount == 2 && !state.canScrollForward }
+            compose.waitForIdle()
+        } finally {
+            compose.runOnUiThread { decor.viewTreeObserver.removeOnPreDrawListener(probe) }
+        }
+        assertTrue("No sliced frames: $frames", frames.any { it.first > 0 })
+        assertTrue("Flashed back to start: $frames", frames.none { it.first == 0 && it.second > -100 })
+    }
+
+    @Test fun dragInterruptsSlicedFollowAndLaterBurstsStayPut() {
+        val node = UIMessage.assistant(text).toMessageNode()
+        mountList(listOf(node), initiallyLoading = true)
+        compose.waitUntil(10_000) { !state.canScrollForward }
+        fun update(source: String, finish: Boolean = false) = compose.runOnUiThread {
+            val message = node.currentMessage.copy(
+                parts = listOf(UIMessagePart.Text(source)),
+                finishedAt = if (finish) node.currentMessage.createdAt else null,
+            )
+            conversation.value = conversation.value.copy(messageNodes = listOf(node.copy(messages = listOf(message))))
+            loading.value = !finish
+        }
+        val burst = text + "\n\n" + "追加一段。".repeat(40)
+        compose.mainClock.autoAdvance = false
+        try {
+            update(burst)
+            compose.waitUntil(10_000) {
+                compose.mainClock.advanceTimeByFrame()
+                state.canScrollForward
+            }
+            compose.onNodeWithTag("chat_list").performTouchInput {
+                swipeDown(startY = height * .25f, endY = height * .8f, durationMillis = 400)
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        assertTrue(state.canScrollForward)
+        val position = state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset
+        val previousCount = state.layoutInfo.totalItemsCount
+        update(burst + "\n\n## 结束\n\n" + "最终一段。\n\n".repeat(40), finish = true)
+        compose.waitUntil(10_000) { state.layoutInfo.totalItemsCount > previousCount + 2 }
+        compose.waitForIdle()
+        assertEquals(position, state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset)
+        compose.runOnIdle { controller.scrollToBottom() }
+        compose.waitUntil(10_000) { !state.canScrollForward }
+    }
+
+    @Test fun mixedSlicedReplyFinishesWithoutShowingTheStartForOneFrame() {
+        val prefix = text.take(6_000)
+        val node = UIMessage.assistant(prefix).toMessageNode()
+        mountList(listOf(node), initiallyLoading = true, expectSplit = false)
+        compose.waitUntil(10_000) { state.layoutInfo.totalItemsCount > 5 && !state.canScrollForward }
+        val decor = compose.activity.window.decorView
+        val firstRows = mutableListOf<Int>()
+        val probe = android.view.ViewTreeObserver.OnPreDrawListener {
+            state.layoutInfo.visibleItemsInfo.firstOrNull()?.let { firstRows.add(it.index) }
+            true
+        }
+        val warning = prefix + "\n\n## 局限\n\n> [!IMPORTANT]\n> " + "合成数据。".repeat(24)
+        val table = warning + "\n\n## 术语\n\n| 名称 | 说明 |\n| --- | --- |\n" +
+            (1..5).joinToString("\n") { "| 指标 $it | 这一项的说明 |" } + "\n\n表格结束"
+        fun emit(body: String, finish: Boolean = false) = compose.runOnUiThread {
+            val reply = node.currentMessage.copy(
+                parts = listOf(UIMessagePart.Text(body)),
+                finishedAt = if (finish) node.currentMessage.createdAt else null,
+                finishReason = if (finish) "stop" else null,
+            )
+            conversation.value = conversation.value.copy(messageNodes = listOf(node.copy(messages = listOf(reply))))
+            loading.value = !finish
+        }
+        try {
+            compose.runOnUiThread { decor.viewTreeObserver.addOnPreDrawListener(probe) }
+            emit(warning)
+            compose.waitUntil(10_000) { state.canScrollForward }
+            emit(table)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("表格结束", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            emit(table + "\n\n**总结** " + "这是最后一段。".repeat(24) + " final_marker", finish = true)
+            compose.waitUntil(10_000) { !state.canScrollForward &&
+                compose.onAllNodesWithText("final_marker", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitForIdle()
+        } finally {
+            compose.runOnUiThread { decor.viewTreeObserver.removeOnPreDrawListener(probe) }
+        }
+        assertTrue("Lost tail during finish: $firstRows", firstRows.isNotEmpty() && 0 !in firstRows)
+        assertFalse(state.canScrollForward)
+    }
+
     @Test fun streamingReplyFollowsTailThroughFinalLayout() {
         val node = UIMessage.assistant(text).toMessageNode()
         mountList(listOf(node), initiallyLoading = true)
