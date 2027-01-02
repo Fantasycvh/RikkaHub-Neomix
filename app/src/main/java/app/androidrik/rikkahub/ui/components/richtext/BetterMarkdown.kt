@@ -142,6 +142,7 @@ fun MarkdownBlock(
     /** 流式新块淡入（方向 F）：仅生成中的文档路径启用，静态/历史路径保持 false */
     blockFadeIn: Boolean = false,
     preprocessKey: Any? = null,
+    unitFootnotes: Map<String, MarkdownBlock.FootnoteItem> = emptyMap(),
     preprocess: ((String) -> String)? = null,
 ) {
     val displaySetting = LocalSettings.current.displaySetting
@@ -237,7 +238,7 @@ fun MarkdownBlock(
             if (renderUnit != null) {
                 val unitDoc = renderDocument
                 footnoteLookup[0] = { id ->
-                    unitDoc?.document?.blocks
+                    unitFootnotes[id] ?: unitDoc?.document?.blocks
                         ?.filterIsInstance<MarkdownBlock.Footnotes>()
                         ?.flatMap { it.items }
                         ?.find { it.id == id }

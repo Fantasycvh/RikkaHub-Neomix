@@ -777,6 +777,7 @@ private fun MessageTextContent(
                     if (markdownSlice?.preview != null) TextButton(onClick = { expanded = false }) { Text(stringResource(R.string.chat_message_long_collapse)) }
                     MarkdownBlock(documentKey = documentKey, content = frame?.text ?: processed ?: content,
                         renderUnit = markdownSlice?.unit, renderDocument = prepared,
+                        unitFootnotes = markdownSlice?.footnotes.orEmpty(),
                         onClickCitation = onClickCitation, streaming = loading,
                         blockFadeIn = loading && settings.enableGenerationSizeAnimation,
                         preprocessKey = preprocessKey, preprocess = if (processed == null) preprocess else null)

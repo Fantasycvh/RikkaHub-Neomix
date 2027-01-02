@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.ui.components.message
 
 import app.androidrik.ai.ui.UIMessageAnnotation
+import me.rerere.bettertext.markdown.MarkdownBlock
 import me.rerere.bettertext.markdown.MarkdownRenderDocument
 import me.rerere.bettertext.markdown.MarkdownRenderUnit
 
@@ -20,5 +21,6 @@ sealed interface ChatMessageSlice {
         val last: Boolean,
         val group: Any,
         val preview: String? = null,
+        val footnotes: Map<String, MarkdownBlock.FootnoteItem> = emptyMap(),
     ) : ChatMessageSlice
 }

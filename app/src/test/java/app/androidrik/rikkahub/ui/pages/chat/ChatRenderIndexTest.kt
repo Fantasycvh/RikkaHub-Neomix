@@ -41,7 +41,16 @@ class ChatRenderIndexTest {
         assertEquals(text, input.message.toText())
         assertTrue(input.canRetain(shown))
         val session = MessageDocumentSession(42)
-        assertEquals(prefix, session.prepare(shown).markdown.getValue(0).document.source)
+        val doc = session.prepare(shown)
+        assertEquals(prefix, doc.markdown.getValue(0).document.source)
+        val documents = StaticDocuments(inputs, mapOf(input.nodeId to doc), emptySet())
+        val group = StaticTextGroup(input.message.id, 0, doc.epoch, input.nodeId)
+        val messages = mapOf(input.message.id to input.message)
+        assertEquals(text, documents.originalText(group, messages))
+        assertNull(documents.originalText(group.copy(epoch = 41), messages))
+        assertNull(documents.originalText(group.copy(partIndex = 1), messages))
+        assertNull(documents.originalText(group.copy(nodeId = Uuid.random()), messages))
+        assertNull(documents.originalText(group, emptyMap()))
         assertEquals(text, session.prepare(input.copy(streaming = false)).markdown.getValue(0).document.source)
         assertSame(inputs, inputs.withStreamingPrefix(null))
         assertSame(inputs, inputs.withStreamingPrefix("stale branch"))
@@ -148,6 +157,47 @@ class ChatRenderIndexTest {
                 assertEquals(citations.single(), rows[translationIndex - 1].slice)
             } else assertTrue(citations.isEmpty())
         }
+    }
+
+    @Test fun `card preflight only scans eligible changed messages in the latest window`() {
+        var scans = 0
+        val cache = CardPreflight { message, config ->
+            scans++
+            config.autoRenderRawHtml && message.toText().endsWith("card")
+        }
+        val cfg = CardRenderConfig(enabled = true, autoRenderFencedHtml = true, autoRenderRawHtml = true,
+            allowExternalResources = false, maxActiveCards = 2)
+        fun check(message: UIMessage, config: CardRenderConfig = cfg, live: Boolean = false) =
+            canPrepareStaticMessage(message, appearance, true, live, config, preflight = cache)
+        val old = UIMessage.assistant(longText)
+        assertFalse(check(UIMessage.assistant("short")))
+        assertTrue(check(old, live = true))
+        assertEquals(0, scans)
+        repeat(40) { assertTrue(check(old)) }
+        assertEquals(1, scans)
+        val changed = old.copy(parts = listOf(UIMessagePart.Text(longText + "card")))
+        repeat(2) { assertFalse(check(changed)) }
+        assertEquals(2, scans)
+        assertTrue(check(changed, cfg.copy(autoRenderRawHtml = false)))
+        val fencedOff = cfg.copy(autoRenderFencedHtml = false, autoRenderRawHtml = false)
+        assertTrue(check(changed, fencedOff))
+        assertEquals(4, scans)
+        cache.retain(emptySet())
+        assertTrue(check(changed, fencedOff))
+        assertEquals(5, scans)
+    }
+
+    @Test fun `each sliced reply shares its own definitions even when footnote ids coincide`() = runBlocking {
+        suspend fun definition(note: String): List<me.rerere.bettertext.markdown.MarkdownBlock> {
+            val message = UIMessage.assistant("ref[^1]\n\n$longText\n\n[^1]: $note")
+            val node = message.toMessageNode()
+            val doc = prepareStaticMessage(StaticMessageInput(node.id, message, null, false, ""), 1)
+            val rows = index(listOf(node), doc).rows.mapNotNull { it.slice as? ChatMessageSlice.Markdown }
+            assertTrue(rows.size > 1)
+            assertSame(rows.first().footnotes, rows.last().footnotes)
+            return rows.first().footnotes.getValue("1").children.also { assertTrue(it.isNotEmpty()) }
+        }
+        assertNotEquals(definition("first"), definition("second"))
     }
 
     @Test fun longBubblesKeepFootnotesAndDoNotApplyToUserText() = runBlocking {

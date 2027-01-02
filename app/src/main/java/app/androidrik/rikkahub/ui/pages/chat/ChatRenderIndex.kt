@@ -40,6 +40,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.conflate
 import me.rerere.bettertext.markdown.MarkdownFootnotes
+import me.rerere.bettertext.markdown.MarkdownBlock
 import me.rerere.bettertext.markdown.MarkdownRenderDocument
 import me.rerere.bettertext.markdown.MarkdownRenderRange
 import me.rerere.bettertext.markdown.MarkdownRenderUnit
@@ -83,6 +84,35 @@ internal fun atomicBlockPreview(document: MarkdownRenderDocument, unit: Markdown
     }
 }
 
+// Keep just the most recently composed window. No content hashes or retained document chains.
+internal class CardPreflight(
+    private val scan: (UIMessage, CardRenderConfig) -> Boolean = UIMessage::containsCard,
+) {
+    private data class Entry(
+        val parts: List<UIMessagePart>, val fenced: Boolean, val raw: Boolean, val hasCard: Boolean,
+    )
+
+    private val entries = mutableMapOf<Uuid, Entry>()
+
+    fun retain(ids: Set<Uuid>) { entries.keys.retainAll(ids) }
+
+    fun hasCard(message: UIMessage, config: CardRenderConfig): Boolean {
+        val fenced = config.autoRenderFencedHtml
+        val raw = config.autoRenderRawHtml
+        val cached = entries[message.id]
+        val entry = if (cached != null && cached.parts === message.parts &&
+            cached.fenced == fenced && cached.raw == raw
+        ) cached else Entry(message.parts, fenced, raw, scan(message, config))
+        entries[message.id] = entry
+        return entry.hasCard
+    }
+}
+
+private fun UIMessage.containsCard(config: CardRenderConfig) = parts.any {
+    it is UIMessagePart.Text &&
+        HtmlCardSplitter.hasHtmlCard(it.text, config.autoRenderFencedHtml, config.autoRenderRawHtml)
+}
+
 @Suppress("UNUSED_PARAMETER") // Layout/loading constrain slicing, not background preparation.
 internal fun canPrepareStaticMessage(
     message: UIMessage,
@@ -91,6 +121,7 @@ internal fun canPrepareStaticMessage(
     loading: Boolean,
     cardConfig: CardRenderConfig? = null,
     minChars: Int = LONG_MESSAGE_MIN_CHARS,
+    preflight: CardPreflight? = null,
 ): Boolean {
     if (!enabled || message.isContextCheckpoint) return false
     if (message.role !in setOf(MessageRole.USER, MessageRole.ASSISTANT)) return false
@@ -98,17 +129,9 @@ internal fun canPrepareStaticMessage(
             it is UIMessageAnnotation.SubagentNotice || it is UIMessageAnnotation.ExternalNotice ||
                 (it is UIMessageAnnotation.ScheduledTrigger && it.proactive)
         }) return false
-    if (!loading && cardConfig?.enabled == true && message.parts.any {
-            it is UIMessagePart.Text && HtmlCardSplitter.hasHtmlCard(
-                text = it.text,
-                autoRenderFencedHtml = cardConfig.autoRenderFencedHtml,
-                autoRenderRawHtml = cardConfig.autoRenderRawHtml,
-            )
-        }
-    ) {
-        return false
-    }
-    return message.parts.any { it is UIMessagePart.Text && it.text.length >= minChars }
+    if (message.parts.none { it is UIMessagePart.Text && it.text.length >= minChars }) return false
+    if (loading || cardConfig?.enabled != true) return true
+    return !(preflight?.hasCard(message, cardConfig) ?: message.containsCard(cardConfig))
 }
 
 internal fun canSliceMessage(message: UIMessage, appearance: ChatAppearance): Boolean {
@@ -124,7 +147,7 @@ internal data class StaticMessageInput(val nodeId: Uuid, val message: UIMessage,
     val splitParagraphs: Boolean = false,
     val minChars: Int = if (streaming) STREAM_PREPARE_CHARS else LONG_MESSAGE_MIN_CHARS,
 )
-internal data class StaticTextGroup(val messageId: Uuid, val partIndex: Int, val epoch: Long)
+internal data class StaticTextGroup(val messageId: Uuid, val partIndex: Int, val epoch: Long, val nodeId: Uuid)
 internal data class StaticMessageDocument(
     val input: StaticMessageInput,
     val epoch: Long,
@@ -134,10 +157,17 @@ internal data class StaticMessageDocument(
 ) {
     val citations = displayableCitations(input.message.annotations)
     fun lazyUnits(part: Int) = lazyRows[part]?.units
+    fun footnotes(part: Int) = lazyRows[part]?.footnotes.orEmpty()
+    fun preview(part: Int, unit: MarkdownRenderUnit) = lazyRows[part]?.previews?.get(unit.id)
     fun startsBubble(part: Int, unit: MarkdownRenderUnit) = lazyRows[part]?.bubbleStarts?.contains(unit.id) == true
 }
 
-internal data class LazyTextRows(val units: List<MarkdownRenderUnit>, val bubbleStarts: Set<Long>)
+internal data class LazyTextRows(
+    val units: List<MarkdownRenderUnit>,
+    val bubbleStarts: Set<Long>,
+    val footnotes: Map<String, MarkdownBlock.FootnoteItem>,
+    val previews: Map<Long, String>,
+)
 
 // Prepare off-thread with the document. Pack small parser units first, so a short continuation
 // can never be merged into a real paragraph and lose its spacing/selection boundary.
@@ -159,7 +189,16 @@ internal fun prepareLazyRows(
     val rows = if (long && source.length > LARGE_ATOMIC_BLOCK_CHARS) {
         splitDenseParagraphs(source, packed, reusable, part)
     } else packed
-    if (lazy || rows !== packed) LazyTextRows(rows, starts) else null
+    if (!lazy && rows === packed) return@mapValues null
+    val notes = buildMap {
+        for (block in document.document.blocks) if (block is MarkdownBlock.Footnotes) {
+            for (item in block.items) putIfAbsent(item.id, item)
+        }
+    }
+    val previews = if (source.length <= LARGE_ATOMIC_BLOCK_CHARS) emptyMap() else buildMap {
+        for (row in rows) atomicBlockPreview(document, row)?.let { put(row.id, it) }
+    }
+    LazyTextRows(rows, starts, notes, previews)
 }
 
 // Use only parser-safe boundaries in the projected source. Never split a list, fence or container internally.
@@ -297,6 +336,16 @@ internal class MessageDocumentSession(private val epoch: Long) {
 
 internal data class StaticDocuments(val inputs: List<StaticMessageInput>, val ready: Map<Uuid, StaticMessageDocument>, val failed: Set<Uuid>) {
     val pending get() = inputs.map { it.nodeId }.toSet() - ready.keys - failed
+
+    fun originalText(group: Any?, messages: Map<Uuid, UIMessage>): String? {
+        if (group !is StaticTextGroup) return null
+        val doc = ready[group.nodeId] ?: return null
+        if (doc.epoch != group.epoch || doc.input.message.id != group.messageId ||
+            group.partIndex !in doc.markdown
+        ) return null
+        // The prepared document can still be a paced prefix. Always copy the current raw part.
+        return (messages[group.messageId]?.parts?.getOrNull(group.partIndex) as? UIMessagePart.Text)?.text
+    }
 }
 
 /** Only the parser sees a paced prefix. Actions, selection and indexing keep the source snapshot. */
@@ -337,7 +386,9 @@ internal fun rememberStaticDocuments(
             live.parts.none { it is UIMessagePart.Text && it.text.length >= STREAM_PREPARE_CHARS }
         ) streamed[live.id] = true else streamed.putIfAbsent(live.id, false)
     }
-    val inputs = remember(nodes, assistant, assistants, appearance, enabled, loading, folding, notice, nodeDepths, userNickname, promptPresets, displaySetting, cardConfig) {
+    val preflight = remember(conversationId) { CardPreflight() }
+    val inputs = remember(conversationId, nodes, assistant, assistants, appearance, enabled, loading, folding, notice, nodeDepths, userNickname, promptPresets, displaySetting, cardConfig) {
+        preflight.retain(nodes.mapTo(mutableSetOf()) { it.currentMessage.id })
         nodes.mapIndexedNotNull { index, node ->
             val current = node.currentMessage
             val minChars = if (current.id == live?.id || current.id in streamed) {
@@ -366,6 +417,7 @@ internal fun rememberStaticDocuments(
                     loading = loading && index == nodes.lastIndex,
                     cardConfig = effectiveCardConfig,
                     minChars = minChars,
+                    preflight = preflight,
                 )
             }?.let {
                 StaticMessageInput(
@@ -540,13 +592,14 @@ internal fun buildChatRenderIndex(
             val units = partIndex?.let(document::lazyUnits)
             val gap = if (bodyIndex == 0) firstBodyGap else appearance.layout.messageGapDp
             if (partIndex != null && units != null) units.forEachIndexed { index, unit ->
-                val group = StaticTextGroup(message.id, partIndex, document.epoch)
+                val group = StaticTextGroup(message.id, partIndex, document.epoch, node.id)
                 val newBubble = document.startsBubble(partIndex, unit)
                 val last = index == units.lastIndex || document.startsBubble(partIndex, units[index + 1])
                 val rowGap = if (index == 0) gap else if (newBubble) 4f else 0f
                 add("text:$partIndex:${document.epoch}:${unit.id}", ChatMessageSlice.Markdown(partIndex, unit,
                     first = index == 0 || newBubble, last = last, group = group,
-                    preview = atomicBlockPreview(document.markdown.getValue(partIndex), unit)), rowGap)
+                    preview = document.preview(partIndex, unit), footnotes = document.footnotes(partIndex),
+                ), rowGap)
             } else add("part:${section.key}", ChatMessageSlice.Part(bodyIndex, document.markdown), gap)
         }
         if (document != null && document.citations.isNotEmpty()) {

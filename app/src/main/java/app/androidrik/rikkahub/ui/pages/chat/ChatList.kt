@@ -547,7 +547,10 @@ private fun ChatListNormal(
     } }
     val deferredNodes = setOfNotNull(readingWholeTail).filterNot { it in alreadySplit }.toSet()
     val hasLoadEarlier = conversation.isSparse && conversation.omittedNodeCount > 0
-    val renderIndex = remember(visibleNodes, staticDocuments, appearance.layout, activeCheckpoint != null, tailKeys, deferredNodes, hasLoadEarlier) {
+    val renderIndex = remember(
+        visibleNodes, staticDocuments, appearance.layout, appearance.userBubble, appearance.assistantBubble,
+        activeCheckpoint != null, tailKeys, deferredNodes, hasLoadEarlier,
+    ) {
         android.os.Trace.beginSection("Chat.buildRenderIndex")
         try {
             buildChatRenderIndex(visibleNodes, staticDocuments, appearance, activeCheckpoint != null, tailKeys, deferredNodes, hasLoadEarlier)
@@ -572,15 +575,6 @@ private fun ChatListNormal(
             scrollController?.readAnchor = position.first
             scrollController?.readAtBottom = position.second
         } }
-    }
-    val copyDocuments = remember(staticDocuments.ready, visibleNodes) {
-        buildMap<Any, String> {
-            staticDocuments.ready.values.forEach { doc -> doc.markdown.keys.forEach { partIndex ->
-                (visibleNodes.firstOrNull { it.id == doc.input.nodeId }?.currentMessage?.parts?.getOrNull(partIndex) as? UIMessagePart.Text)?.let {
-                    put(StaticTextGroup(doc.input.message.id, partIndex, doc.epoch), it.text)
-                }
-            } }
-        }
     }
     val previousIndex = remember(conversation.id) { arrayOfNulls<ChatRenderIndex>(1) }
     val restoreAnchor = if (previousIndex[0] !== renderIndex) {
@@ -823,7 +817,7 @@ private fun ChatListNormal(
                     ),
             ) {
             SharedSelectableContent(
-                documentText = { copyDocuments[it] },
+                documentText = { staticDocuments.originalText(it, messageById) },
                 modifier = Modifier.fillMaxSize(),
                 obscuredPadding = innerPadding,
                 onQuoteSelection = onQuoteSelection?.let { callback ->

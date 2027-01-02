@@ -15,7 +15,8 @@ class ChatSelectionQuotePolicyTest {
     @Test
     fun `selectionGroupMessageId extracts message id from static and message groups`() {
         val messageId = Uuid.random()
-        assertEquals(messageId, selectionGroupMessageId(StaticTextGroup(messageId, partIndex = 0, epoch = 1L)))
+        val group = StaticTextGroup(messageId, partIndex = 0, epoch = 1L, nodeId = Uuid.random())
+        assertEquals(messageId, selectionGroupMessageId(group))
         assertEquals(messageId, selectionGroupMessageId(MessageSelectionGroup(messageId, slot = "text:0")))
         assertNull(selectionGroupMessageId("other"))
         assertNull(selectionGroupMessageId(null))
@@ -29,7 +30,7 @@ class ChatSelectionQuotePolicyTest {
         val messageById = mapOf(completed.id to completed, streaming.id to streaming)
 
         val completedGroup = MessageSelectionGroup(completed.id, "text:0")
-        val streamingGroup = StaticTextGroup(streaming.id, partIndex = 0, epoch = 2L)
+        val streamingGroup = StaticTextGroup(streaming.id, partIndex = 0, epoch = 2L, nodeId = Uuid.random())
         val orphanGroup = MessageSelectionGroup(orphanId, "reasoning:0")
 
         assertTrue(canQuoteSelectionGroup(completedGroup, selecting = false, loading = false, streamingMessageId = null, messageById = messageById))
