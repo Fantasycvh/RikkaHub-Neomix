@@ -116,6 +116,7 @@ import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalWorkspaceId
 import app.androidrik.rikkahub.ui.modifier.shimmer
 import app.androidrik.rikkahub.ui.context.LocalSettings
+import app.androidrik.rikkahub.ui.pages.chat.isDenseContinuation
 import app.androidrik.rikkahub.ui.theme.ChatMessageLayoutHost
 import app.androidrik.rikkahub.ui.theme.ChatLayoutSection
 import me.rerere.bettertext.markdown.MarkdownRenderDocument
@@ -628,8 +629,15 @@ private fun MessageTextContent(
     val appearance = rememberChatAppearance(settings)
     val density = LocalDensity.current
     val fontSize = LocalTextStyle.current.fontSize
-    val segment = markdownSlice?.let { BubbleSegment(it.first, it.last,
-        if (fontSize.isSp) with(density) { fontSize.toDp() } else 12.dp, it.group, it.unit.id) }
+    val continuation = markdownSlice?.unit?.isDenseContinuation == true
+    val segment = markdownSlice?.let {
+        val spacing = when {
+            continuation -> 0.dp
+            fontSize.isSp -> with(density) { fontSize.toDp() }
+            else -> 12.dp
+        }
+        BubbleSegment(it.first, it.last, spacing, it.group, it.unit.id)
+    }
     val user = role == MessageRole.USER
     val baseColor = chatBubbleBaseColor(user)
     val cardConfig = remember(settings, assistant) { resolveCardRenderConfig(settings, assistant) }
@@ -666,7 +674,10 @@ private fun MessageTextContent(
         }
     } else null
     val paragraphs = frame?.paragraphs.orEmpty()
-    SelectableContent(group = markdownSlice?.group ?: selectionGroup) {
+    SelectableContent(
+        group = markdownSlice?.group ?: selectionGroup,
+        separatorBefore = if (continuation) "" else "\n",
+    ) {
         if (hasHtmlCards) {
             val cardMessageId = messageId ?: remember(content) { Uuid.random() }
             ChatBubbleSurface(

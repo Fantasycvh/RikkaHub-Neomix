@@ -1,6 +1,8 @@
 package app.androidrik.rikkahub.ui.pages.chat
 
+import android.os.Trace
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +49,9 @@ import kotlin.coroutines.coroutineContext
 import kotlin.uuid.Uuid
 
 internal const val LONG_MESSAGE_MIN_CHARS = 8_000
+// Promote live replies before a mid-sized mixed document becomes expensive to lay out as one row.
+// History keeps the higher threshold; never lower it just because the last message is loading.
+internal const val STREAM_PREPARE_CHARS = 4_096
 private const val MIN_LAZY_UNITS = 4
 internal const val LARGE_ATOMIC_BLOCK_CHARS = 24_000
 private val LARGE_ATOMIC_CARD_EXEMPT_LANGUAGES = setOf(
@@ -85,6 +90,7 @@ internal fun canPrepareStaticMessage(
     enabled: Boolean,
     loading: Boolean,
     cardConfig: CardRenderConfig? = null,
+    minChars: Int = LONG_MESSAGE_MIN_CHARS,
 ): Boolean {
     if (!enabled || message.isContextCheckpoint) return false
     if (message.role !in setOf(MessageRole.USER, MessageRole.ASSISTANT)) return false
@@ -102,7 +108,7 @@ internal fun canPrepareStaticMessage(
     ) {
         return false
     }
-    return message.parts.any { it is UIMessagePart.Text && it.text.length >= LONG_MESSAGE_MIN_CHARS }
+    return message.parts.any { it is UIMessagePart.Text && it.text.length >= minChars }
 }
 
 internal fun canSliceMessage(message: UIMessage, appearance: ChatAppearance): Boolean {
@@ -112,37 +118,48 @@ internal fun canSliceMessage(message: UIMessage, appearance: ChatAppearance): Bo
 }
 
 internal data class StaticMessageInput(val nodeId: Uuid, val message: UIMessage, val assistant: Assistant?, val folding: Boolean, val notice: String,
-    val streaming: Boolean = false, val retainHostWhilePreparing: Boolean = streaming,
+    val streaming: Boolean = false, val retainHostWhilePreparing: Boolean = false,
     val depth: Int? = null, val userNickname: String = "", val promptPresets: List<PromptPreset> = emptyList(),
     val cardConfig: CardRenderConfig? = null,
-    val splitParagraphs: Boolean = false)
+    val splitParagraphs: Boolean = false,
+    val minChars: Int = if (streaming) STREAM_PREPARE_CHARS else LONG_MESSAGE_MIN_CHARS,
+)
 internal data class StaticTextGroup(val messageId: Uuid, val partIndex: Int, val epoch: Long)
 internal data class StaticMessageDocument(
     val input: StaticMessageInput,
     val epoch: Long,
     val display: MessageDisplayDocument,
     val markdown: Map<Int, MarkdownRenderDocument>,
+    private val lazyRows: Map<Int, LazyTextRows?> = prepareLazyRows(input, markdown),
 ) {
-    // Amortize a lazy host over nearby small syntax units. Whole lists/fences/HTML groups remain
-    // atomic; a large unit stands alone. Prepared off-thread along with the document, never per frame.
     val citations = displayableCitations(input.message.annotations)
-    private val bubbleStarts = mutableMapOf<Int, Set<Long>>()
-    private val lazyRows = markdown.mapValues { (part, document) ->
-        if (!input.splitParagraphs && document.renderSource.length < LONG_MESSAGE_MIN_CHARS) return@mapValues null
-        val units = document.units.filter { it.blocks.isNotEmpty() }
-        val starts = if (input.splitParagraphs && input.message.role == MessageRole.ASSISTANT &&
-            !MarkdownFootnotes.hasDefinitions(document.document.source)
-        ) {
-            units.filterToBubbleStarts(document.renderSource)
-        } else emptySet()
-        if (starts.isNotEmpty()) bubbleStarts[part] = starts
-        if (starts.isNotEmpty() || (document.renderSource.length >= LONG_MESSAGE_MIN_CHARS &&
-                (units.size >= MIN_LAZY_UNITS || units.any { atomicBlockPreview(document, it) != null }))) {
-            packStaticUnits(units, starts)
-        } else null
-    }
-    fun lazyUnits(part: Int) = lazyRows[part]
-    fun startsBubble(part: Int, unit: MarkdownRenderUnit) = bubbleStarts[part]?.contains(unit.id) == true
+    fun lazyUnits(part: Int) = lazyRows[part]?.units
+    fun startsBubble(part: Int, unit: MarkdownRenderUnit) = lazyRows[part]?.bubbleStarts?.contains(unit.id) == true
+}
+
+internal data class LazyTextRows(val units: List<MarkdownRenderUnit>, val bubbleStarts: Set<Long>)
+
+// Prepare off-thread with the document. Pack small parser units first, so a short continuation
+// can never be merged into a real paragraph and lose its spacing/selection boundary.
+internal fun prepareLazyRows(
+    input: StaticMessageInput,
+    markdown: Map<Int, MarkdownRenderDocument>,
+    reusable: StaticMessageDocument? = null,
+): Map<Int, LazyTextRows?> = markdown.mapValues { (part, document) ->
+    val source = document.renderSource
+    val long = source.length >= input.minChars
+    if (!input.splitParagraphs && !long) return@mapValues null
+    val units = document.units.filter { it.blocks.isNotEmpty() }
+    val starts = if (input.splitParagraphs && input.message.role == MessageRole.ASSISTANT &&
+        !MarkdownFootnotes.hasDefinitions(document.document.source)
+    ) units.filterToBubbleStarts(source) else emptySet()
+    val lazy = starts.isNotEmpty() || (long &&
+        (units.size >= MIN_LAZY_UNITS || units.any { atomicBlockPreview(document, it) != null }))
+    val packed = if (lazy) packStaticUnits(units, starts) else units
+    val rows = if (long && source.length > LARGE_ATOMIC_BLOCK_CHARS) {
+        splitDenseParagraphs(source, packed, reusable, part)
+    } else packed
+    if (lazy || rows !== packed) LazyTextRows(rows, starts) else null
 }
 
 // Use only parser-safe boundaries in the projected source. Never split a list, fence or container internally.
@@ -205,7 +222,7 @@ internal suspend fun prepareStaticMessage(
     }
     input.message.parts.forEachIndexed { index, part ->
         coroutineContext.ensureActive()
-        if (part is UIMessagePart.Text && part.text.length >= LONG_MESSAGE_MIN_CHARS) {
+        if (part is UIMessagePart.Text && part.text.length >= input.minChars) {
             val previousPart = if (canReusePartDoc) {
                 reusable.input.message.parts.getOrNull(index) as? UIMessagePart.Text
             } else {
@@ -240,7 +257,9 @@ internal suspend fun prepareStaticMessage(
         }
     }
     return StaticMessageDocument(input, epoch,
-        messageDisplayDocument(input.message.id, input.message.parts, input.message.role, input.folding), markdown)
+        messageDisplayDocument(input.message.id, input.message.parts, input.message.role, input.folding), markdown,
+        prepareLazyRows(input, markdown, reusable),
+    )
 }
 
 /**
@@ -286,7 +305,7 @@ internal fun List<StaticMessageInput>.withStreamingPrefix(prefix: String?): List
     val tail = lastOrNull()?.takeIf { it.streaming } ?: return this
     val parts = tail.message.parts
     val text = parts.lastOrNull() as? UIMessagePart.Text ?: return this
-    if (text.text.length < LONG_MESSAGE_MIN_CHARS || prefix == text.text || !text.text.startsWith(prefix)) return this
+    if (text.text.length < tail.minChars || prefix == text.text || !text.text.startsWith(prefix)) return this
     val shown = parts.dropLast(1) + text.copy(text = prefix)
     return dropLast(1) + tail.copy(message = tail.message.copy(parts = shown))
 }
@@ -309,11 +328,21 @@ internal fun rememberStaticDocuments(
     displaySetting: DisplaySetting? = null,
     cardConfig: CardRenderConfig? = null,
 ): StaticDocuments {
-    val streamed = remember(conversationId) { mutableSetOf<Uuid>() }
-    if (loading) nodes.lastOrNull()?.currentMessage?.takeIf { it.role == MessageRole.ASSISTANT }?.let { streamed += it.id }
+    // A restored long reply has no existing host to preserve. Avoid composing the whole
+    // Markdown tree synchronously while its lazy rows are already being prepared.
+    val streamed = remember(conversationId) { mutableMapOf<Uuid, Boolean>() }
+    val live = nodes.lastOrNull()?.currentMessage?.takeIf { loading && it.role == MessageRole.ASSISTANT }
+    if (live != null) SideEffect {
+        if (live.parts.any { it is UIMessagePart.Text && it.text.isNotEmpty() && it.text.length < STREAM_PREPARE_CHARS } &&
+            live.parts.none { it is UIMessagePart.Text && it.text.length >= STREAM_PREPARE_CHARS }
+        ) streamed[live.id] = true else streamed.putIfAbsent(live.id, false)
+    }
     val inputs = remember(nodes, assistant, assistants, appearance, enabled, loading, folding, notice, nodeDepths, userNickname, promptPresets, displaySetting, cardConfig) {
         nodes.mapIndexedNotNull { index, node ->
             val current = node.currentMessage
+            val minChars = if (current.id == live?.id || current.id in streamed) {
+                STREAM_PREPARE_CHARS
+            } else LONG_MESSAGE_MIN_CHARS
             val effectiveAssistant = if (current.groupSpeakerId != null) {
                 val actual = assistants.find { candidate -> candidate.id == current.groupSpeakerId }
                 (actual ?: Assistant(id = requireNotNull(current.groupSpeakerId))).copy(
@@ -336,6 +365,7 @@ internal fun rememberStaticDocuments(
                     enabled = enabled,
                     loading = loading && index == nodes.lastIndex,
                     cardConfig = effectiveCardConfig,
+                    minChars = minChars,
                 )
             }?.let {
                 StaticMessageInput(
@@ -345,7 +375,8 @@ internal fun rememberStaticDocuments(
                     folding = folding,
                     notice = notice,
                     streaming = loading && index == nodes.lastIndex && it.role == MessageRole.ASSISTANT,
-                    retainHostWhilePreparing = it.id in streamed,
+                    retainHostWhilePreparing = streamed[it.id] == true,
+                    minChars = minChars,
                     depth = nodeDepths.getOrNull(index),
                     userNickname = userNickname,
                     promptPresets = promptPresets,
@@ -365,25 +396,33 @@ internal fun rememberStaticDocuments(
             val inputsNow = latestInputs
             val last = inputsNow.lastOrNull()?.takeIf { it.streaming }
             val part = last?.message?.parts?.lastOrNull() as? UIMessagePart.Text
-            if (part != null && part.text.length >= LONG_MESSAGE_MIN_CHARS) {
+            if (part != null && part.text.length >= last.minChars) {
                 inputsNow.withStreamingPrefix(latestStreamingText?.value)
             } else inputsNow
         }.conflate().collect { snapshot ->
-        result = withContext(Dispatchers.Default) {
-            sessions.keys.retainAll(snapshot.map { it.nodeId }.toSet())
-            val prepared = linkedMapOf<Uuid, StaticMessageDocument>()
-            val failed = mutableSetOf<Uuid>()
-            for (input in snapshot) {
-                ensureActive()
-                val session = sessions[input.nodeId]?.takeIf { input.canRetain(it.first) }?.second
-                    ?: MessageDocumentSession(sequence.incrementAndGet())
-                sessions[input.nodeId] = input to session
-                try { prepared[input.nodeId] = session.prepare(input) }
-                catch (e: CancellationException) { throw e }
-                catch (_: Exception) { failed += input.nodeId; sessions.remove(input.nodeId) }
+            result = withContext(Dispatchers.Default) {
+                sessions.keys.retainAll(snapshot.map { it.nodeId }.toSet())
+                val prepared = linkedMapOf<Uuid, StaticMessageDocument>()
+                val failed = mutableSetOf<Uuid>()
+                for (input in snapshot) {
+                    ensureActive()
+                    val session = sessions[input.nodeId]?.takeIf { input.canRetain(it.first) }?.second
+                        ?: MessageDocumentSession(sequence.incrementAndGet())
+                    sessions[input.nodeId] = input to session
+                    Trace.beginSection("Chat.prepareDocument")
+                    try {
+                        prepared[input.nodeId] = session.prepare(input)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        failed += input.nodeId
+                        sessions.remove(input.nodeId)
+                    } finally {
+                        Trace.endSection()
+                    }
+                }
+                prepared to failed
             }
-            prepared to failed
-        }
         }
     }
     val valid = remember(inputs, result) {

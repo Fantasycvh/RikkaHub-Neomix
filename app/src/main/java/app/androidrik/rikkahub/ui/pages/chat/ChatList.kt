@@ -548,7 +548,12 @@ private fun ChatListNormal(
     val deferredNodes = setOfNotNull(readingWholeTail).filterNot { it in alreadySplit }.toSet()
     val hasLoadEarlier = conversation.isSparse && conversation.omittedNodeCount > 0
     val renderIndex = remember(visibleNodes, staticDocuments, appearance.layout, activeCheckpoint != null, tailKeys, deferredNodes, hasLoadEarlier) {
-        buildChatRenderIndex(visibleNodes, staticDocuments, appearance, activeCheckpoint != null, tailKeys, deferredNodes, hasLoadEarlier)
+        android.os.Trace.beginSection("Chat.buildRenderIndex")
+        try {
+            buildChatRenderIndex(visibleNodes, staticDocuments, appearance, activeCheckpoint != null, tailKeys, deferredNodes, hasLoadEarlier)
+        } finally {
+            android.os.Trace.endSection()
+        }
     }
     SideEffect { renderIndex.rows.filter { it.slice is app.androidrik.rikkahub.ui.components.message.ChatMessageSlice.Markdown }
         .forEach { alreadySplit += it.nodeId } }

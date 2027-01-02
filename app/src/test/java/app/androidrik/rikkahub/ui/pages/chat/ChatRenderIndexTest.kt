@@ -251,6 +251,25 @@ class ChatRenderIndexTest {
         assertEquals(0 to 0, index(listOf(branch), null).restore(anchor))
     }
 
+    @Test fun `long stream mounts in background but a previously rendered host stays until ready`() = runBlocking {
+        val node = UIMessage.assistant("## Sample\n\nBody with **emphasis**.\n\n".repeat(160)).toMessageNode()
+        val input = StaticMessageInput(node.id, node.currentMessage, null, false, "", streaming = true)
+        assertTrue(node.currentMessage.toText().length in STREAM_PREPARE_CHARS until LONG_MESSAGE_MIN_CHARS)
+        assertFalse(canPrepareStaticMessage(input.message, appearance, true, false))
+        assertTrue(canPrepareStaticMessage(input.message, appearance, true, true, minChars = input.minChars))
+        fun waiting(value: StaticMessageInput) = buildChatRenderIndex(
+            listOf(node), StaticDocuments(listOf(value), emptyMap(), emptySet()), appearance, false, emptyList(),
+        ).rows
+        assertTrue(waiting(input).any { it.slice is ChatMessageSlice.Preparing })
+        assertNull(waiting(input.copy(retainHostWhilePreparing = true)).single().slice)
+        val session = MessageDocumentSession(1)
+        val showing = session.prepare(input)
+        assertTrue(index(listOf(node), showing).rows.any { it.slice is ChatMessageSlice.Markdown })
+        val finished = session.prepare(input.copy(streaming = false))
+        assertEquals(input.message.toText(), finished.markdown.getValue(0).document.source)
+        assertEquals(showing.lazyUnits(0)?.first()?.id, finished.lazyUnits(0)?.first()?.id)
+    }
+
     @Test fun `placeholder does not duplicate parsing in a giant atomic paragraph fallback`() {
         val long = UIMessage.assistant("文".repeat(16_000)).toMessageNode()
         val document = prepared(long)
@@ -283,7 +302,9 @@ class ChatRenderIndexTest {
             val result = index(listOf(node), document)
             val slices = result.rows.mapNotNull { it.slice as? ChatMessageSlice.Markdown }
             if (source == "文".repeat(100_000)) {
-                assertTrue(result.rows.single().slice is ChatMessageSlice.Prepared)
+                assertTrue(slices.size > 1)
+                assertTrue(slices.all { it.preview == null })
+                assertEquals(source, slices.joinToString("") { source.substring(it.unit.syntaxRange.start, it.unit.syntaxRange.end) })
                 assertEquals(source, document.markdown.getValue(0).document.source)
                 continue
             }
