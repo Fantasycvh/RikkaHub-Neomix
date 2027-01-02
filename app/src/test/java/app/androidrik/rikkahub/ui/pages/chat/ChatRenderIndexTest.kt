@@ -403,6 +403,22 @@ class ChatRenderIndexTest {
         assertFalse(canSliceMessage(message, appearance.copy(assistantBubble = ChatBubble(material = BubbleMaterial.GRADIENT))))
     }
 
+    @Test fun previewRowKeysSeparateParserLocalIdsAcrossMessagesAndParts() {
+        val code = "```kotlin\n" + "val a = 1\n".repeat(3000) + "```"
+        val first = UIMessage.assistant(code).copy(parts = listOf(
+            UIMessagePart.Text(code), UIMessagePart.Tool("id", "tool", "{}"), UIMessagePart.Text(code),
+        )).toMessageNode()
+        val second = UIMessage.assistant(code).toMessageNode()
+        val nodes = listOf(first, second)
+        val docs = nodes.associate { it.id to prepared(it) }
+        val rows = buildChatRenderIndex(
+            nodes, StaticDocuments(docs.values.map { it.input }, docs, emptySet()), appearance, false, emptyList(),
+        ).rows.filter { (it.slice as? ChatMessageSlice.Markdown)?.preview != null }
+        assertEquals(3, rows.size)
+        assertEquals(1, rows.map { (it.slice as ChatMessageSlice.Markdown).unit.id }.distinct().size)
+        assertEquals(3, rows.map { it.key }.distinct().size)
+    }
+
     @Test fun `giant atoms preview literal source without changing parsed nodes or original data`() {
         for (source in listOf("文".repeat(100_000), "```kotlin\n" + "val a = 1\n".repeat(5000) + "```",
             "- item\n".repeat(5000), "|a|b|\n|---|---|\n" + "|one|two|\n".repeat(5000))) {

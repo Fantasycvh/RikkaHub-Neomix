@@ -887,9 +887,7 @@ private fun ChatListNormal(
             }
             val context = LocalContext.current
             var copySheetNodeId by remember(conversation.id) { mutableStateOf<Uuid?>(null) }
-            val expandedPreviewUnits = remember(conversation.id) { mutableStateMapOf<Long, Boolean>() }
-            val onExpandPreview: (Long) -> Unit = remember(conversation.id) { { expandedPreviewUnits[it] = true } }
-            val onCollapsePreview: (Long) -> Unit = remember(conversation.id) { { expandedPreviewUnits.remove(it) } }
+            val expandedPreviewRows = remember(conversation.id) { mutableStateMapOf<String, Boolean>() }
             val latestVisibleNodes by rememberUpdatedState(visibleNodes)
             val latestMessageById by rememberUpdatedState(messageById)
             val latestOnEdit by rememberUpdatedState(onEdit)
@@ -1071,7 +1069,9 @@ private fun ChatListNormal(
                             }
                         } else if (row.slice is ChatMessageSlice.Markdown) {
                             val previewText = row.slice.preview
-                            if (previewText != null && expandedPreviewUnits[row.slice.unit.id] != true) {
+                            // Parser unit ids restart in every part. The row key includes node, message, part and epoch.
+                            val previewKey = row.key
+                            if (previewText != null && expandedPreviewRows[previewKey] != true) {
                                 ChatMessageCollapsedPreviewSlice(
                                     unitId = row.slice.unit.id,
                                     first = row.slice.first,
@@ -1081,7 +1081,7 @@ private fun ChatListNormal(
                                     preview = previewText,
                                     nodeId = row.nodeId,
                                     role = currentMessage.role,
-                                    onExpand = onExpandPreview,
+                                    onExpand = { expandedPreviewRows[previewKey] = true },
                                     onOpenCopySheet = onSliceOpenCopySheet,
                                     onEditUserMessage = onSliceEditUser,
                                 )
@@ -1096,7 +1096,9 @@ private fun ChatListNormal(
                                     assistant = assistant,
                                     onClickCitation = onSliceCitationClick,
                                     onEditUserMessage = onSliceEditUser,
-                                    onCollapsePreview = onCollapsePreview,
+                                    onCollapsePreview = if (previewText == null) null else {
+                                        { expandedPreviewRows.remove(previewKey) }
+                                    },
                                     onSolidifyTikz = onSliceSolidifyTikz,
                                 )
                             }

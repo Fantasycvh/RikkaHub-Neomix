@@ -56,7 +56,7 @@ internal fun ChatMessageCollapsedPreviewSlice(
     preview: String,
     nodeId: Uuid,
     role: MessageRole,
-    onExpand: (Long) -> Unit,
+    onExpand: () -> Unit,
     onOpenCopySheet: (Uuid) -> Unit,
     onEditUserMessage: ((Uuid) -> Unit)?,
     modifier: Modifier = Modifier,
@@ -73,7 +73,6 @@ internal fun ChatMessageCollapsedPreviewSlice(
         )
     }
     val onReadFullText: () -> Unit = remember(nodeId, onOpenCopySheet) { { onOpenCopySheet(nodeId) } }
-    val onExpandClick: () -> Unit = remember(unitId, onExpand) { { onExpand(unitId) } }
     val onUserClick: (() -> Unit)? = if (role == MessageRole.USER && onEditUserMessage != null) {
         remember(nodeId, onEditUserMessage) { { onEditUserMessage(nodeId) } }
     } else {
@@ -100,7 +99,7 @@ internal fun ChatMessageCollapsedPreviewSlice(
                         unitId = unitId,
                         preview = preview,
                         appearance = appearance,
-                        onExpand = onExpandClick,
+                        onExpand = onExpand,
                         onReadFullText = onReadFullText,
                         onUserClick = onUserClick,
                     )
@@ -125,7 +124,7 @@ internal fun ChatMessageMarkdownSlice(
     assistant: Assistant?,
     onClickCitation: (Uuid, String) -> Unit,
     onEditUserMessage: ((Uuid) -> Unit)?,
-    onCollapsePreview: ((Long) -> Unit)?,
+    onCollapsePreview: (() -> Unit)?,
     onSolidifyTikz: suspend (nodeId: Uuid, messageId: Uuid, code: String) -> Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -250,7 +249,7 @@ private fun ExpandedMarkdownSliceBubble(
     appearance: ChatAppearance,
     messageId: Uuid,
     onClickCitation: (Uuid, String) -> Unit,
-    onCollapsePreview: ((Long) -> Unit)?,
+    onCollapsePreview: (() -> Unit)?,
     onUserClick: (() -> Unit)?,
 ) {
     val density = LocalDensity.current
@@ -281,7 +280,7 @@ private fun ExpandedMarkdownSliceBubble(
             segment = segment,
         ) {
             if (slice.preview != null && onCollapsePreview != null) {
-                TextButton(onClick = { onCollapsePreview(slice.unit.id) }) {
+                TextButton(onClick = onCollapsePreview) {
                     Text(stringResource(R.string.chat_message_long_collapse))
                 }
             }
