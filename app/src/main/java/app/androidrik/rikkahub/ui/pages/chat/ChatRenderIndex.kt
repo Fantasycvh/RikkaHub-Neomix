@@ -628,6 +628,7 @@ internal class ChatRenderIndex(
     val leadingCount = (if (hasLoadEarlier) 1 else 0) + (if (hasCheckpoint) 1 else 0)
     val totalCount = leadingCount + rows.size + tailKeys.size
     val lastIndex = (totalCount - 1).coerceAtLeast(0)
+    val hasSlicedTail: Boolean get() = rows.lastOrNull()?.slice == ChatMessageSlice.Footer
     val keyToIndex = reusedKeyToIndex ?: buildMap {
         if (hasLoadEarlier) put(LOAD_EARLIER_KEY, 0)
         if (hasCheckpoint) put("CompactionCheckpoint", if (hasLoadEarlier) 1 else 0)
